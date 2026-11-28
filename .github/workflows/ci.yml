@@ -748,9 +748,14 @@ jobs:
     # Schedule and manual dispatch only. PR/push events skip this job.
     # (For dispatch the run_eval input still has to be true so an ad-
     # hoc dispatch of CI doesn't spend tokens unexpectedly.)
+    # `always()` + an explicit build-test check: on schedule the engine-*
+    # jobs are skipped (#928), and a bare `if:` carries GitHub's implicit
+    # success(), which a skipped upstream fails — so from 2026-11-12 the
+    # eval was skipped every night while the run reported green (#791).
     if: |
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_eval == 'true')
+      always() && needs.build-test.result == 'success' && (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.run_eval == 'true'))
     needs: build-test
 
     steps:
@@ -810,7 +815,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [quality-eval, supply-chain]
-    if: always() && github.event_name == 'schedule' && (needs.quality-eval.result == 'failure' || needs.supply-chain.result == 'failure')
+    # Anything but success alarms: a SKIPPED eval is a silent hole, not a pass (#791).
+    if: always() && github.event_name == 'schedule' && (needs.quality-eval.result != 'success' || needs.supply-chain.result != 'success')
     permissions:
       issues: write
     steps:
