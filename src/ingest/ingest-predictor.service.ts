@@ -15,6 +15,7 @@ import {
 } from './predictor-internals';
 import { makeRowPolicyFilter } from '../policy/row-filter';
 import { pinUserScope } from '../auth/user-scope';
+import { cosineSimilaritySql } from '../common/vector-math';
 
 export type { PredictResolveArgs, PredictResolveResult } from './predictor-internals';
 
@@ -53,6 +54,9 @@ export type { PredictResolveArgs, PredictResolveResult } from './predictor-inter
  * on one (entity, predicate), rare outside bitemporal firehoses.
  */
 const PRIOR_SCAN_CAP = 100;
+/** Each prior's cosine to the candidate (`$cand`), NONE on a width
+ *  mismatch — the rows sameSlot excludes outright, as before. */
+const PRIOR_SIM_SQL = `${cosineSimilaritySql('embedding', '$cand', 'NONE')} AS sim`;
 
 @Injectable()
 export class IngestPredictionService {
@@ -110,8 +114,8 @@ export class IngestPredictionService {
       }
 
       // Policy FIRST: the candidate embedding (an OpenAI call) and the
-      // priors' embedding vectors (~1.2 MB of JSON at the 100-row cap)
-      // are only consumed by the bitemporal cosine branch. Resolving the
+      // priors' cosine scores are only consumed by the bitemporal cosine
+      // branch. Resolving the
       // policy up front lets append_only/single_active skip both — the
       // embed call was pure waste on those semantics.
       try {
@@ -132,10 +136,14 @@ export class IngestPredictionService {
       const tail = entityId.startsWith('knowledge_entity:')
         ? entityId.slice('knowledge_entity:'.length)
         : entityId;
+      // Bitemporal: the cosine is computed in SurrealDB (PRIOR_SIM_SQL) and
+      // only the score comes back — not ~1.2 MB of prior vectors at the
+      // 100-row cap — the same vector::similarity::cosine fn::resolve_fact
+      // gates on.
       const priors = await queryRows<PriorRow>(
         db,
         `SELECT id, predicate, object, confidence, validFrom, validUntil,
-                recordedAt, ${isBitemporal ? 'embedding, ' : ''}source, status,
+                recordedAt, ${isBitemporal ? `${PRIOR_SIM_SQL}, ` : ''}source, status,
                 userId, trustSnapshot, corroboration
            FROM knowledge_fact
            WHERE entityId = type::record('knowledge_entity', $eid)
@@ -145,9 +153,12 @@ export class IngestPredictionService {
              AND ${args.userId ? '(userId IS NONE OR userId = $userId)' : 'userId IS NONE'}
            ORDER BY recordedAt DESC
            LIMIT ${PRIOR_SCAN_CAP}`,
-        args.userId
-          ? { eid: tail, predicate: args.predicate, userId: args.userId }
-          : { eid: tail, predicate: args.predicate },
+        {
+          eid: tail,
+          predicate: args.predicate,
+          ...(args.userId ? { userId: args.userId } : {}),
+          ...(isBitemporal ? { cand: candEmbedding } : {}),
+        },
       );
 
       // The caller only sees an opposing fact it is allowed to read. The
@@ -200,9 +211,7 @@ export class IngestPredictionService {
         }),
       );
       const slot =
-        policy.semantics === 'single_active'
-          ? overlapping
-          : this.scoring.sameSlot(candEmbedding!, overlapping);
+        policy.semantics === 'single_active' ? overlapping : this.scoring.sameSlot(overlapping);
 
       if (slot.length === 0) {
         return {

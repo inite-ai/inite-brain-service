@@ -21,6 +21,8 @@ import {
 } from '../src/strategy/strategy-memory.service';
 import { parseMergeDecision, mergeEvidence } from '../src/strategy/strategy-distill.service';
 import type { SurrealService } from '../src/db/surreal.service';
+import { asSurrealCosineRead } from './surreal-cosine-double';
+import { cosineSimilaritySql } from '../src/common/vector-math';
 import type { EmbedderService } from '../src/ai/embedder.service';
 
 // ── stubs ────────────────────────────────────────────────────────────
@@ -45,7 +47,7 @@ function stubSurreal(
   const db = {
     query: async (sql: string, params?: Record<string, unknown>) => {
       calls.push({ sql, params });
-      return respond(sql, params);
+      return asSurrealCosineRead(sql, params, respond(sql, params));
     },
   };
   return {
@@ -207,6 +209,54 @@ describe('strategy retrieval status filter and flag gates', () => {
     expect(out).toHaveLength(1);
     const call = calls.find((c) => c.sql.includes('FROM strategy_memory'));
     expect(call?.params?.statuses).toEqual(['candidate', 'active']);
+  });
+
+  it('the cosine runs in SurrealDB: score + ORDER BY + LIMIT $k, no vectors shipped', async () => {
+    const calls: QueryCall[] = [];
+    const svc = new StrategyMemoryService(
+      stubSurreal((sql) => (sql.includes('FROM strategy_memory') ? [[row()]] : [[]]), calls),
+      stubEmbedder({ q: [1, 0] }),
+      stubConfig(BOTH_ON),
+    );
+    await svc.retrieve('c1', 'q', 2);
+    await svc.findSimilar('c1', 'q');
+    const reads = calls.filter((c) => c.sql.includes('FROM strategy_memory'));
+    expect(reads).toHaveLength(2);
+    for (const r of reads) {
+      expect(r.sql).toContain(`${cosineSimilaritySql('embedding', '$q')} AS sim`);
+      expect(r.sql).toMatch(/ORDER BY sim DESC\s+LIMIT \$k/);
+      expect(r.sql.split('FROM strategy_memory')[0]).not.toMatch(/,\s*embedding\s*,/);
+      expect(r.params?.q).toEqual([1, 0]);
+    }
+    expect(reads.map((r) => r.params?.k)).toEqual([2, 3]);
+  });
+
+  it('a width-mismatched or zero vector scores 0 (kept by the floor-free merge read)', async () => {
+    const svc = new StrategyMemoryService(
+      stubSurreal((sql) =>
+        sql.includes('FROM strategy_memory')
+          ? [
+              [
+                row({ id: 'wide', embedding: [1, 0, 0] }),
+                row({ id: 'zero', embedding: [0, 0] }),
+                row({ id: 'best' }),
+              ],
+            ]
+          : [[]],
+      ),
+      stubEmbedder({ q: [1, 0] }),
+      stubConfig(BOTH_ON),
+    );
+    const out = await svc.findSimilar('c1', 'q');
+    expect(out.map((i) => [i.strategyId, i.similarity])).toEqual([
+      ['strategy_memory:best', 1],
+      ['strategy_memory:wide', 0],
+      ['strategy_memory:zero', 0],
+    ]);
+    // Served retrieval (floor 0.4) keeps only the real match.
+    expect((await svc.retrieve('c1', 'q', 2)).map((i) => i.strategyId)).toEqual([
+      'strategy_memory:best',
+    ]);
   });
 
   it('retrieve is empty (and hits no DB) when either flag is off', async () => {
