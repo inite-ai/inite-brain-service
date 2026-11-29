@@ -221,7 +221,7 @@ describe('search vector leg — a dropped KNN operator falls back to the exact s
       // 2. the diagnostic probe
       INFO_TABLE_NO_INDEX,
       // 3. the exact scan
-      [[{ id: 'f9', simScore: 0.91 }]],
+      [null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.91 }]],
     ]);
     const errors: string[] = [];
     const rows = await runVectorLeg(
@@ -247,7 +247,7 @@ describe('search vector leg — a dropped KNN operator falls back to the exact s
       [[{ id: 'f1', knnDist: null }]],
       INFO_TABLE_WITH_INDEX,
       [{ building: { initial: 16, pending: 0, status: 'indexing' } }],
-      [[{ id: 'f9', simScore: 0.5 }]],
+      [null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.5 }]],
     ]);
     const errors: string[] = [];
     await runVectorLeg(legArgs(db, { warn: () => {}, error: (m: string) => errors.push(m) }));
@@ -274,7 +274,7 @@ describe('search vector leg — a dropped KNN operator falls back to the exact s
   });
 
   it('is inert when the HNSW flag is off (byte-identical legacy scan)', async () => {
-    const db = fakeDb([[[{ id: 'f9', simScore: 0.4 }]]]);
+    const db = fakeDb([[null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.4 }]]]);
     const rows = await runVectorLeg({
       ...legArgs(db),
       tuning: { ...tuning, hnswEnabled: false },
@@ -295,7 +295,7 @@ describe('search vector leg — a dropped KNN operator falls back to the exact s
           first = false;
           throw new Error('boom');
         }
-        return [[{ id: 'f9', simScore: 0.3 }]];
+        return [null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.3 }]];
       }),
     };
     const warns: string[] = [];

@@ -30,7 +30,7 @@ discovery.docker "brain" {
 
 	filter {
 		name   = "label"
-		values = ["com.docker.compose.service=inite-brain-service"]
+		values = ["com.docker.compose.service=inite-brain-service", "com.docker.compose.service=inite-brain-service-worker"]
 	}
 }
 
@@ -64,6 +64,22 @@ discovery.relabel "brain" {
 	rule {
 		target_label = "job"
 		replacement  = "brain"
+	}
+
+	// HTTP replicas vs the queue worker (deploy-brain.yml runs the split):
+	// event-loop lag and RSS mean different things on each.
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "inite-brain-service-worker"
+		replacement   = "worker"
+		target_label  = "role"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "inite-brain-service"
+		replacement   = "api"
+		target_label  = "role"
 	}
 }
 
