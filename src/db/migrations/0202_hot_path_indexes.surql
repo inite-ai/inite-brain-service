@@ -23,9 +23,12 @@
 --       fields first, the range/order field last.
 --   edge_in_created_idx / edge_out_created_idx  (in, createdAt) and
 --       (out, createdAt). The user's own entity is a hub; the memory context
---       reads its newest edges (`in = $own OR out = $own ORDER BY createdAt
---       DESC LIMIT k`). edge_in_idx / edge_out_idx (0002) stay: other reads
---       filter on in/out alone.
+--       reads its newest edges, newest first, k of them. As one
+--       `in = $own OR out = $own` it sorts every edge of the hub (3.3.5 plans
+--       a BitmapOr); as two halves (`in = $own …` and `out = $own …`, merged
+--       in memory-context) each walks its index backward and stops at k.
+--       edge_in_idx / edge_out_idx (0002) stay: other reads filter on in/out
+--       alone.
 --
 -- TRAP (3.2.4, see 0178 and 0197). An `UPDATE`/`DELETE t … WHERE` planned
 -- through an index on the filtered field can be a silent no-op. Every

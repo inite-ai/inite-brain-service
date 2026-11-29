@@ -9,7 +9,7 @@
  *  - the vocabulary read is cached per tenant, an empty one is not;
  *  - a failing read degrades to the date alone, never to a throw.
  */
-import { MemoryContextService } from '../src/ingest/memory-context.service';
+import { MemoryContextService, newestEdges } from '../src/ingest/memory-context.service';
 
 interface Q {
   sql: string;
@@ -431,5 +431,40 @@ describe("MemoryContextService.remember — the conversation's last subjects", (
         'co|conv',
       ),
     ).toEqual(['b', 'a']);
+  });
+});
+
+describe('newestEdges — the two indexed halves of the own-entity read, merged', () => {
+  const e = (id: string, createdAt: string) => ({ id, createdAt, in: 'a', out: 'b' });
+
+  it('keeps the k newest across both halves, each edge once', () => {
+    const rows = [
+      e('knowledge_edge:1', '2026-01-03T00:00:00Z'),
+      e('knowledge_edge:2', '2026-01-01T00:00:00Z'),
+      e('knowledge_edge:3', '2026-01-04T00:00:00Z'),
+      e('knowledge_edge:1', '2026-01-03T00:00:00Z'), // a self-loop is in both halves
+    ];
+    expect(newestEdges(rows, 2).map((r) => r.id)).toEqual(['knowledge_edge:3', 'knowledge_edge:1']);
+  });
+
+  it('breaks createdAt ties by id descending, the index order', () => {
+    const t = '2026-01-01T00:00:00Z';
+    const rows = [e('knowledge_edge:a', t), e('knowledge_edge:c', t), e('knowledge_edge:b', t)];
+    expect(newestEdges(rows, 3).map((r) => r.id)).toEqual([
+      'knowledge_edge:c',
+      'knowledge_edge:b',
+      'knowledge_edge:a',
+    ]);
+  });
+});
+
+describe('the own-entity edge read', () => {
+  it('asks each side on its own (in, then out), never the OR', async () => {
+    const { svc, queries } = make({ own: 'knowledge_entity:me' });
+    await svc.build({ companyId: 'co', text: 'current', userId: 'u1' });
+    const q = queries.find((x) => x.sql.includes('in = $own'))!;
+    expect(q.sql).toContain('WHERE out = $own');
+    expect(q.sql).not.toContain('OR out = $own');
+    expect(q.sql).toContain('ORDER BY createdAt DESC LIMIT $k');
   });
 });

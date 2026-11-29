@@ -424,13 +424,25 @@ export class MemoryContextService {
   ): Promise<string[]> {
     const tags = scopeFenceSql(userId, 'memOwnScopeTag');
     const userGate = `${userId ? '(userId IS NONE OR userId = $u)' : 'userId IS NONE'} ${tags.clause}`;
-    const [rows] = await db.query<[Array<{ in: unknown; out: unknown }>]>(
+    // Two halves, merged here, not one `(in = $own OR out = $own)`: the OR
+    // plans a BitmapOr over edge_in_idx/edge_out_idx and then sorts EVERY
+    // edge of the hub, while each half walks (in|out, createdAt) backward
+    // and stops at k (0202; plans pinned in hot-path-indexes-explain).
+    // Ties on createdAt follow that index order (id descending).
+    type Row = { in: unknown; out: unknown; createdAt: unknown; id: unknown };
+    const half = (side: 'in' | 'out') =>
       `SELECT in, out, createdAt, id FROM knowledge_edge
-        WHERE (in = $own OR out = $own) AND invalidatedAt IS NONE AND ${userGate}
-        ORDER BY createdAt DESC, id ASC LIMIT $k`,
-      { own: recordRef(own), u: userId, k: MAX_ENTITIES, ...tags.params },
+        WHERE ${side} = $own AND invalidatedAt IS NONE AND ${userGate}
+        ORDER BY createdAt DESC LIMIT $k`;
+    const res = await db.query<[Row[], Row[]]>(`${half('in')};\n${half('out')}`, {
+      own: recordRef(own),
+      u: userId,
+      k: MAX_ENTITIES,
+      ...tags.params,
+    });
+    return newestEdges([...(res[0] ?? []), ...(res[1] ?? [])], MAX_ENTITIES).map((r) =>
+      String(r.in) === own ? String(r.out) : String(r.in),
     );
-    return (rows ?? []).map((r) => (String(r.in) === own ? String(r.out) : String(r.in)));
   }
 
   private async knownEntities(db: Surreal, ids: string[]): Promise<MemoryEntity[]> {
@@ -678,6 +690,31 @@ function toIso(v: unknown): string {
     return Number.isFinite(ms) ? new Date(ms).toISOString() : '';
   }
   return '';
+}
+
+/**
+ * The k newest of two newest-first edge lists, each edge once (a self-loop
+ * is in both): createdAt descending, then id descending — the order the
+ * (in|out, createdAt) index walks backward.
+ */
+export function newestEdges<T extends { createdAt: unknown; id: unknown }>(
+  rows: T[],
+  k: number,
+): T[] {
+  const at = (v: unknown): number => {
+    const t = v instanceof Date ? v.getTime() : Date.parse(String(v));
+    return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+  };
+  const seen = new Set<string>();
+  const unique = rows.filter((r) => {
+    const id = String(r.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return unique
+    .sort((a, b) => at(b.createdAt) - at(a.createdAt) || (String(a.id) < String(b.id) ? 1 : -1))
+    .slice(0, k);
 }
 
 function recordRef(id: string): StringRecordId {

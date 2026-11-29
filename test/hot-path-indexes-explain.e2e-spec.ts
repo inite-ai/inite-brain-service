@@ -87,49 +87,29 @@ describe('hot-path index plans (real SurrealDB)', () => {
     expectIndexScan(plan, 'job_run_claim_type_idx');
   });
 
-  // #1000 item 5. Measured on 3.3.5: the OR shape plans a BitmapOr of
-  // edge_in_idx / edge_out_idx and then sorts, so it is pinned as an index
-  // plan; the halves below record whether one side rides (in, createdAt).
-  it("the own entity's newest edges plan through indexes, not a table scan", async () => {
-    const plan = await explain(
-      'own-edges',
-      `SELECT in, out, createdAt, id FROM knowledge_edge
-        WHERE (in = $own OR out = $own) AND invalidatedAt IS NONE AND userId IS NONE
-        ORDER BY createdAt DESC, id ASC LIMIT $k`,
-      { own: new StringRecordId('knowledge_entity:probe'), k: 24 },
-    );
-    expect(plan).toContain('edge_in_idx');
-    expect(plan).toContain('edge_out_idx');
-    expect(plan).not.toContain('TableScan');
-  });
-
-  it('one half of the own-entity edge read (recorded)', async () => {
-    const own = new StringRecordId('knowledge_entity:probe');
-    const halves: Array<[string, string]> = [
-      [
-        'own-edges-in-half',
+  // #1000 item 5. Measured on 3.3.5: `(in = $own OR out = $own) ORDER BY
+  // createdAt DESC LIMIT k` plans a BitmapOr of edge_in_idx / edge_out_idx
+  // and then sorts every edge of the hub. One side alone walks
+  // (in|out, createdAt) backward and stops at k, so memory-context reads the
+  // two halves (linkedToOwn) and merges them.
+  it.each([
+    ['in', 'edge_in_created_idx'],
+    ['out', 'edge_out_created_idx'],
+  ])(
+    'each half of the own-entity edge read walks the (%s, createdAt) index',
+    async (side, index) => {
+      const plan = await explain(
+        `own-edges-${side}-half`,
         `SELECT in, out, createdAt, id FROM knowledge_edge
-          WHERE in = $own AND invalidatedAt IS NONE AND userId IS NONE
-          ORDER BY createdAt DESC LIMIT $k`,
-      ],
-      [
-        'own-edges-in-half-forced',
-        `SELECT in, out, createdAt, id FROM knowledge_edge WITH INDEX edge_in_created_idx
-          WHERE in = $own AND invalidatedAt IS NONE AND userId IS NONE
-          ORDER BY createdAt DESC LIMIT $k`,
-      ],
-      [
-        'own-edges-in-half-range',
-        `SELECT in, out, createdAt, id FROM knowledge_edge
-          WHERE in = $own AND createdAt <= time::now() AND invalidatedAt IS NONE
-            AND userId IS NONE
-          ORDER BY createdAt DESC LIMIT $k`,
-      ],
-    ];
-    for (const [label, sql] of halves) {
-      expect(await explain(label, sql, { own, k: 24 })).not.toContain('TableScan');
-    }
-  });
+        WHERE ${side} = $own AND invalidatedAt IS NONE AND (userId IS NONE OR userId = $u)
+        ORDER BY createdAt DESC LIMIT $k`,
+        { own: new StringRecordId('knowledge_entity:probe'), u: 'probe_user', k: 24 },
+      );
+      expectIndexScan(plan, index);
+      expect(plan).toContain('Backward');
+      expect(plan).not.toContain('SortByKey');
+    },
+  );
 
   // #1000 item 6. Measured on 3.3.5: a BitmapAnd of indexer_run_pack_idx and
   // indexer_run_status_idx (pending/running only), then a top-k sort — it
