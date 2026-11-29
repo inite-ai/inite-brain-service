@@ -28,6 +28,24 @@ describe('promotion summary visibility (real SurrealDB)', () => {
     results: Array<{ facts: Array<{ factId: string; predicate: string }> }>;
   }) => body.results.flatMap((hit) => hit.facts);
 
+  /**
+   * Age facts past COMPACTION_PROMOTION_AGE_DAYS. Addresses the records
+   * themselves (`UPDATE $ids`) and checks every one moved, so an update
+   * that changed nothing fails here instead of surfacing as
+   * `factsPromoted: 0` further down (#993).
+   */
+  const ageFacts = async (ids: string[]) => {
+    const recordedAt = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000);
+    const moved = await f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
+      const [rows] = await db.query<[Array<{ id: unknown }>]>(
+        `UPDATE $ids SET recordedAt = $recordedAt RETURN id`,
+        { recordedAt, ids: ids.map((id) => new StringRecordId(id)) },
+      );
+      return rows ?? [];
+    });
+    expect(moved).toHaveLength(ids.length);
+  };
+
   beforeAll(async () => {
     // Read at service construction — must be set before createApp.
     process.env.COMPACTION_PROMOTION_ENABLED = '1';
@@ -58,12 +76,7 @@ describe('promotion summary visibility (real SurrealDB)', () => {
       aged.push(res.body.factId as string);
     }
     // Age the group past COMPACTION_PROMOTION_AGE_DAYS (180).
-    await surreal.withCompany(f.companyId, async (db) => {
-      await db.query(`UPDATE knowledge_fact SET recordedAt = $recordedAt WHERE id INSIDE $ids`, {
-        recordedAt: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000),
-        ids: aged.map((id) => new StringRecordId(id)),
-      });
-    });
+    await ageFacts(aged);
 
     // The memory is reachable BEFORE promotion.
     const before = await f.http
@@ -160,12 +173,7 @@ describe('promotion summary visibility (real SurrealDB)', () => {
       expect([200, 201]).toContain(res.status);
       ids.push(res.body.factId as string);
     }
-    await surreal.withCompany(f.companyId, async (db) => {
-      await db.query(`UPDATE knowledge_fact SET recordedAt = $recordedAt WHERE id INSIDE $ids`, {
-        recordedAt: new Date(Date.now() - 365 * 24 * 60 * 60 * 1000),
-        ids: ids.map((id) => new StringRecordId(id)),
-      });
-    });
+    await ageFacts(ids);
     const stats = await f.app.get(PromotionRunnerService).promoteCompany(f.companyId);
     // This group, plus whatever an earlier case left promotable in the tenant.
     expect(stats.factsPromoted).toBeGreaterThanOrEqual(5);
