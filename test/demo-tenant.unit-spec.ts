@@ -4,7 +4,7 @@ import {
   DEMO_ORG_SLUG,
   isDemoCompanyId,
 } from '../src/demo/demo-tenant';
-import { VALID_COMPANY_ID } from '../src/auth/claim-parsers';
+import { resolveTokenIdentity } from '../src/auth/claim-parsers';
 
 /**
  * The demo tenant's ids are the family's (inite-auth-service
@@ -22,7 +22,12 @@ describe('demo tenant pin', () => {
   });
 
   it('is a valid Brain companyId (the co_<id> database name)', () => {
-    expect(VALID_COMPANY_ID.test(DEMO_ORG_ID)).toBe(true);
+    // Through the guard's own parser: a demo persona's token (org = the demo
+    // org) must resolve to the demo tenant, not be refused as a bad id.
+    expect(resolveTokenIdentity({ org: DEMO_ORG_ID, sub: 'demo:owner' })).toEqual({
+      companyId: DEMO_ORG_ID,
+      userId: 'demo:owner',
+    });
   });
 
   it('matches only itself', () => {
