@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -16,6 +17,7 @@ import {
 import type { EvidenceModality } from '../common/evidence-taxonomy';
 import type { MediaPiiClass } from '../common/media-pii';
 import type { UploadedEvidenceBlob } from './blob-upload.interceptor';
+import { EvidenceDispatchQueueService } from './evidence-dispatch-queue.service';
 import { EvidenceStoreService } from './evidence-store.service';
 import { EvidenceProcessorBrokerService } from './processor-broker.service';
 import { EvidenceQuarantineService } from './quarantine.service';
@@ -116,7 +118,9 @@ export class EvidenceUploadService {
 
   // Four collaborators because the pipeline IS the composition of four
   // seams (store / blob storage / quarantine / broker); splitting it
-  // would only move the wiring somewhere less obvious.
+  // would only move the wiring somewhere less obvious. The fifth is the
+  // broker's queue door, optional so positionally built fixtures (and a
+  // queue-less boot) keep the in-process dispatch.
   // eslint-disable-next-line max-params
   constructor(
     private readonly store: EvidenceStoreService,
@@ -124,6 +128,7 @@ export class EvidenceUploadService {
     private readonly adapters: EvidenceStorageRegistry,
     private readonly quarantine: EvidenceQuarantineService,
     private readonly broker: EvidenceProcessorBrokerService,
+    @Optional() private readonly dispatchQueue?: EvidenceDispatchQueueService,
   ) {}
 
   async upload(
@@ -276,9 +281,23 @@ export class EvidenceUploadService {
    * successful ingestion into an error. Returns whether a dispatch was
    * started, not whether it will succeed. Off (EVIDENCE_PROCESSOR_BROKER)
    * or with no packId ⇒ nothing is scheduled at all.
+   *
+   * In queue mode the dispatch is an `evidence_dispatch` job (#1005), so a
+   * PDF parse or a transcription runs on the worker role, not in the API
+   * process that took the upload (EvidenceDispatchQueueService). A failed
+   * enqueue is logged like a failed dispatch: the operator sweep reaches
+   * the asset later.
    */
   private dispatch(companyId: string, assetId: string, packId: string | undefined): boolean {
     if (packId === undefined || packId.trim() === '' || !processorBrokerEnabled()) return false;
+    if (this.dispatchQueue?.routesThroughQueue()) {
+      void this.dispatchQueue.enqueue(companyId, { assetId, packId }).catch((e: unknown) => {
+        this.logger.warn(
+          `post-upload dispatch enqueue for ${assetId} (pack ${packId}) failed: ${(e as Error).message}`,
+        );
+      });
+      return true;
+    }
     void this.broker
       .dispatchForPack(companyId, { packId, assetId })
       .then((res) => {

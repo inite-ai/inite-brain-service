@@ -11,6 +11,7 @@ import { EvidenceReadController } from './evidence-read.controller';
 import { EvidenceReadService } from './evidence-read.service';
 import { EvidenceStoreService } from './evidence-store.service';
 import { EvidenceUploadService } from './evidence-upload.service';
+import { EvidenceDispatchQueueService } from './evidence-dispatch-queue.service';
 import { EvidenceOrphanBlobGcService } from './orphan-blob-gc.service';
 import { EvidenceProcessorBrokerService } from './processor-broker.service';
 import { EvidenceQuarantineService } from './quarantine.service';
@@ -143,6 +144,7 @@ import { EvidenceStorageModule } from './storage/evidence-storage.module';
     },
     ProcessingRunService,
     EvidenceProcessorBrokerService,
+    EvidenceDispatchQueueService,
     { provide: EVIDENCE_SCAN_HOOK, useClass: AllowAllScanHook },
     EvidenceQuarantineService,
     EvidenceBlobUploadInterceptor,
