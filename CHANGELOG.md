@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.13.1](https://github.com/inite-ai/inite-brain-service/compare/v2.13.0...v2.13.1) (2026-11-29)
+
+
+### Performance Improvements
+
+* **communities:** label propagation sweeps integer-indexed typed arrays instead of string-keyed Maps ([#1009](https://github.com/inite-ai/inite-brain-service/issues/1009)) ([1be29ed](https://github.com/inite-ai/inite-brain-service/commit/1be29ed012b3689868b1a844c8d30e9181bc644b)), closes [#1005](https://github.com/inite-ai/inite-brain-service/issues/1005)
+* **evidence:** PDF and speech decoding run on the worker role, in a thread a deadline can terminate ([#1012](https://github.com/inite-ai/inite-brain-service/issues/1012)) ([68e93b4](https://github.com/inite-ai/inite-brain-service/commit/68e93b48d5330c7df174fd0a1e1469214b31161d))
+* **ingest:** stamp grounding per status and score cosine in SurrealDB, not in JS ([#1007](https://github.com/inite-ai/inite-brain-service/issues/1007)) ([faf125f](https://github.com/inite-ai/inite-brain-service/commit/faf125feeed1f87e5c038b67bb7bd35ce00b99e5))
+* **search:** extraction and search hot paths do the same work once ([#1006](https://github.com/inite-ai/inite-brain-service/issues/1006)) ([f7894a0](https://github.com/inite-ai/inite-brain-service/commit/f7894a0a2b75eede4cb945284b50cf4873fac453))
+* **synthesize:** an answer takes one pooled connection per lane and asks linked sources at once ([#1003](https://github.com/inite-ai/inite-brain-service/issues/1003)) ([20d7b4b](https://github.com/inite-ai/inite-brain-service/commit/20d7b4b7909e5569d70f80ff46ab42c435117244))
+
 ## [2.13.0](https://github.com/inite-ai/inite-brain-service/compare/v2.12.1...v2.13.0) (2026-11-29)
 
 
