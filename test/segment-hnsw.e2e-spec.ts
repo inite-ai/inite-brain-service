@@ -3,7 +3,8 @@
  * a real SurrealDB:
  *
  *  1. The retired column and indexes are gone from a migrated tenant and the
- *     maintenance route builds exactly the two indexes a query consumes.
+ *     maintenance route builds exactly the indexes a query consumes (the
+ *     entity index came back with its consumers, #1000).
  *  2. The segment leg rides segment_embedding_hnsw when the tenant has it
  *     (the statement carries the KNN operator) and returns the same rows,
  *     in the same order, from the exact scan when it does not — the index
@@ -58,7 +59,7 @@ describe('segment HNSW index: retired indexes gone, segment leg rides the one th
     if (f) await f.close();
   });
 
-  it('0139: altEmbedding is not a field any more, and create builds only the two consumed indexes', async () => {
+  it('0139: altEmbedding is not a field any more, and create builds only the consumed indexes', async () => {
     const surreal = f.app.get(SurrealService);
     const fields = await surreal.withCompany(f.companyId, async (db) => {
       const [info] = await db.query<[{ fields?: Record<string, string> }]>(
@@ -98,6 +99,7 @@ describe('segment HNSW index: retired indexes gone, segment leg rides the one th
     const create = await f.http.post('/v1/admin/maintenance/hnsw').set(auth()).send({});
     expect(create.status).toBe(201);
     expect([...create.body.indexes].sort()).toEqual([
+      'entity_embedding_hnsw',
       'fact_embedding_hnsw',
       'segment_embedding_hnsw',
     ]);
@@ -115,7 +117,7 @@ describe('segment HNSW index: retired indexes gone, segment leg rides the one th
         ...Object.keys((entity as { indexes?: Record<string, string> })?.indexes ?? {}),
       ].filter((n) => n.endsWith('_hnsw'));
     });
-    expect(leftovers).toEqual(['fact_embedding_hnsw']);
+    expect(leftovers.sort()).toEqual(['entity_embedding_hnsw', 'fact_embedding_hnsw']);
   });
 
   it('the segment leg takes KNN with the index and the exact scan without it — same rows either way', async () => {

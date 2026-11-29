@@ -47,18 +47,20 @@ import { probeHnswIndex, resetKnnIndexMemo, type HnswIndexState } from '../db/kn
  * removes foreign-width indexes (`removeForeignWidth`), re-embeds the
  * non-conforming rows, and hands the tenant to provisioning `ensure`.
  *
- * Two indexes, each with a consumer: fact_embedding_hnsw rides under the
- * fact legs, the dedup seed and inline entity resolution (all `<|K,EF|>`
- * over knowledge_fact.embedding); segment_embedding_hnsw rides under the
- * segment legs, the segment lane and the coverage-scan lane
- * (episode_segment.embedding). fact_alt_embedding_hnsw (a column with no
- * writer since the HyPE experiment was reverted) and entity_embedding_hnsw
- * (knowledge_entity.embedding had no KNN consumer — entity resolution read
- * fact vectors at the time) were retired by migration 0139: they were
- * built, waited for and counted in readiness for nothing. Entity
- * resolution and the dreams dedup now read knowledge_entity.embedding
- * directly, as a plain cosine scan: entities are one to two orders of
- * magnitude fewer than facts, so the index stays retired.
+ * Three indexes, each with a consumer: fact_embedding_hnsw rides under the
+ * fact legs (`<|K,EF|>` over knowledge_fact.embedding);
+ * segment_embedding_hnsw rides under the segment legs, the segment lane and
+ * the coverage-scan lane (episode_segment.embedding); entity_embedding_hnsw
+ * rides under inline entity resolution and the dreams dedup
+ * (knowledge_entity.embedding, src/ingest/entity-name-knn.ts).
+ * fact_alt_embedding_hnsw (a column with no writer since the HyPE
+ * experiment was reverted) was retired by migration 0139, and so was
+ * entity_embedding_hnsw, which had no consumer then (entity resolution read
+ * fact vectors at the time). #890 moved both entity readers onto
+ * knowledge_entity.embedding as a plain cosine scan over every entity of
+ * the type — on every novel mention and every dedup seed — so #1000 brings
+ * the index back here (never through a migration: the DIMENSION is the live
+ * embedder's).
  *
  * segment_embedding_hnsw has a swap caveat: the reindex sweep re-embeds
  * episode_segment along with the other swept tables (reindex-engine
@@ -95,7 +97,7 @@ import { probeHnswIndex, resetKnnIndexMemo, type HnswIndexState } from '../db/kn
  *
  * ── `ensure` — the idempotent action provisioning is allowed to call ──
  *
- * `create` RECREATES: it REMOVEs both indexes and defines them again.
+ * `create` RECREATES: it REMOVEs every index and defines it again.
  * That is right for an operator repairing a width swap and catastrophic for
  * anything automatic — a provisioning hook that ran `create` on process
  * boot would drop a large tenant's working indexes and leave it serving
@@ -189,11 +191,13 @@ export interface HnswMaintenanceResult {
 
 const FACT_MAIN = 'fact_embedding_hnsw';
 const SEGMENT_MAIN = 'segment_embedding_hnsw';
+const ENTITY_MAIN = 'entity_embedding_hnsw';
 
 /** Every index this service owns, with the table and column it rides. */
 const INDEX_SPECS = [
   { index: FACT_MAIN, table: 'knowledge_fact', field: 'embedding' },
   { index: SEGMENT_MAIN, table: 'episode_segment', field: 'embedding' },
+  { index: ENTITY_MAIN, table: 'knowledge_entity', field: 'embedding' },
 ] as const;
 
 /**
@@ -463,9 +467,10 @@ export class HnswMaintenanceService {
   }
 
   private async drop(db: Surreal): Promise<void> {
+    // Every owned index, from the one list: a hand-written list here is how
+    // an index added to INDEX_SPECS would survive a `drop` / `create`.
     await db.query(
-      `REMOVE INDEX IF EXISTS ${FACT_MAIN} ON knowledge_fact;
-           REMOVE INDEX IF EXISTS ${SEGMENT_MAIN} ON episode_segment;`,
+      INDEX_SPECS.map((s) => `REMOVE INDEX IF EXISTS ${s.index} ON ${s.table};`).join('\n'),
     );
   }
 
