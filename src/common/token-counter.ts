@@ -41,3 +41,57 @@ export function countTokens(text: string): number {
 export function countJsonTokens(value: unknown): number {
   return countTokens(JSON.stringify(value));
 }
+
+/** One array element: its JSON text and `countTokens(text)`. */
+export interface JsonElementCount {
+  text: string;
+  tokens: number;
+}
+
+/** An element's last run of ASCII punctuation, after a letter or digit. */
+const ELEMENT_TAIL = /[\p{L}\p{N}]([!-/:-@[-`{-~]+)$/u;
+/** An object element opens `{"` straight into a key's first letter. */
+const ELEMENT_HEAD = /^\{"\p{L}/u;
+const OPEN = '{"';
+
+/**
+ * The exact token count of `{"<key>":[e1,e2,…]}`, i.e.
+ * `countJsonTokens({ [key]: elements })`, from each element's own count,
+ * without encoding the joined text; undefined when an element's edges fall
+ * outside the shape this is proven for (the caller then encodes it).
+ *
+ * Why it is exact: tiktoken splits text into pieces with o200k's
+ * pre-tokenizer regex and byte-pair-encodes each piece on its own (BPE is
+ * not additive across a merge, so pieces are the only safe unit). For an
+ * element that opens `{"` + letter and ends in ASCII punctuation right
+ * after a letter or digit, the regex cuts the element alone and the
+ * element inside the array at the same places, except at the two edges:
+ * the punctuation run `{"` and the element's tail run (`}`, `"}`, `]}`…)
+ * fuse with the separator into one piece, `<tail>,{"` between elements,
+ * `":[{"` before the first, `<tail>]}` after the last. So the joined count
+ * is every element's count minus its two edge pieces, plus those junction
+ * pieces, each a few bytes and encoded here (memoised: tails repeat).
+ * test/token-budget-join.unit-spec.ts pins it against the full encode.
+ */
+export function joinedJsonArrayTokens(
+  key: string,
+  elements: readonly JsonElementCount[],
+): number | undefined {
+  if (!/^[A-Za-z]+$/.test(key)) return undefined;
+  const memo = new Map<string, number>();
+  const enc = (s: string) => {
+    let n = memo.get(s);
+    if (n === undefined) memo.set(s, (n = countTokens(s)));
+    return n;
+  };
+  let total = enc(`${OPEN}${key}`) + enc(`":[${OPEN}`);
+  let prevTail: string | undefined;
+  for (const { text, tokens } of elements) {
+    const tail = ELEMENT_TAIL.exec(text)?.[1];
+    if (tail === undefined || !ELEMENT_HEAD.test(text)) return undefined;
+    if (prevTail !== undefined) total += enc(`${prevTail},${OPEN}`);
+    total += tokens - enc(OPEN) - enc(tail);
+    prevTail = tail;
+  }
+  return prevTail === undefined ? countJsonTokens({ [key]: [] }) : total + enc(`${prevTail}]}`);
+}
