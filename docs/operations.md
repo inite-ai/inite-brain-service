@@ -501,12 +501,21 @@ worker service out of the single-process deployment.
 - A second pod is a second full Node + Nest RSS (~200-300MB baseline
   before models) plus its own SurrealDB connection pool
   (`SURREALDB_POOL_SIZE` per pod). Budget both against the host.
-- ONNX models lazy-load where used: the NLI intent classifier (~340MB)
-  loads only where chat routing runs (api pod; disabled on worker by
-  the role default), the local cross-encoder (~279MB, opt-in) only
-  where search runs. The BGE-M3 embedder (~150MB, when
-  `EMBEDDER_PROVIDER=bge-m3`) loads on BOTH pods — the api pod embeds
-  queries, the worker embeds ingested facts.
+- Every local ONNX model runs in its own worker_thread with its own ORT
+  session and warms at BOOT (not on first use), so each one a role loads
+  but never calls is resident memory for nothing. The role decides
+  (`roleWarmsAtBoot` in `src/common/process-role.ts`):
+
+  | Model (int8)                                 | api  | worker | Why                                                                           |
+  | -------------------------------------------- | ---- | ------ | ----------------------------------------------------------------------------- |
+  | BGE-M3 embedder (`EMBEDDER_PROVIDER=bge-m3`) | warm | warm   | query embeds and inline fact writes; every job write                          |
+  | NLI (`CHAT_ROUTE_NLI_ENABLED`)               | warm | warm   | claim check, MCP focus view, chat routing; extraction grounding               |
+  | Local cross-encoder (no Cohere key)          | warm | cold   | search / synthesize / MCP relevance only; no job reranks                      |
+  | Local NER (`EXTRACTOR_LOCAL_NER_ENABLED`)    | cold | warm   | extraction is queued; a rare inline `ingest/document mode=sync` lazy-loads it |
+
+  A cold model still loads on first use if a caller needs it. On
+  2026-11-29 both roles warmed all four and the worker crash-looped on
+  its memory limit while loading a reranker no job calls.
 
 ### When to actually split
 

@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { LRUCache } from '../common/lru-cache';
 import { envFlagEnabled } from '../common/env-validation';
+import { roleWarmsAtBoot } from '../common/process-role';
 import { applyTransformersCacheDir } from './transformers-cache';
 import { aggregateNerTokens, type NerSpan, type NerToken } from './ner-aggregate';
 
@@ -95,6 +96,12 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
       this.logger.log(
         'Local NER disabled (EXTRACTOR_LOCAL_NER_ENABLED=false). Set to "true" to enable background warmup.',
       );
+      return;
+    }
+    // An api-role process queues extraction; it leaves NER cold and loads
+    // it on first use (process-role.ts roleWarmsAtBoot).
+    if (!roleWarmsAtBoot('local-ner', this.config.get<string>('PROCESS_ROLE'))) {
+      this.logger.log('Local NER not warmed at boot: PROCESS_ROLE queues extraction');
       return;
     }
     void this.warmup();

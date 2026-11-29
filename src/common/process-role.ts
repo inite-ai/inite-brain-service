@@ -105,3 +105,38 @@ export function applyProcessRole(env: NodeJS.ProcessEnv): string[] {
   }
   return lines;
 }
+
+/**
+ * Which locally hosted models a role warms at BOOT. Every model sits in
+ * its own worker_thread with its own ORT session, so each one a role
+ * loads but never calls is resident memory for nothing — and on the
+ * 2026-11-29 split both roles loaded all four (bge-m3, NLI, NER,
+ * cross-encoder): the worker crash-looped on its 3 GB limit every ~35 s
+ * while loading a reranker no job ever calls.
+ *
+ *   - cross-encoder: request path only (search rerank, synthesize
+ *     evidence, MCP relevance) — no job consumer. Not warmed on worker.
+ *   - local NER: extraction (extract_documents, index_document, relearn,
+ *     pack seed, source sync) — queued in enqueue mode. Not warmed on
+ *     api; a rare inline caller (ingest/document mode=sync) still
+ *     lazy-loads it on first use and degrades to LLM-only until then.
+ *   - bge-m3 and NLI serve both roles (query embeds + job writes; claim
+ *     check + extraction grounding) and are not role-gated.
+ *
+ * A boot warmup, not a capability switch: a role that skips one still
+ * loads it lazily if a caller ever needs it.
+ */
+export type RoleWarmedModel = 'cross-encoder' | 'local-ner';
+
+const ROLE_SKIPS_WARMUP: Record<ProcessRole, readonly RoleWarmedModel[]> = {
+  all: [],
+  api: ['local-ner'],
+  worker: ['cross-encoder'],
+};
+
+/** True unless this process's role leaves `model` cold at boot. */
+export function roleWarmsAtBoot(model: RoleWarmedModel, roleValue: string | undefined): boolean {
+  const role = normalizeProcessRole(roleValue);
+  if (!isProcessRole(role)) return true;
+  return !ROLE_SKIPS_WARMUP[role].includes(model);
+}

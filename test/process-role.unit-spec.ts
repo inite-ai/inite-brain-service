@@ -10,7 +10,7 @@
  *   - WORKER_LOOP_ENABLED: WorkerLoopService disables ONLY on '0'.
  *   - JOB_WORKER_POOL_SIZE: JobWorkerPool sizes on parseInt(...); 0 disables.
  */
-import { applyProcessRole } from '../src/common/process-role';
+import { applyProcessRole, roleWarmsAtBoot } from '../src/common/process-role';
 import { validateEnv } from '../src/common/env-validation';
 
 function baseDevEnv(): NodeJS.ProcessEnv {
@@ -143,5 +143,29 @@ describe('validateEnv — PROCESS_ROLE', () => {
     env.PROCESS_ROLE = 'api';
     env.JOBS_QUEUE_MODE = 'enqueue';
     expect(() => validateEnv(env)).not.toThrow();
+  });
+});
+
+describe('roleWarmsAtBoot — each role warms only the models it calls', () => {
+  it('all (default and unset) warms everything', () => {
+    for (const role of [undefined, 'all', ' ALL ']) {
+      expect(roleWarmsAtBoot('cross-encoder', role)).toBe(true);
+      expect(roleWarmsAtBoot('local-ner', role)).toBe(true);
+    }
+  });
+
+  it('worker leaves the reranker cold: no job calls it', () => {
+    expect(roleWarmsAtBoot('cross-encoder', 'worker')).toBe(false);
+    expect(roleWarmsAtBoot('local-ner', 'worker')).toBe(true);
+  });
+
+  it('api leaves NER cold: extraction is queued', () => {
+    expect(roleWarmsAtBoot('local-ner', 'api')).toBe(false);
+    expect(roleWarmsAtBoot('cross-encoder', 'api')).toBe(true);
+  });
+
+  it('an unknown role warms everything (boot validation rejects it anyway)', () => {
+    expect(roleWarmsAtBoot('cross-encoder', 'apy')).toBe(true);
+    expect(roleWarmsAtBoot('local-ner', 'apy')).toBe(true);
   });
 });

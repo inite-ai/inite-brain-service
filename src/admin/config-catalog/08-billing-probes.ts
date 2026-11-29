@@ -56,7 +56,7 @@ export const CATALOG_PART_08: ConfigCatalogSpec[] = [
     runtimeMutable: false,
     isBooleanFlag: false,
     description:
-      'Boot-only role split: all (default, single do-everything process), api (applies WORKER_LOOP_ENABLED=0 + JOB_WORKER_POOL_SIZE=0 unless set explicitly), worker (applies CHAT_ROUTE_NLI_ENABLED=false unless set). api/worker require JOBS_QUEUE_MODE=enqueue — validated at boot. See docs/operations.md "Splitting API and worker roles".',
+      'Boot-only role split: all (default, single do-everything process), api (applies WORKER_LOOP_ENABLED=0 + JOB_WORKER_POOL_SIZE=1 unless set explicitly; leaves local NER cold at boot), worker (no flag changes; leaves the local cross-encoder cold at boot). api/worker require JOBS_QUEUE_MODE=enqueue — validated at boot. See docs/operations.md "Splitting API and worker roles".',
   },
   // ── Capability probes (active monitoring) ─────────────────
   {
