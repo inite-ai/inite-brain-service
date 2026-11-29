@@ -1,5 +1,6 @@
 import { groundingStampEnabled } from '../common/evidence-flags';
-import { groundingStatusOf } from '../common/grounding-status';
+import type { RecordId } from 'surrealdb';
+import { groundingStatusOf, type GroundingStatus } from '../common/grounding-status';
 import { recordIdOf } from '../db/record-key';
 
 /**
@@ -21,9 +22,12 @@ import { recordIdOf } from '../db/record-key';
  * STAMPING ONLY, best-effort: a failure WARNs and never fails the ingest.
  * Residual risk (accepted by design): a failed stamp leaves the row
  * legacy-looking → served/promoted exactly as today — fail-safe, because
- * the consumption gates must never brick serving. Primary-key UPDATE per
- * row ($id record id, the stampLangAttribution form) — never a WHERE over
- * an indexed column (SurrealDB 3.2.4 compound-index planner rule).
+ * the consumption gates must never brick serving. Primary-key UPDATEs over
+ * record ids — one `UPDATE $ids` per status (at most two queries per
+ * resolve, the stampFactEmbeddingSpace form; it was one query per row) —
+ * never a WHERE over an indexed column (SurrealDB 3.2.4 compound-index
+ * planner rule). A factId listed twice keeps the status of its LAST
+ * listing, as the per-row loop's last write did.
  *
  * Flag off (EVIDENCE_GROUNDING_STAMP, default) ⇒ immediate return, no
  * query issued — the db call sequence is byte-identical.
@@ -52,13 +56,22 @@ export async function stampGroundingStatus(args: {
       it.factId !== undefined && it.factId !== null && STAMPABLE_OUTCOMES.has(String(it.outcome)),
   );
   if (rows.length === 0) return;
+  // Last listing wins per id, then one id list per status.
+  const statusById = new Map<string, GroundingStatus>();
+  for (const it of rows) {
+    const key = String(it.factId);
+    statusById.delete(key);
+    statusById.set(key, groundingStatusOf(it.source));
+  }
+  const byStatus = new Map<GroundingStatus, RecordId[]>();
+  for (const [key, status] of statusById) {
+    const ids = byStatus.get(status) ?? [];
+    ids.push(recordIdOf('knowledge_fact', key));
+    byStatus.set(status, ids);
+  }
   try {
-    for (const it of rows) {
-      const id = recordIdOf('knowledge_fact', String(it.factId));
-      await args.db.query(`UPDATE $id SET groundingStatus = $status`, {
-        id,
-        status: groundingStatusOf(it.source),
-      });
+    for (const [status, ids] of byStatus) {
+      await args.db.query(`UPDATE $ids SET groundingStatus = $status`, { ids, status });
     }
   } catch (e) {
     args.logger.warn(

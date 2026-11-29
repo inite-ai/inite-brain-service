@@ -206,6 +206,49 @@ describe('IngestPredictionService.predict — read-only conflict preflight', () 
     expect(out.opposingFacts.length).toBeGreaterThan(0);
   });
 
+  it('bitemporal: the cosine gate runs in SurrealDB — same object, other origin → CORROBORATED', async () => {
+    // A bitemporal predicate makes the priors read project the score
+    // (cosineSimilaritySql … AS sim) on the real DB. The prior was indexed
+    // as `sighting: <object>` and the candidate embeds the same text, so
+    // the stub embedder gives cosine 1 — over the gate.
+    const reg = await f.http.post('/v1/admin/predicates').set(auth()).send({
+      predicateId: 'predict_sighting',
+      semantics: 'bitemporal',
+      piiClass: 'none',
+      description: 'e2e: bitemporal preflight playground',
+    });
+    expect([200, 201]).toContain(reg.status);
+    const seeded = await f.http
+      .post('/v1/ingest/fact')
+      .set(auth())
+      .send({
+        entityRef: { vertical: 'ops', id: 'predict_bitemporal_site' },
+        predicate: 'predict_sighting',
+        object: 'crane on the north lot',
+        validFrom: '2026-06-01T00:00:00Z',
+        confidence: 0.9,
+        source: { vertical: 'ops', recorder: 'alpha.bot' },
+      });
+    expect([200, 201]).toContain(seeded.status);
+
+    const predictor = f.app.get(IngestPredictionService);
+    const out = await predictor.predict(
+      f.companyId,
+      {
+        entityRef: { vertical: 'ops', id: 'predict_bitemporal_site' },
+        predicate: 'predict_sighting',
+        object: 'crane on the north lot',
+        validFrom: '2026-06-01T00:00:00Z',
+        confidence: 0.9,
+        source: { vertical: 'ops', recorder: 'bravo.bot' },
+      },
+      ['brain:read', 'brain:read_pii'],
+    );
+    expect(out.predicatePolicy.semantics).toBe('bitemporal');
+    expect(out.wouldOutcome).toBe('CORROBORATED');
+    expect(out.opposingFacts.map((o) => o.factId)).toEqual([String(seeded.body.factId)]);
+  });
+
   it('predicate policy is surfaced in the result', async () => {
     const predictor = f.app.get(IngestPredictionService);
     const out = await predictor.predict(

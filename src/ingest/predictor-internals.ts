@@ -85,7 +85,9 @@ export interface PriorRow {
   validFrom: string | Date;
   validUntil?: string | Date | null;
   recordedAt: string | Date;
-  embedding?: number[];
+  /** Cosine to the candidate, computed in SurrealDB (bitemporal reads
+   *  only); NONE when the prior has no vector of the candidate's width. */
+  sim?: number | null;
   source?: unknown;
   status?: string;
 }

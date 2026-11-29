@@ -49,3 +49,29 @@ export function vectorNorm(v: number[]): number {
   for (const x of v) s += x * x;
   return Math.sqrt(s);
 }
+
+/**
+ * The SurrealQL twin of `cosineSimilarity`, for reads that score rows
+ * against one vector in the database instead of shipping every row's
+ * embedding to JS (a 100-row scan of 1536-wide vectors is ~1.2 MB of JSON).
+ *
+ * Same contract, branch for branch: a width mismatch yields `onMismatch`
+ * (`'0'` — what `cosineSimilarity` returns — or `'NONE'` for a caller that
+ * excludes mismatched rows outright), and an empty or zero-magnitude vector
+ * yields 0 (`vector::similarity::cosine` would abort on the first and
+ * divide by zero on the second). Otherwise it is the same formula —
+ * dot / (‖a‖·‖b‖) in f64 — so a score equals the JS one up to the last
+ * floating-point bit; a threshold compare differs only for a score within
+ * ~1e-16 of the threshold. `column` and `param` are trusted identifiers
+ * from the caller's own SQL, never user input.
+ */
+export function cosineSimilaritySql(
+  column: string,
+  param: string,
+  onMismatch: '0' | 'NONE' = '0',
+): string {
+  return `(IF ${column} = NONE OR array::len(${column}) != array::len(${param}) THEN ${onMismatch}
+      ELSE IF array::len(${param}) = 0 OR vector::magnitude(${column}) = 0
+        OR vector::magnitude(${param}) = 0 THEN 0
+      ELSE vector::similarity::cosine(${column}, ${param}) END)`;
+}

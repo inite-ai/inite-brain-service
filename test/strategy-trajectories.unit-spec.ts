@@ -29,6 +29,7 @@ import {
   type ToolStep,
 } from '../src/strategy/trajectory-digest';
 import type { SurrealService } from '../src/db/surreal.service';
+import { asSurrealCosineRead } from './surreal-cosine-double';
 import type { EmbedderService } from '../src/ai/embedder.service';
 
 // ── stubs (mirrors strategy-memory.unit-spec.ts) ─────────────────────────
@@ -55,7 +56,7 @@ function stubSurreal(
   const db = {
     query: async (sql: string, params?: Record<string, unknown>) => {
       calls.push({ sql, params });
-      return respond(sql, params);
+      return asSurrealCosineRead(sql, params, respond(sql, params));
     },
   };
   return {

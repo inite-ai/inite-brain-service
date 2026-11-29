@@ -4,7 +4,7 @@ import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { spaceStamp } from '../ai/embedder/embedding-space';
 import { envFlagNotDisabled } from '../common/env-validation';
-import { cosineSimilarity } from '../common/vector-math';
+import { cosineSimilaritySql } from '../common/vector-math';
 import {
   isVerifiedOutcome,
   renderTrajectorySuffix,
@@ -176,7 +176,8 @@ interface RawStrategyRow {
   polarity?: string;
   status?: string;
   evidence?: Record<string, unknown>;
-  embedding?: number[];
+  /** Cosine to the query, computed in SurrealDB (scoredMatch only). */
+  sim?: number;
   scope?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -508,25 +509,30 @@ export class StrategyMemoryService {
     return this.surreal.withCompany(companyId, async (db) => {
       const q = await this.embedder.embed(text);
       // 0098: the trajectory columns are appended to the projection ONLY
-      // when the flag is on. Off ⇒ the SELECT is character-identical to
-      // pre-0098, the rows carry no trajectory, and every served/mapped
-      // item is byte-identical (mapStrategyRow leaves the fields off).
+      // when the flag is on. Off ⇒ the rows carry no trajectory, and every
+      // served/mapped item is byte-identical (mapStrategyRow leaves the
+      // fields off).
       const projection = this.trajectoriesEnabled
-        ? `${STRATEGY_ROW_FIELDS}, ${TRAJECTORY_ROW_FIELDS}, embedding`
-        : `${STRATEGY_ROW_FIELDS}, embedding`;
+        ? `${STRATEGY_ROW_FIELDS}, ${TRAJECTORY_ROW_FIELDS}`
+        : STRATEGY_ROW_FIELDS;
+      // The cosine runs in SurrealDB (cosineSimilaritySql, the twin of the
+      // JS cosineSimilarity this loop used: 0 on a width mismatch or a zero
+      // vector) and only the top k come back, instead of every row's
+      // embedding. Top-k by score then the floor is the floor then top-k
+      // (the kept rows are a prefix), so the served set is the same.
       const [rows] = await db.query<RawStrategyRow[][]>(
-        `SELECT ${projection}
+        `SELECT ${projection}, ${cosineSimilaritySql('embedding', '$q')} AS sim
            FROM strategy_memory
            WHERE companyId = $companyId
              AND status INSIDE $statuses
-             AND embedding != NONE`,
-        { companyId, statuses: opts.statuses },
+             AND embedding != NONE
+           ORDER BY sim DESC
+           LIMIT $k`,
+        { companyId, statuses: opts.statuses, q, k: Math.max(1, opts.k) },
       );
       const scored: ScoredStrategyItem[] = [];
       for (const r of (rows as RawStrategyRow[]) ?? []) {
-        const emb = Array.isArray(r.embedding) ? r.embedding : null;
-        if (!emb) continue;
-        const sim = cosineSimilarity(q, emb);
+        const sim = typeof r.sim === 'number' ? r.sim : 0;
         if (sim < opts.floor) continue;
         scored.push({ ...mapStrategyRow(r), similarity: sim });
       }

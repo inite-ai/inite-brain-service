@@ -122,6 +122,15 @@ function input(predicate: string, object: string, source: unknown) {
 const stampQ = (qs: Array<{ sql: string; params: any }>) =>
   qs.filter((q) => q.sql.includes('groundingStatus'));
 
+/** Final id → status the stamp queries leave behind, applied in order. */
+const stampedStatus = (stamps: Array<{ sql: string; params: any }>) => {
+  const out: Record<string, string> = {};
+  for (const s of stamps) {
+    for (const id of s.params.ids as unknown[]) out[String(id)] = s.params.status;
+  }
+  return out;
+};
+
 describe('FactResolverService — grounding stamp (EVIDENCE_GROUNDING_STAMP)', () => {
   const saved = process.env.EVIDENCE_GROUNDING_STAMP;
   afterEach(() => {
@@ -142,21 +151,24 @@ describe('FactResolverService — grounding stamp (EVIDENCE_GROUNDING_STAMP)', (
     expect(stampQ(queries)).toHaveLength(0);
   });
 
-  it('flag ON, batch path: one primary-key UPDATE per winner row with the computed status', async () => {
+  it('flag ON, batch path: one primary-key UPDATE $ids per status, every winner row stamped', async () => {
     process.env.EVIDENCE_GROUNDING_STAMP = '1';
     const { svc, db, queries } = makeResolver();
     await svc.resolveMany(db as never, [
       input('preference', 'a', {}), // bare → ungrounded
       input('intent', 'b', { conversationId: 'conv-1' }), // → grounded
+      input('intent', 'c', { recorder: 'mcp_agent:x' }), // → grounded
     ]);
     const stamps = stampQ(queries);
     expect(stamps).toHaveLength(2);
     for (const s of stamps) {
-      expect(s.sql).toBe('UPDATE $id SET groundingStatus = $status');
+      expect(s.sql).toBe('UPDATE $ids SET groundingStatus = $status');
     }
-    expect(stamps.map((s) => s.params.status)).toEqual(['ungrounded', 'grounded']);
-    expect(String(stamps[0]!.params.id)).toBe('knowledge_fact:b0_a');
-    expect(String(stamps[1]!.params.id)).toBe('knowledge_fact:b1_b');
+    expect(stampedStatus(stamps)).toEqual({
+      'knowledge_fact:b0_a': 'ungrounded',
+      'knowledge_fact:b1_b': 'grounded',
+      'knowledge_fact:b2_c': 'grounded',
+    });
   });
 
   it('flag ON, per-fact path (single_active): the winner row is stamped', async () => {
@@ -165,8 +177,7 @@ describe('FactResolverService — grounding stamp (EVIDENCE_GROUNDING_STAMP)', (
     await svc.resolve(db as never, input('status', 's', { evidence: [{ kind: 'url', ref: 'x' }] }));
     const stamps = stampQ(queries);
     expect(stamps).toHaveLength(1);
-    expect(stamps[0]!.params.status).toBe('grounded');
-    expect(String(stamps[0]!.params.id)).toBe('knowledge_fact:single_s');
+    expect(stampedStatus(stamps)).toEqual({ 'knowledge_fact:single_s': 'grounded' });
   });
 
   it('flag ON: REJECTED is never stamped', async () => {

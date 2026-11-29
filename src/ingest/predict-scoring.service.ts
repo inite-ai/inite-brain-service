@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { EmbedderService } from '../ai/embedder.service';
 import { ConflictConfig } from './conflict-resolver';
 import { PriorRow } from './predictor-internals';
-import { cosineSimilarity, vectorNorm } from '../common/vector-math';
 
 /**
  * PredictScoringService — the slot gate behind the ingest preflight
@@ -33,17 +32,18 @@ export class PredictScoringService {
     return this.embedder.embed(`${predicate}: ${object}`);
   }
 
-  /** The priors that clear the cosine gate against the candidate (fn::resolve_fact's bitemporal slot). */
-  sameSlot(candEmbedding: number[], priors: PriorRow[]): PriorRow[] {
-    const norm = vectorNorm(candEmbedding);
-    return priors.filter((p) => {
-      const emb = Array.isArray(p.embedding) ? (p.embedding as number[]) : null;
-      return (
-        emb !== null &&
-        emb.length === candEmbedding.length &&
-        cosineSimilarity(candEmbedding, emb, norm) >= this.conflict.similarityThreshold
-      );
-    });
+  /**
+   * The priors that clear the cosine gate against the candidate
+   * (fn::resolve_fact's bitemporal slot). The score arrives as `sim`,
+   * computed in SurrealDB by cosineSimilaritySql (the twin of
+   * cosineSimilarity, NONE on a width mismatch) — the vectors are no
+   * longer shipped here. A prior without a score has no vector of the
+   * candidate's width and never shares the slot, as before.
+   */
+  sameSlot(priors: PriorRow[]): PriorRow[] {
+    return priors.filter(
+      (p) => typeof p.sim === 'number' && p.sim >= this.conflict.similarityThreshold,
+    );
   }
 
   private cfgNum(key: string, fallback: number): number {
