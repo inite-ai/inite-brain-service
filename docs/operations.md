@@ -521,7 +521,26 @@ release from before the model host gets the same treatment. The deploy
 asks the image whether it knows `PROCESS_ROLE=models`. If it does not, the
 deploy drops the URL from the role files, drops the dependency, restores
 the in-process budget and scales the host to 0 (`match_models_topology`
-in the generated `deploy-lib.sh`).
+in the generated `deploy-lib.sh`). A `restart` runs the same check against
+the pinned image.
+
+**Rollout order when the topology changes** (`stage_topology_change`).
+Two full sets of models must never load side by side on the shared host:
+
+1. **Entering the model host** (the first rollout, or coming back from
+   in-process models). The old worker holds its own copy of every model,
+   so it stops first. The host then starts and warms while the old api,
+   which also holds its own copy, keeps serving. Only after the host is
+   ready does the final `up` replace the api and start the worker. Jobs
+   pause for the host's warmup.
+2. **Leaving it** (a rollback onto a release from before the model host).
+   The host and the worker stop first. The in-process api then starts and
+   warms alone, and the worker, which loads its own copy too, comes back
+   in the final `up` once the api is ready. Until the old api is replaced
+   it stays in rotation without vectors, because its `/ready` does not
+   gate on the host.
+
+A deploy that keeps the same topology stages nothing.
 
 Role-sensitive values (`PROCESS_ROLE`, `MODEL_SERVICE_URL`,
 `MODEL_SERVICE_TOKEN`, `JOB_WORKER_POOL_SIZE`, `WORKER_LOOP_ENABLED`) are

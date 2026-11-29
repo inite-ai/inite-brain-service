@@ -195,6 +195,18 @@ describe('the topology the deploy writes', () => {
     expect(t.read('role-api.env')).toBe('PROCESS_ROLE=all\n');
     expect(t.read('role-worker.env')).toBe('PROCESS_ROLE=worker\n');
   });
+
+  it('creates every role file 600 before writing it (they carry the token)', () => {
+    expect(DEPLOY).toMatch(
+      /for f in role-api\.env role-worker\.env role-models\.env; do install -m 600 \/dev\/null "\$f"; done\n\s*printf 'PROCESS_ROLE=%s\\n' "\$\{API_ROLE\}" > role-api\.env/,
+    );
+    for (const workers of [0, 1]) {
+      const t = topology(workers);
+      for (const f of ['role-api.env', 'role-worker.env', 'role-models.env']) {
+        expect(statSync(join(t.dir, f)).mode & 0o077).toBe(0);
+      }
+    }
+  });
 });
 
 describe('the deploy and its rollback cover the model host', () => {
@@ -218,6 +230,81 @@ describe('the deploy and its rollback cover the model host', () => {
     expect(ROLLBACK.lastIndexOf('match_models_topology "${TARGET}"', rollbackUp)).toBeGreaterThan(
       -1,
     );
+  });
+
+  it('stages a change of topology before bringing everything up, on deploy and on rollback', () => {
+    const deployUp = DEPLOY.indexOf('docker-compose up -d --remove-orphans');
+    const deployStage = DEPLOY.lastIndexOf('stage_topology_change\n', deployUp);
+    expect(deployStage).toBeGreaterThan(
+      DEPLOY.lastIndexOf('match_models_topology "${IMAGE_REF}"', deployUp),
+    );
+    const rollbackUp = ROLLBACK.indexOf('docker-compose up -d --remove-orphans');
+    const rollbackStage = ROLLBACK.lastIndexOf('stage_topology_change\n', rollbackUp);
+    expect(rollbackStage).toBeGreaterThan(
+      ROLLBACK.lastIndexOf('match_models_topology "${TARGET}"', rollbackUp),
+    );
+  });
+
+  it('restart matches the pinned image’s topology before restarting anything', () => {
+    const restart = between(DEPLOY, 'echo "[deploy] restart only"', '\nelse\n');
+    expect(restart.indexOf('match_models_topology "${IMAGE_REF}"')).toBeGreaterThan(-1);
+    expect(restart.indexOf('match_models_topology')).toBeLessThan(
+      restart.indexOf('docker-compose restart'),
+    );
+  });
+
+  it('never loads two sets of models side by side when the topology changes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'deploy-models-stage-'));
+    const env = {
+      PATH: process.env.PATH ?? '',
+      PROJECT_NAME: 'inite-brain-service',
+      PORT: '3000',
+      BRAIN_REPLICAS: '1',
+      BRAIN_WORKER_REPLICAS: '1',
+      MODELS_REPLICAS: '1',
+    };
+    execFileSync('bash', ['-ec', between(DEPLOY, 'tee deploy-lib.sh', '. ./deploy-lib.sh')], {
+      cwd: dir,
+      env,
+    });
+    // docker-compose stubbed: records every call; `ps -q <models>` answers
+    // a running container only when MODELS_UP=1; every probe succeeds.
+    const stub = (modelsUp: boolean, desired: number) => `
+      timeout() { shift; "$@"; }
+      docker() { echo running; }
+      docker-compose() {
+        case "$1" in
+          ps) [ "$3" = "inite-brain-service-models" ] && ${modelsUp ? 'echo m1' : 'true'}; return 0 ;;
+          exec) return 0 ;;
+          *) echo "CALL $*" >> calls.log ;;
+        esac
+      }
+      . ./deploy-lib.sh
+      DESIRED_MODELS=${desired}
+      stage_topology_change
+    `;
+    const run = (modelsUp: boolean, desired: number): string[] => {
+      writeFileSync(join(dir, 'calls.log'), '');
+      execFileSync('bash', ['-ec', stub(modelsUp, desired)], {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? '' },
+      });
+      return readFileSync(join(dir, 'calls.log'), 'utf8').trim().split('\n').filter(Boolean);
+    };
+
+    // Entering: the old worker (its own models) stops before the host starts.
+    expect(run(false, 1)).toEqual([
+      'CALL stop inite-brain-service-worker',
+      'CALL up -d --no-deps --scale inite-brain-service-models=1 inite-brain-service-models',
+    ]);
+    // Leaving: host and worker stop before the in-process api starts.
+    expect(run(true, 0)).toEqual([
+      'CALL stop inite-brain-service-models inite-brain-service-worker',
+      'CALL up -d --no-deps --scale inite-brain-service=1 inite-brain-service',
+    ]);
+    // No change of topology: nothing staged.
+    expect(run(true, 1)).toEqual([]);
+    expect(run(false, 0)).toEqual([]);
   });
 
   it('a target from before the model host gets in-process models and their budget back', () => {
@@ -278,7 +365,12 @@ describe('the deploy and its rollback cover the model host', () => {
     expect(compose).toContain('    mem_limit: 3g\n');
     expect(readFileSync(join(dir, 'role-api.env'), 'utf8')).toBe('PROCESS_ROLE=api\n');
     expect(readFileSync(join(dir, 'role-worker.env'), 'utf8')).toBe('PROCESS_ROLE=worker\n');
-    expect(readFileSync(join(dir, 'deploy-lib.sh'), 'utf8')).toContain('DESIRED_MODELS="0"');
+    const lib = readFileSync(join(dir, 'deploy-lib.sh'), 'utf8');
+    expect(lib).toContain('DESIRED_MODELS="0"');
+    // Later steps print the budget that actually applies.
+    expect(lib).toContain(
+      'MEM_BUDGET="api and worker 4g each (reserved 1536m), in-process models; no model host"',
+    );
 
     // A target that hosts models changes nothing.
     const kept = execFileSync(
