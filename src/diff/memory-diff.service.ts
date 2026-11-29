@@ -4,6 +4,7 @@ import { SurrealService, queryRows } from '../db/surreal.service';
 import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import { makeRowPolicyFilter, PolicyFilterableRow } from '../policy/row-filter';
 import { userReadFence } from '../auth/user-scope';
+import { recordIdOf } from '../db/record-key';
 
 /**
  * memory_diff — return everything brain learned (and unlearned) between
@@ -227,12 +228,16 @@ export class MemoryDiffService {
       );
       const replacementMap = new Map<string, FactRef>();
       if (replacementIds.length > 0) {
+        // The replacement is read by id, so it needs the user (and
+        // scope-tag) fence spelled out: a tenant-global fact superseded
+        // by another user's personal fact must not hand over that fact.
+        const replacementFence = userReadFence(args.userId);
         const afterRows = await queryRows<FactRow>(
           db,
           `SELECT ${FACT_FIELDS}
              FROM knowledge_fact
-             WHERE id INSIDE $ids`,
-          { ids: replacementIds.map((id) => new StringRecordId(id)) },
+             WHERE id INSIDE $ids AND ${replacementFence.clause}`,
+          { ids: replacementIds.map((id) => new StringRecordId(id)), ...replacementFence.params },
         );
         for (const r of afterRows) {
           if (rowFilter.filter(r)) {
@@ -370,15 +375,12 @@ function buildScoping(args: MemoryDiffArgs): ScopingClauses {
   const entityParts: string[] = [fence.clause];
 
   if (args.entityIds && args.entityIds.length > 0) {
-    // Bind actual record ids (StringRecordId) and filter with INSIDE —
+    // Bind actual record ids (RecordId) and filter with INSIDE —
     // the same idiom as search's where-builder. The previous
     // `IN (SELECT type::record(id) FROM $entityIds AS id)` form was a
     // PARSE ERROR (`FROM $param AS alias` is not SurrealQL) that only
     // fired when a caller actually passed entityIds.
-    params.entityIds = args.entityIds.map(
-      (id) =>
-        new StringRecordId(id.startsWith('knowledge_entity:') ? id : `knowledge_entity:${id}`),
-    );
+    params.entityIds = args.entityIds.map((id) => recordIdOf('knowledge_entity', id));
     factParts.push(`entityId INSIDE $entityIds`);
     entityParts.push(`id INSIDE $entityIds`);
   }
@@ -461,14 +463,14 @@ export interface FactRef {
   retractedAt?: string | undefined;
 }
 
-export interface ChangedFact {
+interface ChangedFact {
   factId: string;
   replacedBy: string;
   before: FactRef;
   after?: FactRef | undefined;
 }
 
-export interface EntityRef {
+interface EntityRef {
   entityId: string;
   type: string;
   canonicalName: string;
@@ -476,7 +478,7 @@ export interface EntityRef {
   createdAt: string;
 }
 
-export interface ForgottenRef {
+interface ForgottenRef {
   entityIdHash: string;
   reason: string;
   requestId?: string | undefined;

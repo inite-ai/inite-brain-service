@@ -24,6 +24,7 @@ import { FactsModule } from './facts/facts.module';
 import { BeliefsModule } from './beliefs/beliefs.module';
 import { ScenesModule } from './scenes/scenes.module';
 import { EntitiesModule } from './entities/entities.module';
+import { TenantsModule } from './tenants/tenants.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { McpModule } from './mcp/mcp.module';
 import { CompactionModule } from './compaction/compaction.module';
@@ -46,6 +47,7 @@ import { UsersModule } from './users/users.module';
 import { AffectModule } from './affect/affect.module';
 import { StrategyModule } from './strategy/strategy.module';
 import { MriModule } from './mri/mri.module';
+import { DataMigrationsModule } from './db/data-migrations/data-migrations.module';
 
 @Module({
   imports: [
@@ -104,6 +106,7 @@ import { MriModule } from './mri/mri.module';
     BeliefsModule,
     ScenesModule,
     EntitiesModule,
+    TenantsModule,
     ArtifactsModule,
     FeedbackModule,
     KeysModule,
@@ -128,6 +131,7 @@ import { MriModule } from './mri/mri.module';
     AffectModule,
     StrategyModule,
     MriModule,
+    DataMigrationsModule,
   ],
   controllers: [HealthController],
   providers: [

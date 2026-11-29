@@ -145,7 +145,7 @@ jobs:
 
     steps:
       - name: Login to Docker Hub
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         if: github.event.inputs.action != 'logs'
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -386,7 +386,7 @@ jobs:
       # target already passed this deploy's gates when it first ran.
       - name: Install cosign
         if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Verify the image signature
         if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
         env:
@@ -418,6 +418,11 @@ jobs:
           # How many identical containers of this service to run. Repo
           # variable, empty ⇒ 1. Every check below counts against it.
           BRAIN_REPLICAS: ${{ vars.BRAIN_REPLICAS }}
+          # root (default) or namespace — see SURREALDB_AUTH_LEVEL in the
+          # compose below. An env entry, not an inline expression: a `${{ }}`
+          # inside the run script makes the whole script one expression,
+          # past GitHub's 21 000-character limit ("workflow file issue").
+          BRAIN_SURREAL_AUTH_LEVEL: ${{ vars.BRAIN_SURREAL_AUTH_LEVEL || 'root' }}
           BRAIN_SURREAL_USER: ${{ secrets.BRAIN_SURREAL_USER }}
           BRAIN_SURREAL_PASS: ${{ secrets.BRAIN_SURREAL_PASS }}
           BRAIN_SURREAL_SCOPED_PASS: ${{ secrets.BRAIN_SURREAL_SCOPED_PASS }}
@@ -665,6 +670,10 @@ jobs:
                 - SURREALDB_USERNAME=${BRAIN_SURREAL_USER}
                 - SURREALDB_PASSWORD=${BRAIN_SURREAL_PASS}
                 - SURREALDB_NAMESPACE=inite
+                # root (default) or namespace: flipped together with the
+                # BRAIN_SURREAL_USER/PASS secrets when they hold the
+                # namespace owner brain_app instead of the server's root.
+                - SURREALDB_AUTH_LEVEL=${BRAIN_SURREAL_AUTH_LEVEL}
                 - SURREALDB_POOL_SIZE=8
                 - SURREALDB_SCOPED_POOL_SIZE=8
                 - SURREALDB_SCOPED_USER=brain_caller
@@ -682,12 +691,13 @@ jobs:
                 - OPENAI_FALLBACK_BASE_URL=https://openrouter.ai/api/v1
                 - TYPESAFE_API_KEY=${BRAIN_TYPESAFE_API_KEY}
                 - TYPESAFE_BASE_URL=https://openrouter.ai/api
-                # bge-m3 over HTTP from the same OpenRouter account: the
-                # local model's 51 s of queued single embeds per ingest
-                # (2 vCPU) becomes one 0.8 s request. The local model stays
-                # loaded as the fallback. Same key, same account — the
-                # embeddings cost $0.01 per million tokens.
-                - BGE_M3_REMOTE_API_KEY=${BRAIN_TYPESAFE_API_KEY}
+                # Embeddings stay on the in-process bge-m3 only: no key, no
+                # provider bill, nothing leaves the host (#945). The remote
+                # bge-m3 over OpenRouter (BGE_M3_REMOTE_API_KEY) was a speed-up
+                # — one 0.8 s request instead of ~51 s of queued local embeds
+                # per ingest on 2 vCPU — and it is off: on 2026-11-13 the
+                # account ran dry and every ingest paid a failed request
+                # before the local fallback took over.
                 # OpenAI client budget — same as eval. Per-stage budgets
                 # in search.service.ts (SEARCH_STAGE_BUDGET_MS) cap the
                 # end-to-end pipeline regardless of what individual calls

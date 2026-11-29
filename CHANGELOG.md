@@ -4,6 +4,125 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.12.1](https://github.com/inite-ai/inite-brain-service/compare/v2.12.0...v2.12.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* **admin:** operator surfaces stop returning memory content past the PII and user fences ([#988](https://github.com/inite-ai/inite-brain-service/issues/988)) ([6e0982a](https://github.com/inite-ai/inite-brain-service/commit/6e0982a8b50022269d4baef05e5ea4487081e8d2))
+* **read:** beliefs, scenes, entities, summaries, diffs, composers and links keep personal memory personal ([#989](https://github.com/inite-ai/inite-brain-service/issues/989)) ([af03b0c](https://github.com/inite-ai/inite-brain-service/commit/af03b0c23065846583c9f601c8177bed8cf8cd0c))
+
+## [2.12.0](https://github.com/inite-ai/inite-brain-service/compare/v2.11.0...v2.12.0) (2026-11-28)
+
+
+### Features
+
+* **forget:** a forgotten user stays forgotten when work accepted before the forget finishes after it ([e544966](https://github.com/inite-ai/inite-brain-service/commit/e5449667b8b2b67c961b2b74e09be7f4b7d15f8e))
+* **forget:** a forgotten user stays forgotten when work accepted before the forget finishes after it ([37b8e4b](https://github.com/inite-ai/inite-brain-service/commit/37b8e4b43e15f992cc779c4406e08e327a06ce36))
+* **ingest:** a mention carries its caller's meta, checked like a document's and erased with the user ([3e837c0](https://github.com/inite-ai/inite-brain-service/commit/3e837c0f3e90ffec34280c09f5231f02a8a38435))
+* **ingest:** a mention carries its caller's meta, checked like a document's and erased with the user ([c5bc262](https://github.com/inite-ai/inite-brain-service/commit/c5bc2623678d7d44ec47162bde36a787e3c9bb7a))
+* **registry:** every boot publishes the first-party packs, so a release carries them into the registry ([ffa87f8](https://github.com/inite-ai/inite-brain-service/commit/ffa87f8c3c864b5b90f8c37a15806e430dd4c306))
+* **registry:** every boot publishes the first-party packs, so a release carries them into the registry ([fa69ffd](https://github.com/inite-ai/inite-brain-service/commit/fa69ffdd981efcdc64d9c136cdf2002903f0b0e2))
+* **retention:** a tenant can have a person's memory erased after a stretch without contact ([a135541](https://github.com/inite-ai/inite-brain-service/commit/a135541d10ab458a4fecbb929dd58ea17c546bcd))
+* **retention:** a tenant can have a person's memory erased after a stretch without contact ([6a60dc9](https://github.com/inite-ai/inite-brain-service/commit/6a60dc9f94c497c8fac6a3879c47c3c28e942bb5))
+* **seo:** one company in the graph — the product is a node of INITE, not an Organization ([#949](https://github.com/inite-ai/inite-brain-service/issues/949)) ([56f5495](https://github.com/inite-ai/inite-brain-service/commit/56f5495a3398d512ae40e0035c468481a01894a0))
+* **tenants:** one product machine client keeps each client company's memory in a child tenant of its own ([82c7036](https://github.com/inite-ai/inite-brain-service/commit/82c7036d260d12cb08a5481fb6b60c401043a2dc))
+* **tenants:** one product machine client keeps each client company's memory in a child tenant of its own ([f604800](https://github.com/inite-ai/inite-brain-service/commit/f6048002f5bea468cb46dd9162b70d832bdc129d))
+* **throttle:** a queued mention is an enqueue, and the model-route cap counts only the routes that ask for it ([5351f40](https://github.com/inite-ai/inite-brain-service/commit/5351f4007c31f8c64ddf03891fa7f08db84068df))
+* **throttle:** a queued mention is an enqueue, and the model-route cap counts only the routes that ask for it ([a37b54d](https://github.com/inite-ai/inite-brain-service/commit/a37b54d73ddb9d337fcced9c3a1bc8c96bfb86cd))
+
+
+### Bug Fixes
+
+* **ingest:** one code for a refused meta bag, and the strict default said where it is read ([c3c7d9a](https://github.com/inite-ai/inite-brain-service/commit/c3c7d9a08960dd858e54604e561f8ef124504e19))
+* **ingest:** one code for a refused meta bag; strict-by-default stated where it is read ([af5c8a0](https://github.com/inite-ai/inite-brain-service/commit/af5c8a06b2ee35d7bbeaef5dbf2d209854277bfd))
+* **ingest:** two people who share a name stay two when the judge hedges or their facts use other words ([#961](https://github.com/inite-ai/inite-brain-service/issues/961)) ([f28b0a2](https://github.com/inite-ai/inite-brain-service/commit/f28b0a26306dcfbfcb490420fc2a1bdd3f4843bd))
+* **live:** the fact stream pushes only what the subscriber may read — user, circle and row-policy fences ([#985](https://github.com/inite-ai/inite-brain-service/issues/985)) ([6ff748d](https://github.com/inite-ai/inite-brain-service/commit/6ff748dd0cc6f17ed50943289a70c8bec436eaf1))
+* **read:** agent QA timeline, digests, safety events and artifacts read behind the user, PII and scope fences ([#987](https://github.com/inite-ai/inite-brain-service/issues/987)) ([4f70c00](https://github.com/inite-ai/inite-brain-service/commit/4f70c00d62f017c3e01e05d1a23b9c259423d7cb))
+* **security:** close the open code-scanning findings in the source plane ([#986](https://github.com/inite-ai/inite-brain-service/issues/986)) ([cea15fc](https://github.com/inite-ai/inite-brain-service/commit/cea15fce89098ad434d8e107815dde5d6fff1445))
+* **source-plane:** a user-bound key reads and writes only its own items, connections and evidence ([#984](https://github.com/inite-ai/inite-brain-service/issues/984)) ([de6b320](https://github.com/inite-ai/inite-brain-service/commit/de6b32094eaf43b4c1ce49f0b6ac3427184029b8))
+* **source-plane:** the item drawer reads through the user, PII and predicate-scope fences ([#980](https://github.com/inite-ai/inite-brain-service/issues/980)) ([a12d1e9](https://github.com/inite-ai/inite-brain-service/commit/a12d1e9e1f8ed66e099675e825318b1a1df54aaa))
+* **test:** repos the tests make with git take no GIT_* from a commit hook ([83cd33d](https://github.com/inite-ai/inite-brain-service/commit/83cd33d95c4abc901929bf06f1319030e70ac30a))
+* **test:** repos the tests make with git take no GIT_* from a commit hook ([16d67a2](https://github.com/inite-ai/inite-brain-service/commit/16d67a2f427b7ac5666c838fecd641e3ae0fa4f9))
+
+## [2.11.0](https://github.com/inite-ai/inite-brain-service/compare/v2.10.0...v2.11.0) (2026-11-14)
+
+
+### Features
+
+* **models:** server-side models follow the tenant's plan, with a harness queue for the rest ([#956](https://github.com/inite-ai/inite-brain-service/issues/956)) ([38dbc03](https://github.com/inite-ai/inite-brain-service/commit/38dbc03c014ce9e090b323f79adc57ed96bcdd38))
+
+
+### Bug Fixes
+
+* **forget:** user forget erases the facts Brain refused about the user ([ae425eb](https://github.com/inite-ai/inite-brain-service/commit/ae425eb8b4c7816b115ebdbbc6016ad39c977823))
+* **forget:** user forget erases the facts Brain refused about the user ([9d52358](https://github.com/inite-ai/inite-brain-service/commit/9d52358cf95ee65cbf091e8eaf8e0285c30c78cd))
+* **settings:** the pre-boot settings store signs in at SURREALDB_AUTH_LEVEL ([#954](https://github.com/inite-ai/inite-brain-service/issues/954)) ([0048d87](https://github.com/inite-ai/inite-brain-service/commit/0048d87caafe6867f3e099a65e0bfca12d1acb2e))
+
+## [2.10.0](https://github.com/inite-ai/inite-brain-service/compare/v2.9.0...v2.10.0) (2026-11-14)
+
+
+### Features
+
+* **db:** brain can run as a namespace owner instead of a root user (SURREALDB_AUTH_LEVEL=namespace) ([#951](https://github.com/inite-ai/inite-brain-service/issues/951)) ([d02b26e](https://github.com/inite-ai/inite-brain-service/commit/d02b26ee563f0471838a76b7e086f0bbc1201f28))
+
+
+### Bug Fixes
+
+* **ci:** the deploy reads the auth level from the step env — an inline expression broke the workflow file ([#952](https://github.com/inite-ai/inite-brain-service/issues/952)) ([d491c1e](https://github.com/inite-ai/inite-brain-service/commit/d491c1e8e04ffc8c425757f338cbc920481be63a))
+* **db:** data migrations judge the rows, not an index over them ([#950](https://github.com/inite-ai/inite-brain-service/issues/950)) ([1b144e7](https://github.com/inite-ai/inite-brain-service/commit/1b144e7fd1fb681b31acebd807b05203f6116dd7))
+
+## [2.9.0](https://github.com/inite-ai/inite-brain-service/compare/v2.8.1...v2.9.0) (2026-11-13)
+
+
+### Features
+
+* **auth:** brain:erase, a scope that only erases one person ([261de6f](https://github.com/inite-ai/inite-brain-service/commit/261de6f2a1ce83d03e4616c8ad32e0aeec3fbaa3))
+* **auth:** brain:erase, a scope that only erases one person ([f960c20](https://github.com/inite-ai/inite-brain-service/commit/f960c202181f0c5420d50ac2fd70e7b23d30251e))
+* **db:** row fixes run as verified data migrations, so a backfill can no longer silently do nothing ([#941](https://github.com/inite-ai/inite-brain-service/issues/941)) ([0c84f3e](https://github.com/inite-ai/inite-brain-service/commit/0c84f3e4601fa1872065cf672cbeaf2d24ace2e0))
+* **embedder:** every vector write declares its embedding space ([#942](https://github.com/inite-ai/inite-brain-service/issues/942)) ([d5a593d](https://github.com/inite-ai/inite-brain-service/commit/d5a593d7a22947dfe0600489c3a02531c0e45ad3))
+* **entities:** people, organisations and documents get entity types of their own, and an entity keeps the type it was extracted with ([#939](https://github.com/inite-ai/inite-brain-service/issues/939)) ([e2a4b9d](https://github.com/inite-ai/inite-brain-service/commit/e2a4b9d6d0b4198ca344a6b1147ba8c3d03713db))
+* **evidence:** a fragment's raw read serves its part — the image region or the recording span, not the whole file ([#930](https://github.com/inite-ai/inite-brain-service/issues/930)) ([2f7ed5a](https://github.com/inite-ai/inite-brain-service/commit/2f7ed5add76b42e3061797c95c2fc1e43ed51a16))
+* **synthesize:** a provider outage is announced as model_unavailable, never as an empty memory ([#946](https://github.com/inite-ai/inite-brain-service/issues/946)) ([b7f7db1](https://github.com/inite-ai/inite-brain-service/commit/b7f7db1dc0054e13514edbbc3abf39027a741062))
+
+
+### Bug Fixes
+
+* **db:** 0193 marks only real duplicates — the key backfill no longer reads every row as one ([#944](https://github.com/inite-ai/inite-brain-service/issues/944)) ([a3cd7e4](https://github.com/inite-ai/inite-brain-service/commit/a3cd7e45086dce960c81ab42b4fefde20c42e099))
+* **db:** a long or failing migration no longer loses its lease, hides drift or bricks a tenant ([#938](https://github.com/inite-ai/inite-brain-service/issues/938)) ([9c68bc5](https://github.com/inite-ai/inite-brain-service/commit/9c68bc534176176ba1ab7391aeca62607de07a89))
+* **db:** record ids are bound as (table, key), never parsed from a composed string ([#940](https://github.com/inite-ai/inite-brain-service/issues/940)) ([3b0d070](https://github.com/inite-ai/inite-brain-service/commit/3b0d07008ca470ce64c3dc5c213208d4a77b9680))
+* **deps:** patched hono, @hono/node-server, minimatch and glob across every lockfile ([#929](https://github.com/inite-ai/inite-brain-service/issues/929)) ([863f2a8](https://github.com/inite-ai/inite-brain-service/commit/863f2a8257aefe18c542e696727a7bf9be08afc8))
+* **episodes:** a turn is unique per user — two users sharing client conversation ids no longer collapse into one episode ([#936](https://github.com/inite-ai/inite-brain-service/issues/936)) ([c8aadd6](https://github.com/inite-ai/inite-brain-service/commit/c8aadd673a9e060d39009d52f86b3385037e8f9c))
+* **search:** the HNSW legs ask the catalogue whether the index is usable; update-story pins its reverse-lookup index ([#932](https://github.com/inite-ai/inite-brain-service/issues/932)) ([70bc5c3](https://github.com/inite-ai/inite-brain-service/commit/70bc5c3d2d261d3c88fbc3cd112b7dc3e2f400c5))
+
+## [2.8.1](https://github.com/inite-ai/inite-brain-service/compare/v2.8.0...v2.8.1) (2026-11-13)
+
+
+### Bug Fixes
+
+* **db:** commit a migration's analyzers before its indexes, and alert on a tenant blocked by a migration ([#934](https://github.com/inite-ai/inite-brain-service/issues/934)) ([a03eba5](https://github.com/inite-ai/inite-brain-service/commit/a03eba5e1a0a7c2073e86c2ebae8a77f2dc85def))
+
+## [2.8.0](https://github.com/inite-ai/inite-brain-service/compare/v2.7.0...v2.8.0) (2026-11-12)
+
+
+### Features
+
+* **affect:** infer how a consenting person seemed to feel from their own words — observations that quote them, never a trait ([#913](https://github.com/inite-ai/inite-brain-service/issues/913)) ([5bc9c2f](https://github.com/inite-ai/inite-brain-service/commit/5bc9c2f737119eab45f980c98fb3d7346b0a3246))
+* **affect:** relationship_context serves how a person has seemed to feel — signals against their own baseline, never their state ([#914](https://github.com/inite-ai/inite-brain-service/issues/914)) ([6d7a2c0](https://github.com/inite-ai/inite-brain-service/commit/6d7a2c05a29774c49598b16511c41a4f2268a5ab))
+* **affect:** voice affect behind every gate the AI Act asks for — allowed deployment context, the person's consent and notice, their own voice, the operator's model ([#920](https://github.com/inite-ai/inite-brain-service/issues/920)) ([f612892](https://github.com/inite-ai/inite-brain-service/commit/f61289223fe6f21fbb2d18454bf93d0a9b296111))
+* **evidence:** OCR reads in the tenant's own language — Portuguese, Spanish, French and German models ship ([#904](https://github.com/inite-ai/inite-brain-service/issues/904)) ([648527d](https://github.com/inite-ai/inite-brain-service/commit/648527d33ce3f96fd050ad35dfd77756573c36eb))
+* **evidence:** speech becomes memory — local speech to text for audio and the sound of video ([#908](https://github.com/inite-ai/inite-brain-service/issues/908)) ([11752d2](https://github.com/inite-ai/inite-brain-service/commit/11752d27af761790f2f13a7a283a9d3632bece5b))
+* **evidence:** the words an image yields become memory — OCR runs bridge to the document pipeline ([#903](https://github.com/inite-ai/inite-brain-service/issues/903)) ([03284c1](https://github.com/inite-ai/inite-brain-service/commit/03284c18b8b2e5585a6b09da6f42a9b254e2b3ad))
+* **harness:** the connected agent reads images the keyless server cannot see ([#906](https://github.com/inite-ai/inite-brain-service/issues/906)) ([6bfbd35](https://github.com/inite-ai/inite-brain-service/commit/6bfbd357d6100fe1a9ffe4b56c9e4640bd46f528))
+* **mcp:** read_media and upload_media — an agent sees the images memory cites and hands memory its files ([#907](https://github.com/inite-ai/inite-brain-service/issues/907)) ([cd370db](https://github.com/inite-ai/inite-brain-service/commit/cd370db2e9052b280e058ac57d4e74df55c08e61))
+* **privacy:** a minor's own consent to inference does not count — the operator records age and guardians, and only a guardian's grant does ([#917](https://github.com/inite-ai/inite-brain-service/issues/917)) ([2397372](https://github.com/inite-ai/inite-brain-service/commit/239737296e081f046bd4bfdc469693222bc90596))
+* **privacy:** a person sees, erases and contests their emotional data, and gives and withdraws consent to inference ([#912](https://github.com/inite-ai/inite-brain-service/issues/912)) ([6c71308](https://github.com/inite-ai/inite-brain-service/commit/6c713083ccb66843901a3a023408d6822393cb68))
+* **privacy:** a predicate's sensitivity class fences its reads — affect and health need brain:read_pii ([#910](https://github.com/inite-ai/inite-brain-service/issues/910)) ([be51624](https://github.com/inite-ai/inite-brain-service/commit/be51624536c99cb566350fc3df1b7b9a255030f7))
+* **provenance:** every fact says where its claim came from — stated, inferred, a hypothesis, or confirmed ([#911](https://github.com/inite-ai/inite-brain-service/issues/911)) ([eed5cd0](https://github.com/inite-ai/inite-brain-service/commit/eed5cd0c340abc4a2f07216819fc268678f1474e))
+* **residency:** a tenant's memory lives in one region — each deployment serves only its region's tenants and refuses the rest with 421 ([#919](https://github.com/inite-ai/inite-brain-service/issues/919)) ([9a22b22](https://github.com/inite-ai/inite-brain-service/commit/9a22b2290bf537bd24be1f48ffcaa8c3a1544abc))
+* **safety:** read a person's words for a risk of suicide or self-harm, keep the operator's protocol record, report it without identifiers ([#918](https://github.com/inite-ai/inite-brain-service/issues/918)) ([7686aa3](https://github.com/inite-ai/inite-brain-service/commit/7686aa3e334b63e7135b10219c5ed2cbda06ea6f))
+* **search:** the lexical legs match words by their stems in the row's own language ([#901](https://github.com/inite-ai/inite-brain-service/issues/901)) ([cf518c2](https://github.com/inite-ai/inite-brain-service/commit/cf518c2bbebb75ae279aea850dff16e91c8fd07c))
+
 ## [2.7.0](https://github.com/inite-ai/inite-brain-service/compare/v2.6.0...v2.7.0) (2026-11-03)
 
 

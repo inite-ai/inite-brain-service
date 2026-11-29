@@ -689,11 +689,19 @@ interface OperationSpec {
   tag: string;
   summary: string;
   description: string;
-  /** Bearer-key scope the route's @RequireScopes guard demands. */
-  scope: string;
+  /**
+   * Bearer-key scope the route's @RequireScopes guard demands; a list is
+   * the any-of of @RequireAnyScope (any one of them is enough).
+   */
+  scope: string | readonly string[];
   parameters?: Json[];
   requestBody?: Json;
   responses: Json;
+}
+
+function scopeText(scope: string | readonly string[]): string {
+  const list = typeof scope === 'string' ? [scope] : scope;
+  return list.map((s) => `\`${s}\``).join(' or ');
 }
 
 function operation(spec: OperationSpec): Json {
@@ -701,7 +709,7 @@ function operation(spec: OperationSpec): Json {
     operationId: spec.operationId,
     tags: [spec.tag],
     summary: spec.summary,
-    description: `${spec.description}\n\nRequired scope: \`${spec.scope}\`.`,
+    description: `${spec.description}\n\nRequired scope: ${scopeText(spec.scope)}.`,
     ...(spec.parameters ? { parameters: spec.parameters } : {}),
     ...(spec.requestBody ? { requestBody: spec.requestBody } : {}),
     responses: spec.responses,
@@ -2794,7 +2802,9 @@ function memoryReadPaths(): Json {
           'from enriched scenes), filtered by exact subject/field key, ' +
           'lifecycle status (default active) and user scope. A ' +
           'user-bound token is pinned to its own user (userId mismatch ' +
-          'is 403); M2M keys may scope to any user or list tenant-wide. ' +
+          'is 403); M2M keys may scope to any user. Beliefs are always ' +
+          'personal, so a request naming no user (an M2M key without ' +
+          '`userId`) lists none. ' +
           'Page capped at 100 (default 25). On by default; ' +
           'BELIEFS_API_ENABLED=0 makes it a 404. Source: ' +
           'src/beliefs/beliefs.controller.ts.',
@@ -2974,7 +2984,7 @@ function affectPaths(): Json {
           'rest of the person’s memory is untouched. ' +
           pin +
           'Source: src/affect/affect.controller.ts.',
-        scope: 'brain:write',
+        scope: ['brain:write', 'brain:erase'],
         parameters: [
           user,
           queryParam('scope', "'all' (default) or 'inferred'.", {
@@ -3140,8 +3150,12 @@ function affectPaths(): Json {
         operationId: 'listSafetyEvents',
         tag: 'Users',
         summary: "A person's safety protocol record",
-        description: 'Newest first. ' + pin + 'Source: src/affect/safety.controller.ts.',
-        scope: 'brain:read',
+        description:
+          'Newest first. A crisis referral is health data, so the record needs `brain:read_pii`, ' +
+          'like the affect export. ' +
+          pin +
+          'Needs `brain:read` as well. Source: src/affect/safety.controller.ts.',
+        scope: 'brain:read_pii',
         parameters: [user],
         responses: {
           '200': jsonResponse('The events.', ref('SafetyEventListResponse')),
@@ -3179,7 +3193,7 @@ function affectPaths(): Json {
           'it produced (for `affect_inference`: every inference about how they feel). ' +
           pin +
           'Source: src/affect/affect.controller.ts.',
-        scope: 'brain:write',
+        scope: ['brain:write', 'brain:erase'],
         parameters: [user, pathParam('purpose', 'The purpose, e.g. `affect_inference`.')],
         responses: {
           '200': jsonResponse('The withdrawal.', ref('ConsentRevokeResponse')),
@@ -4077,7 +4091,7 @@ export function buildOpenApiDocument(): Json {
           description:
             'API key (`Authorization: Bearer <key>`); its SHA-256 must be ' +
             'registered in BRAIN_API_KEYS. Keys carry scopes ' +
-            '(`brain:read`, `brain:write`, `brain:admin`, `brain:read_pii`, ' +
+            '(`brain:read`, `brain:write`, `brain:admin`, `brain:read_pii`, `brain:erase`, ' +
             '`registry:publish`, `registry:curate`, `indexer:write`) — ' +
             'each operation states the scope it requires. Not an OAuth flow.',
         },

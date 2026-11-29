@@ -29,10 +29,11 @@ import {
 import { ExtractionMetrics } from './extraction.metrics';
 import { LeaderLeaseService } from '../jobs/leader-lease.service';
 import { Semaphore } from '../common/semaphore';
+import { tenantLeaseName } from '../common/lease-name';
 import { retryOnReadConflict } from '../db/surreal-retry';
 import { IndexerRunService, groupDocOf } from './indexer-run.service';
 import { halvingCanHelp } from './read-failure';
-import { extractionSource } from '../common/extraction-source';
+import { harnessServesTenant } from '../common/model-source';
 
 /**
  * Extraction off the write path. A document is remembered when it
@@ -160,7 +161,7 @@ export class ExtractionBatchService implements OnModuleInit {
       force?: boolean;
     } = {},
   ): Promise<PassOutcome> {
-    if (extractionSource() === 'harness') return this.leaveForHarness(companyId);
+    if (harnessServesTenant(companyId)) return this.leaveForHarness(companyId);
     return this.exclusive(companyId, opts.force === true, () => this.pass(companyId, opts));
   }
 
@@ -252,7 +253,7 @@ export class ExtractionBatchService implements OnModuleInit {
     const chained = previous.then(() => mine);
     this.running.set(companyId, chained);
     await previous;
-    const name = `extract_documents:${companyId}`;
+    const name = tenantLeaseName('extract_documents_', companyId);
     try {
       const deadline = Date.now() + LEASE_WAIT_MS;
       while (this.lease && !(await this.lease.tryAcquire(name, LEASE_TTL_SECONDS))) {
@@ -278,7 +279,7 @@ export class ExtractionBatchService implements OnModuleInit {
     // A drain reads until nothing is left; a scheduled pass stops within
     // its job lease and a fresh pass continues.
     const deadline = opts.force ? Number.POSITIVE_INFINITY : Date.now() + PASS_BUDGET_MS;
-    const name = `extract_documents:${companyId}`;
+    const name = tenantLeaseName('extract_documents_', companyId);
     const ctx = {
       companyId,
       abortSignal: opts.abortSignal,

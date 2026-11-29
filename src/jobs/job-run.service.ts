@@ -27,7 +27,9 @@ export type JobType =
   | 'source_sync'
   | 'read_affect'
   | 'read_safety'
-  | 'read_voice_affect';
+  | 'read_voice_affect'
+  | 'data_migrations'
+  | 'user_retention';
 
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 

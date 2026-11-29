@@ -8,7 +8,7 @@ import {
   createOpenAiClient,
   offlineServiceTier,
 } from '../ai/openai-client';
-import { serverModelsRefused } from '../common/extraction-source';
+import { serverModelsRefused } from '../common/model-source';
 import { currentAffectInference } from '../ai/domain-packs/modality-consent';
 import type { PackAffectInference } from '../ai/domain-packs/manifest';
 import { USER_ENTITY_VERTICAL, userEntityKey } from '../ingest/user-entity';
@@ -49,7 +49,7 @@ export interface AffectBatch {
 }
 
 /** An OWN turn's coordinates: what an observation of it cites and inherits. */
-export interface OwnTurn {
+interface OwnTurn {
   episodeId: string;
   conversationId?: string;
   occurredAt: string;

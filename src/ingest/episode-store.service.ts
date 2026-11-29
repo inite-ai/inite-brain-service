@@ -10,6 +10,7 @@ import { sanitizeIngestText } from '../common/text-sanitizer';
 import { markConversationDirty, type SceneDirtyDb } from '../common/scene-dirty';
 import { sceneScheduledMaintenanceEnabled, sceneSegmentationEnabled } from '../common/scene-flags';
 import type { IngestMentionDto, KnownEntity } from './dto/ingest-mention.dto';
+import { acceptedBeforeForget } from '../common/user-tombstone';
 
 /**
  * L0 episode capture (EPISODE_SUBSTRATE_ENABLED — P1 of
@@ -53,7 +54,7 @@ export class EpisodeStoreService {
    * EVIDENCE_FAIL_CLOSED_CAPTURE); this store stays advisory.
    *
    * Duplicate handling: INSERT IGNORE against the UNIQUE
-   * (conversationId, messageId) index returns no row for an ignored
+   * (ownerKey, conversationKey, messageId) index (0193/0198) returns no row for an ignored
    * duplicate (the row id is server-generated, not derivable), so the
    * existing row is recovered by a fallback SELECT on the same unique
    * key. The INSERT statement itself is byte-identical to before.
@@ -106,6 +107,9 @@ export class EpisodeStoreService {
         },
       };
       return await this.surreal.withCompany(companyId, async (db) => {
+        // A turn accepted before the user's forget is not captured after
+        // it (user-tombstone.ts): the forget already erased its episodes.
+        if (await acceptedBeforeForget(db, companyId, dto.userId)) return null;
         const [rows] = await db.query<[Array<{ id?: unknown }>]>(
           `INSERT IGNORE INTO episode $row`,
           {
@@ -139,19 +143,18 @@ export class EpisodeStoreService {
           return String(created);
         }
         // Duplicate (INSERT IGNORE returned no row): recover the existing
-        // row via the unique (conversationId, messageId) key. contextRef
-        // .conversationId is OPTIONAL — an absent value is stored as NONE,
-        // so the WHERE must say IS NONE, not `= $conv` (which never
-        // matches NONE).
-        const where =
-          row.conversationId === undefined
-            ? 'conversationId IS NONE AND messageId = $mid'
-            : 'conversationId = $conv AND messageId = $mid';
+        // row via the unique (ownerKey, conversationKey, messageId) key
+        // (0193/0198). The user is part of the key: another user's turn
+        // with the same client ids is a different turn and must never be
+        // returned here. The key fields are never NONE (userId ?? '',
+        // conversationId ?? ''), so the lookup is plain equality.
         const [found] = await db.query<[Array<unknown>]>(
-          `SELECT VALUE id FROM episode WHERE ${where} LIMIT 1`,
+          `SELECT VALUE id FROM episode
+            WHERE ownerKey = $owner AND conversationKey = $conv AND messageId = $mid LIMIT 1`,
           {
+            owner: row.userId ?? '',
+            conv: row.conversationId ?? '',
             mid: row.messageId,
-            ...(row.conversationId !== undefined ? { conv: row.conversationId } : {}),
           },
         );
         const existing = found?.[0];
