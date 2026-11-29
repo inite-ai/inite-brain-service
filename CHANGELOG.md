@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.13.0](https://github.com/inite-ai/inite-brain-service/compare/v2.12.1...v2.13.0) (2026-11-29)
+
+
+### Features
+
+* **blog:** family research block and three articles by measured demand ([#898](https://github.com/inite-ai/inite-brain-service/issues/898)) ([dde96d1](https://github.com/inite-ai/inite-brain-service/commit/dde96d112f4552ae3b19b6f2cbbaccc8bde2605b))
+* **demo:** Ana's read-only demo workspace on the family demo tenant, with /api/auth/demo in the landing ([#923](https://github.com/inite-ai/inite-brain-service/issues/923)) ([d433afc](https://github.com/inite-ai/inite-brain-service/commit/d433afc4dad11cf23da6d10c63373529bf2a1ed5))
+
+
+### Bug Fixes
+
+* **e2e:** the Docker e2e suite stops flaking: store conflicts are retried, the changefeed cron stays out of its spec ([#994](https://github.com/inite-ai/inite-brain-service/issues/994)) ([c0de1cd](https://github.com/inite-ai/inite-brain-service/commit/c0de1cda3400178d5757b85516501edd5b790f04))
+
 ## [2.12.1](https://github.com/inite-ai/inite-brain-service/compare/v2.12.0...v2.12.1) (2026-11-28)
 
 
