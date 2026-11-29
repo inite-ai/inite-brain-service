@@ -101,10 +101,14 @@ function surrealOf(opts: {
       return [[]];
     },
   };
+  const acquires = { n: 0 };
   const surreal = {
-    withCompany: async (_companyId: string, fn: (d: typeof db) => Promise<unknown>) => fn(db),
+    withCompany: async (_companyId: string, fn: (d: typeof db) => Promise<unknown>) => {
+      acquires.n += 1;
+      return fn(db);
+    },
   } as unknown as SurrealService;
-  return { surreal, calls };
+  return { surreal, calls, acquires };
 }
 
 const embedderOk = {
@@ -414,5 +418,54 @@ describe('EvidenceCollectorService — fragment lane gating', () => {
     );
     expect(out.fragmentLines).toEqual([]);
     expect(out.fragmentsById).toBeUndefined();
+  });
+});
+
+describe('FragmentLaneService — one connection, concurrent legs (pool pressure)', () => {
+  it('consent read + dense + BM25 run on ONE scoped connection', async () => {
+    const { surreal, calls, acquires } = surrealOf({
+      denseRows: [row({ id: 'derived_representation:d1', fragmentId: 'evidence_fragment:fd' })],
+      bm25Rows: [row({})],
+    });
+    const out = await new FragmentLaneService(surreal, embedderOk).fragmentLines(baseOpts);
+    expect(acquires.n).toBe(1);
+    expect(calls.map((c) => (c.sql.includes('FROM domain_pack') ? 'consent' : 'leg'))).toEqual([
+      'consent',
+      'leg',
+      'leg',
+    ]);
+    // Both legs' rows still reach the render (same fuse as before).
+    expect(out.lines).toHaveLength(2);
+  });
+
+  it('the BM25 leg is issued while the query embedding is still pending', async () => {
+    let release!: (v: number[]) => void;
+    const pending = new Promise<number[]>((r) => (release = r));
+    const embedderSlow = { embed: () => pending } as unknown as EmbedderService;
+    const { surreal, calls } = surrealOf({ bm25Rows: [row({})] });
+    const run = new FragmentLaneService(surreal, embedderSlow).fragmentLines(baseOpts);
+    for (let i = 0; i < 5 && !calls.some((c) => c.sql.includes('@1@')); i++) {
+      await Promise.resolve();
+    }
+    expect(calls.some((c) => c.sql.includes('@1@'))).toBe(true);
+    expect(calls.some((c) => c.sql.includes('vector::similarity'))).toBe(false);
+    release([0.1, 0.2, 0.3]);
+    const out = await run;
+    expect(calls.some((c) => c.sql.includes('vector::similarity'))).toBe(true);
+    expect(out.lines).toHaveLength(1);
+  });
+
+  it('no consent ⇒ the query is never embedded (no paid call for an empty lane)', async () => {
+    let embeds = 0;
+    const embedderCounting = {
+      embed: async () => {
+        embeds += 1;
+        return [0.1];
+      },
+    } as unknown as EmbedderService;
+    const { surreal } = surrealOf({ consentRows: [], bm25Rows: [row({})] });
+    const out = await new FragmentLaneService(surreal, embedderCounting).fragmentLines(baseOpts);
+    expect(out.lines).toEqual([]);
+    expect(embeds).toBe(0);
   });
 });

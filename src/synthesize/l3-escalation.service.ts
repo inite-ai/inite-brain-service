@@ -7,7 +7,7 @@ import { withGenAiCall } from '../common/gen-ai-observability';
 import { getAbortSignal } from '../common/request-context';
 import { traceArtifact } from '../common/debug-trace';
 import { MetricsService } from '../metrics/metrics.service';
-import { EpisodeReadStoreService } from '../episodes/episode-read-store.service';
+import { EpisodeReadStoreService, type EpisodeDb } from '../episodes/episode-read-store.service';
 import type { SearchHit } from '../search/search.service';
 import type { RetrievalProfile, LaneId } from '../search/retrieval-profile';
 import { parseQueryTimeRange } from '../search/internals/time-range';
@@ -93,6 +93,19 @@ interface L3Context {
    * resolveEpisodeCitations (only readable, rendered turns are citable).
    */
   turnsById: Map<string, CitableTurn>;
+}
+
+/** What assembleContext reads and renders for one escalation. */
+interface L3AssembleArgs {
+  sessionIds: string[];
+  /** Every anchor source's window centers; narrowed to the selected
+   *  sessions here (selectWindowCenters). */
+  centers: L3AnchorCenter[];
+  includePii: boolean;
+  userId?: string | undefined;
+  /** FOVEA_L3_EPISODE_CITATIONS: render [episode:...] turn headers
+   *  and collect the citable-turn map. */
+  episodeCitations: boolean;
 }
 
 /** Minimal turn shape shared by conversationTurns and windowAround rows. */
@@ -812,19 +825,22 @@ export class L3EscalationService {
    * cap, degrade to widened L2 raw-turn windows around the anchor
    * centers of those sessions instead of truncating a session mid-way.
    */
-  private async assembleContext(
+  private async assembleContext(input: L3EscalateInput, args: L3AssembleArgs): Promise<L3Context> {
+    // One scoped connection for every read of this assembly: the session
+    // fetches and the degrade windows each fanned out under Promise.all
+    // and, without `db`, every call took its own pooled connection
+    // (EpisodeReadStoreService.run), so one answer could hold
+    // sessions + centers connections at once. Same queries, same fences,
+    // same row order: only the acquire count changes.
+    return this.surreal.withCompany(input.companyId, (db) =>
+      this.assembleContextOn(db, input, args),
+    );
+  }
+
+  private async assembleContextOn(
+    db: EpisodeDb,
     input: L3EscalateInput,
-    args: {
-      sessionIds: string[];
-      /** Every anchor source's window centers; narrowed to the selected
-       *  sessions here (selectWindowCenters). */
-      centers: L3AnchorCenter[];
-      includePii: boolean;
-      userId?: string | undefined;
-      /** FOVEA_L3_EPISODE_CITATIONS: render [episode:...] turn headers
-       *  and collect the citable-turn map. */
-      episodeCitations: boolean;
-    },
+    args: L3AssembleArgs,
   ): Promise<L3Context> {
     const sessions = await Promise.all(
       args.sessionIds.map((conversationId) =>
@@ -834,6 +850,7 @@ export class L3EscalationService {
             conversationId,
             includePii: args.includePii,
             ...(args.userId !== undefined ? { userId: args.userId } : {}),
+            db,
           })
           .then((turns) => ({ conversationId, turns })),
       ),
@@ -859,6 +876,7 @@ export class L3EscalationService {
           span,
           includePii: args.includePii,
           ...(args.userId !== undefined ? { userId: args.userId } : {}),
+          db,
         }),
       ),
     );

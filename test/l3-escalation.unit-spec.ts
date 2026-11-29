@@ -505,6 +505,10 @@ interface Mocks {
   segmentAnchorCalls: number;
   /** installedMemoryModels consultations (the FOVEA_ATTENTION_HINTS laziness pin). */
   memoryModelCalls: number;
+  /** Each connection surreal.withCompany handed out, in order. */
+  acquiredDbs: unknown[];
+  /** The `db` every conversationTurns / windowAround call received. */
+  episodeReadDbs: unknown[];
 }
 
 function fakeOpenAi(responses: string[], captured?: unknown[]): OpenAI {
@@ -589,19 +593,31 @@ function makeService(opts: {
     conversationsInRangeCalls: 0,
     segmentAnchorCalls: 0,
     memoryModelCalls: 0,
+    acquiredDbs: [],
+    episodeReadDbs: [],
   };
   const surreal = {
-    withCompany: async <T>(_c: string, fn: (db: unknown) => Promise<T>) =>
-      fn({ query: async () => [opts.factEps] }),
+    withCompany: async <T>(_c: string, fn: (db: unknown) => Promise<T>) => {
+      const db = { query: async () => [opts.factEps] };
+      mocks.acquiredDbs.push(db);
+      return fn(db);
+    },
   } as unknown as SurrealService;
   const episodes = {
     byIds: async () => opts.episodesByIds,
-    conversationTurns: async (a: { conversationId: string }) => {
+    conversationTurns: async (a: { conversationId: string; db?: unknown }) => {
+      mocks.episodeReadDbs.push(a.db);
       mocks.conversationTurnsCalls += 1;
       mocks.conversationTurnsIds.push(a.conversationId);
       return opts.sessionTurns[a.conversationId] ?? [];
     },
-    windowAround: async (a: { conversationId: string; centerIso: string; span: number }) => {
+    windowAround: async (a: {
+      conversationId: string;
+      centerIso: string;
+      span: number;
+      db?: unknown;
+    }) => {
+      mocks.episodeReadDbs.push(a.db);
       mocks.windowAroundCalls += 1;
       mocks.windowAroundArgs.push({
         conversationId: a.conversationId,
@@ -1192,6 +1208,29 @@ describe('L3EscalationService — over-budget degrade centers from every anchor 
       { conversationId: 'conv_seg', centerIso: '2026-04-01T00:00:00.000Z', span: DEGRADE_SPAN },
       { conversationId: 'conv_seg', centerIso: '2026-04-02T00:00:00.000Z', span: DEGRADE_SPAN },
     ]);
+  });
+
+  it('session fetch + every degrade window share ONE scoped connection (no per-call acquire)', async () => {
+    const { service, mocks } = makeService({
+      factEps: [],
+      episodesByIds: [],
+      sessionTurns: { conv_seg: bigSession('episode:s1', '2026-04-01T00:00:00Z') },
+      segmentAnchors: [
+        { conversationId: 'conv_seg', occurredAt: '2026-04-01T00:00:00Z', score: 0.03 },
+        { conversationId: 'conv_seg', occurredAt: '2026-04-02T00:00:00Z', score: 0.02 },
+      ],
+      windowTurns,
+    });
+    const out = await service.escalate(
+      baseInput(flipScript(), overBudget({ l3SegmentAnchor: true })),
+    );
+    expect(out?.answer).toBe('sapphire');
+    // 1 session fetch + 2 windows, all on the same handed-out connection.
+    expect(mocks.episodeReadDbs).toHaveLength(3);
+    const shared = mocks.episodeReadDbs[0];
+    expect(shared).toBeDefined();
+    expect(mocks.acquiredDbs).toContain(shared);
+    expect(mocks.episodeReadDbs.every((db) => db === shared)).toBe(true);
   });
 
   it('temporal-only anchors + long conversation → a window around the in-range moment', async () => {

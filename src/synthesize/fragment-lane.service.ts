@@ -59,6 +59,39 @@ export interface FragmentLaneResult {
 
 const EMPTY_RESULT: FragmentLaneResult = { lines: [], byId: new Map(), zoom: [] };
 
+/** Minimal query surface of the scoped connection the legs share. */
+interface LaneDb {
+  query: <T>(sql: string, params?: Record<string, unknown>) => Promise<T>;
+}
+
+/** The row fences + fetch size both retrieval legs compose. */
+interface LegArgs {
+  k: number;
+  piiGate: string;
+  userFence: { clause: string; params: Record<string, string> };
+}
+
+/** Fences 1/2/3/5 compose in the WHERE, in the design order. */
+function reprWhere(leg: LegArgs): string {
+  return `subjectKind = 'fragment'
+            ${leg.userFence.clause}
+            ${leg.piiGate}
+            AND subjectId.assetId.availability != 'gone'`;
+}
+
+/** The last four columns are not rendered: they carry fences 2/3/5 into
+ *  the JS re-check (fragmentVisible) and the lifecycle stamp into the
+ *  retrieval snapshot the answer cache compares against. */
+const REPR_SELECT = `id, content, kind,
+                subjectId AS fragmentId,
+                subjectId.assetId AS assetId,
+                subjectId.assetId.modality AS modality,
+                subjectId.assetId.occurredAt AS occurredAt,
+                subjectId.piiClasses AS piiClasses,
+                subjectId.assetId.userId AS assetUserId,
+                subjectId.assetId.availability AS assetAvailability,
+                subjectId.assetId.quarantineStatus AS quarantineStatus`;
+
 /**
  * Fragment retrieval lane (MM-zoom PR2, profile.fragmentLane /
  * RETRIEVAL_FRAGMENT_LANE) — the Evidence Plane's first serving surface.
@@ -117,66 +150,29 @@ export class FragmentLaneService {
     const fetchK = Math.max(FRAGMENT_LANE_TOP_K * 3, 12);
     const { piiGate, userFence } = this.rowFences(opts.callerScopes, opts.userId);
     try {
-      // Fence 4 (0112): tenant-level consent — absent/stale ⇒ EMPTY.
-      const consented = await this.surreal.withCompany(opts.companyId, async (db) => {
-        const [rows] = await db.query<[ModalityConsentRow[]]>(
+      // ONE scoped connection per answer for the consent read and both
+      // legs (they were two acquires), and the legs run concurrently: the
+      // BM25 leg no longer waits for the query embedding or the dense
+      // read. Same SQL, same params, same fuse order (dense, bm25), so the
+      // same lines. The consent read stays uncached and first: a cache
+      // would let a just-revoked consent keep serving derived media text
+      // for a TTL (and longer on other replicas), and an unconsented
+      // tenant still issues no retrieval query and no embedding.
+      const fused = await this.surreal.withCompany(opts.companyId, async (db) => {
+        // Fence 4 (0112): tenant-level consent — absent/stale ⇒ EMPTY.
+        const [consentRows] = await db.query<[ModalityConsentRow[]]>(
           // ACTIVE installs only: uninstall keeps the row (status =
           // 'removed') with its manifest and accepted-modality checksum,
           // so a removed pack must not go on consenting to derived text.
           `SELECT manifest, acceptedModalities, acceptedModalitiesChecksum FROM domain_pack
             WHERE status = 'active'`,
         );
-        return hasCurrentModalityConsent(rows ?? []);
-      });
-      if (!consented) return EMPTY_RESULT;
-
-      // Dense leg's query vector — its own degrade: an embedder failure
-      // must not kill the lexical leg.
-      let queryVector: number[] | null = null;
-      try {
-        queryVector = await this.embedder.embed(opts.query);
-      } catch (e) {
-        this.logger.warn(`fragment lane dense leg unavailable: ${(e as Error).message}`);
-      }
-
-      // Fences 1/2/3/5 compose in the WHERE, in the design order.
-      const where = `subjectKind = 'fragment'
-            ${userFence.clause}
-            ${piiGate}
-            AND subjectId.assetId.availability != 'gone'`;
-      // The last four columns are not rendered: they carry fences 2/3/5
-      // into the JS re-check (fragmentVisible) and the lifecycle stamp
-      // into the retrieval snapshot the answer cache compares against.
-      const select = `id, content, kind,
-                subjectId AS fragmentId,
-                subjectId.assetId AS assetId,
-                subjectId.assetId.modality AS modality,
-                subjectId.assetId.occurredAt AS occurredAt,
-                subjectId.piiClasses AS piiClasses,
-                subjectId.assetId.userId AS assetUserId,
-                subjectId.assetId.availability AS assetAvailability,
-                subjectId.assetId.quarantineStatus AS quarantineStatus`;
-      const fused = await this.surreal.withCompany(opts.companyId, async (db) => {
-        const [dense] = queryVector
-          ? await db.query<[FragmentReprRow[]]>(
-              `SELECT ${select},
-                    vector::similarity::cosine(embedding, $q) AS score
-               FROM derived_representation
-              WHERE embedding != NONE AND array::len(embedding) = array::len($q) AND ${where}
-              ORDER BY score DESC
-              LIMIT $k`,
-              { q: queryVector, k: fetchK, ...userFence.params },
-            )
-          : [[] as FragmentReprRow[]];
-        const [bm25] = await db.query<[FragmentReprRow[]]>(
-          `SELECT ${select}, search::score(1) AS score
-               FROM derived_representation
-              WHERE content @1@ $q AND ${where}
-              ORDER BY score DESC
-              LIMIT $k`,
-          { q: opts.query, k: fetchK, ...userFence.params },
-        );
-        return rrfFuse([dense ?? [], bm25 ?? []]);
+        if (!hasCurrentModalityConsent(consentRows ?? [])) return [];
+        const [dense, bm25] = await Promise.all([
+          this.denseLeg(db, opts.query, { k: fetchK, piiGate, userFence }),
+          this.bm25Leg(db, opts.query, { k: fetchK, piiGate, userFence }),
+        ]);
+        return rrfFuse([dense, bm25]);
       });
       if (fused.length === 0) return EMPTY_RESULT;
       return this.render(fused, opts.withIds, {
@@ -190,6 +186,41 @@ export class FragmentLaneService {
       );
       return EMPTY_RESULT;
     }
+  }
+
+  /** Dense leg: brute cosine over derived_representation.embedding. Its
+   *  own degrade: an embedder failure must not kill the lexical leg. */
+  private async denseLeg(db: LaneDb, query: string, leg: LegArgs): Promise<FragmentReprRow[]> {
+    let queryVector: number[] | null = null;
+    try {
+      queryVector = await this.embedder.embed(query);
+    } catch (e) {
+      this.logger.warn(`fragment lane dense leg unavailable: ${(e as Error).message}`);
+    }
+    if (!queryVector) return [];
+    const [dense] = await db.query<[FragmentReprRow[]]>(
+      `SELECT ${REPR_SELECT},
+                    vector::similarity::cosine(embedding, $q) AS score
+               FROM derived_representation
+              WHERE embedding != NONE AND array::len(embedding) = array::len($q) AND ${reprWhere(leg)}
+              ORDER BY score DESC
+              LIMIT $k`,
+      { q: queryVector, k: leg.k, ...leg.userFence.params },
+    );
+    return dense ?? [];
+  }
+
+  /** Lexical leg over the 0124 lowercase FULLTEXT index. */
+  private async bm25Leg(db: LaneDb, query: string, leg: LegArgs): Promise<FragmentReprRow[]> {
+    const [bm25] = await db.query<[FragmentReprRow[]]>(
+      `SELECT ${REPR_SELECT}, search::score(1) AS score
+               FROM derived_representation
+              WHERE content @1@ $q AND ${reprWhere(leg)}
+              ORDER BY score DESC
+              LIMIT $k`,
+      { q: query, k: leg.k, ...leg.userFence.params },
+    );
+    return bm25 ?? [];
   }
 
   /**
