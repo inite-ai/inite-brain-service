@@ -33,18 +33,18 @@ describe('entity name KNN (real SurrealDB)', () => {
     const embedder = f.app.get(EmbedderService);
     const near = await embedder.embed(NAME);
     const rows = [
-      { key: 'seed', type: 'company', name: 'Orbital Dynamics', vec: near },
-      { key: 'twin', type: 'company', name: 'Orbital Dynamics GmbH', vec: near },
+      { key: 'seed', type: 'organization', name: 'Orbital Dynamics', vec: near },
+      { key: 'twin', type: 'organization', name: 'Orbital Dynamics GmbH', vec: near },
       {
         key: 'other',
-        type: 'company',
+        type: 'organization',
         name: 'Unrelated Bakery',
         vec: await embedder.embed('name: Unrelated Bakery'),
       },
       // As near as it gets, and never a candidate:
-      { key: 'private', type: 'company', name: 'Orbital (mine)', vec: near, userId: 'u1' },
+      { key: 'private', type: 'organization', name: 'Orbital (mine)', vec: near, userId: 'u1' },
       { key: 'person', type: 'person', name: 'Orbital Person', vec: near },
-      { key: 'merged', type: 'company', name: 'Orbital Old', vec: near, merged: true },
+      { key: 'merged', type: 'organization', name: 'Orbital Old', vec: near, merged: true },
     ];
     await inTenant(async (db) => {
       for (const r of rows) {
@@ -86,7 +86,7 @@ describe('entity name KNN (real SurrealDB)', () => {
   it('KNN and the exact scan return the same fenced rows (query vector)', async () => {
     const q: EntityNameQuery = {
       vector: { q: await f.app.get(EmbedderService).embed(NAME) },
-      type: 'company',
+      type: 'organization',
       scopeFence: fence(undefined),
       k: 5,
       floor: 0.65,
@@ -105,7 +105,7 @@ describe('entity name KNN (real SurrealDB)', () => {
   it('KNN for a seed excludes the seed and keeps the fence (dedup shape)', async () => {
     const q: EntityNameQuery = {
       vector: { seedKey: 'seed' },
-      type: 'company',
+      type: 'organization',
       scopeFence: fence('knowledge_entity:seed'),
       excludeKey: 'seed',
       k: 5,
@@ -127,7 +127,7 @@ describe('entity name KNN (real SurrealDB)', () => {
     const res = await inTenant(async (db) =>
       db.query<unknown[]>(knnNameScanSql(false, fence(undefined)), {
         q: await f.app.get(EmbedderService).embed(NAME),
-        type: 'company',
+        type: 'organization',
         k: 5,
       }),
     );
