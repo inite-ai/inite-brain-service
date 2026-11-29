@@ -13,6 +13,7 @@ import {
   nearestEntityNames,
   type EntityNameQuery,
 } from '../src/ingest/entity-name-knn';
+import { fence } from '../src/ingest/entity-candidates.service';
 import { resetKnnIndexMemo } from '../src/db/knn-index';
 
 type Answer = unknown[] | Error;
@@ -51,6 +52,7 @@ const EXACT_ROW = { entityId: 'knowledge_entity:b', canonicalName: 'Acme Corp', 
 const BY_VECTOR: EntityNameQuery = {
   vector: { q: [0.1, 0.2, 0.3] },
   type: 'org',
+  scopeFence: fence(undefined),
   k: 5,
   floor: 0.65,
 };
@@ -92,7 +94,10 @@ describe('classifyPool', () => {
 
 describe('the two statements', () => {
   it('both carry the same scope fence, over real records', () => {
-    for (const sql of [knnNameScanSql(false, true), exactNameScanSql(false, true)]) {
+    for (const sql of [
+      knnNameScanSql(false, fence('knowledge_entity:e1')),
+      exactNameScanSql(false, fence('knowledge_entity:e1')),
+    ]) {
       expect(sql).toContain('type = $type AND userId IS NONE AND mergedInto IS NONE');
       expect(sql).toContain("id != type::record('knowledge_entity', $excludeKey)");
       expect(sql).toContain('embedding != NONE AND array::len(embedding) = array::len($q)');
@@ -100,7 +105,7 @@ describe('the two statements', () => {
   });
 
   it('the KNN step has nothing but the operator in its WHERE, then fences FROM $poolIds', () => {
-    const sql = knnNameScanSql(false, false);
+    const sql = knnNameScanSql(false, fence(undefined));
     expect(sql).toMatch(
       new RegExp(String.raw`WHERE embedding <\|${ENTITY_KNN_POOL},${ENTITY_KNN_POOL}\|> \$q\);`),
     );
@@ -110,7 +115,10 @@ describe('the two statements', () => {
   });
 
   it('a seeded query resolves the seed vector DB-side', () => {
-    for (const sql of [knnNameScanSql(true, true), exactNameScanSql(true, true)]) {
+    for (const sql of [
+      knnNameScanSql(true, fence('knowledge_entity:e1')),
+      exactNameScanSql(true, fence('knowledge_entity:e1')),
+    ]) {
       expect(sql.trim()).toMatch(
         /^LET \$q = \(SELECT VALUE embedding FROM ONLY type::record\('knowledge_entity', \$seedKey\)\);/,
       );
@@ -175,6 +183,7 @@ describe('nearestEntityNames', () => {
     const seeded: EntityNameQuery = {
       vector: { seedKey: 'e1' },
       type: 'person',
+      scopeFence: fence('knowledge_entity:e1'),
       excludeKey: 'e1',
       k: 5,
       floor: 0.92,

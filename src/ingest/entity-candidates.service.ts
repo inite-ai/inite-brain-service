@@ -63,7 +63,7 @@ export interface NameScanQuery {
  * The fence every scan shares: tenant-global (a private entity never
  * matches), not merged away, and not the entity whose candidates these are.
  */
-function fence(excludeId: string | undefined): string {
+export function fence(excludeId: string | undefined): string {
   return (
     'AND userId IS NONE AND mergedInto IS NONE' +
     (excludeId ? " AND id != type::record('knowledge_entity', $excludeKey)" : '')
@@ -74,6 +74,11 @@ function fence(excludeId: string | undefined): string {
 function excludeKeyOf(excludeId: string | undefined): string | number | undefined {
   return excludeId ? recordKey(excludeId) : undefined;
 }
+
+/** A name-neighbour read: the vector, the type, and the entity that is never its own candidate. */
+export type NameNeighbourQuery = Omit<EntityNameQuery, 'scopeFence' | 'excludeKey'> & {
+  excludeId?: string | undefined;
+};
 
 @Injectable()
 export class EntityCandidateService {
@@ -504,11 +509,18 @@ export class EntityCandidateService {
    * below which the caller keeps nothing; it is what lets the KNN pool
    * prove itself complete (entity-name-knn.ts).
    */
-  nearestByName(db: Surreal, query: EntityNameQuery): Promise<EntityNameRow[]> {
+  nearestByName(db: Surreal, query: NameNeighbourQuery): Promise<EntityNameRow[]> {
     // SEARCH_HNSW_ENABLED is the one operator switch for every KNN read,
     // read per call like the search legs read it (runtime-mutable).
     const knn = envFlagNotDisabled(this.config.get<string>('SEARCH_HNSW_ENABLED'));
-    return nearestEntityNames(db, query, { knn, logger: this.logger });
+    const { excludeId, ...rest } = query;
+    // The fence every scan here shares, on both the KNN and the exact path.
+    const fenced: EntityNameQuery = {
+      ...rest,
+      scopeFence: fence(excludeId),
+      excludeKey: excludeKeyOf(excludeId),
+    };
+    return nearestEntityNames(db, fenced, { knn, logger: this.logger });
   }
 
   private async queryNameCandidates(
@@ -518,7 +530,7 @@ export class EntityCandidateService {
     return this.nearestByName(db, {
       vector: { q },
       type,
-      excludeKey: excludeKeyOf(excludeId),
+      excludeId,
       k: this.candidateK,
       floor: this.cosineFloor,
     });

@@ -18,6 +18,7 @@ import {
   nearestEntityNames,
   type EntityNameQuery,
 } from '../src/ingest/entity-name-knn';
+import { fence } from '../src/ingest/entity-candidates.service';
 
 describe('entity name KNN (real SurrealDB)', () => {
   let f: AppFixture;
@@ -86,6 +87,7 @@ describe('entity name KNN (real SurrealDB)', () => {
     const q: EntityNameQuery = {
       vector: { q: await f.app.get(EmbedderService).embed(NAME) },
       type: 'company',
+      scopeFence: fence(undefined),
       k: 5,
       floor: 0.65,
     };
@@ -104,6 +106,7 @@ describe('entity name KNN (real SurrealDB)', () => {
     const q: EntityNameQuery = {
       vector: { seedKey: 'seed' },
       type: 'company',
+      scopeFence: fence('knowledge_entity:seed'),
       excludeKey: 'seed',
       k: 5,
       floor: 0.92,
@@ -122,7 +125,7 @@ describe('entity name KNN (real SurrealDB)', () => {
 
   it('the KNN statement really ran (its pool is ranked)', async () => {
     const res = await inTenant(async (db) =>
-      db.query<unknown[]>(knnNameScanSql(false, false), {
+      db.query<unknown[]>(knnNameScanSql(false, fence(undefined)), {
         q: await f.app.get(EmbedderService).embed(NAME),
         type: 'company',
         k: 5,

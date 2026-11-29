@@ -284,11 +284,10 @@ export class DreamsDedupService {
    * this ran a full pass over every entity of the type once per seed.
    */
   private nearestNames(db: Surreal, seedEntityId: string, type: string): Promise<EntityNameRow[]> {
-    const key = recordKey(seedEntityId);
     return this.candidates.nearestByName(db, {
-      vector: { seedKey: key },
+      vector: { seedKey: recordKey(seedEntityId) },
       type,
-      excludeKey: key,
+      excludeId: seedEntityId,
       k: 5,
       floor: this.cosineThreshold,
     });

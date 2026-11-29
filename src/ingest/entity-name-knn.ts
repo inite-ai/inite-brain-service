@@ -52,7 +52,13 @@ export interface EntityNameQuery {
   /** The query vector, or the entity whose stored vector is the query (resolved DB-side). */
   vector: { q: number[] } | { seedKey: string | number };
   type: string;
-  /** Record key of an entity that is never its own candidate. */
+  /**
+   * The caller's scope fence over knowledge_entity, an `AND …` tail
+   * (EntityCandidateService's: tenant-global, not merged away, not
+   * `$excludeKey`). The same tail rides both paths.
+   */
+  scopeFence: string;
+  /** Record key bound as `$excludeKey`, for a fence that names one. */
   excludeKey?: string | number | undefined;
   k: number;
   /** The cosine below which the caller keeps nothing — decides completeness. */
@@ -69,20 +75,12 @@ export type PoolVerdict = 'complete' | 'saturated' | 'dropped' | 'empty';
 
 const SEED_VECTOR = `LET $q = (SELECT VALUE embedding FROM ONLY type::record('knowledge_entity', $seedKey));`;
 
-/** type, scope and merge fence — identical on the exact and the KNN path. */
-function fence(excluded: boolean): string {
-  return (
-    `type = $type AND userId IS NONE AND mergedInto IS NONE` +
-    (excluded ? ` AND id != type::record('knowledge_entity', $excludeKey)` : '')
-  );
-}
-
 /** The exact scan: every entity of the type, cosine, top k. */
-export function exactNameScanSql(seeded: boolean, excluded: boolean): string {
+export function exactNameScanSql(seeded: boolean, scopeFence: string): string {
   return `${seeded ? SEED_VECTOR : ''}
     SELECT id AS entityId, canonicalName, vector::similarity::cosine(embedding, $q) AS sim
       FROM knowledge_entity
-     WHERE ${sameWidthGate('embedding')} AND ${fence(excluded)}
+     WHERE ${sameWidthGate('embedding')} AND type = $type ${scopeFence}
      ORDER BY sim DESC
      LIMIT $k;`;
 }
@@ -91,7 +89,7 @@ export function exactNameScanSql(seeded: boolean, excluded: boolean): string {
  * The KNN pool, then the exact fence and cosine over it. Results: the
  * fenced rows second to last, the pool's distances last.
  */
-export function knnNameScanSql(seeded: boolean, excluded: boolean): string {
+export function knnNameScanSql(seeded: boolean, scopeFence: string): string {
   // `<|K,EF|>` takes literals, not params; ENTITY_KNN_POOL is a constant.
   return `${seeded ? SEED_VECTOR : ''}
     LET $pool = (SELECT id, vector::distance::knn() AS d FROM knowledge_entity
@@ -99,7 +97,7 @@ export function knnNameScanSql(seeded: boolean, excluded: boolean): string {
     LET $poolIds = $pool.id;
     SELECT id AS entityId, canonicalName, vector::similarity::cosine(embedding, $q) AS sim
       FROM $poolIds
-     WHERE ${sameWidthGate('embedding')} AND ${fence(excluded)}
+     WHERE ${sameWidthGate('embedding')} AND type = $type ${scopeFence}
      ORDER BY sim DESC
      LIMIT $k;
     RETURN $pool.d;`;
@@ -132,7 +130,7 @@ function bindings(query: EntityNameQuery): Record<string, unknown> {
 
 async function exactScan(db: Surreal, query: EntityNameQuery): Promise<EntityNameRow[]> {
   const res = await db.query<unknown[]>(
-    exactNameScanSql(!('q' in query.vector), query.excludeKey !== undefined),
+    exactNameScanSql(!('q' in query.vector), query.scopeFence),
     bindings(query),
   );
   return (res[res.length - 1] as EntityNameRow[] | undefined) ?? [];
@@ -149,7 +147,7 @@ export async function nearestEntityNames(
   if (!(await knnIndexUsable(db, ENTITY_HNSW, { logger }))) return exactScan(db, query);
   try {
     const res = await db.query<unknown[]>(
-      knnNameScanSql(!('q' in query.vector), query.excludeKey !== undefined),
+      knnNameScanSql(!('q' in query.vector), query.scopeFence),
       bindings(query),
     );
     const verdict = classifyPool(res[res.length - 1], query.floor);
