@@ -4,6 +4,7 @@ import { ToolObservationService } from '../outcomes/tool-observation.service';
 import type { ConnectorCtx, LinkedHit } from './connector';
 import { SourceConnectionService } from './source-connection.service';
 import { getRequestContext } from '../common/request-context';
+import { mapWithLimit } from '../common/parallel';
 import { heldTagsFor } from '../auth/scope-principal';
 import { TENANT_WIDE, visibleUnderScope } from '../auth/scope-visibility';
 
@@ -48,6 +49,12 @@ export interface LinkedLaneOutcome {
 const SNIPPET_CAP = 600;
 const TITLE_CAP = 300;
 const DEADLINE_MS = 8_000;
+/** Linked connections asked at once per search — a network fan-out on
+ *  the query path, bounded so one tenant's many sources stay polite. */
+const LINKED_CONCURRENCY = 4;
+
+type AskOutcome =
+  { connectionId: string; result: LinkedResult | null } | { connectionId: string; reason: string };
 
 @Injectable()
 export class SourceLinkedService {
@@ -82,16 +89,30 @@ export class SourceLinkedService {
       return out;
     }
     const limit = Math.min(Math.max(1, k), sourceLinkedPerQuery());
-    for (const row of rows) {
-      const connectionId = String(row.id);
-      try {
-        const result = await this.ask({ companyId, connectionId, row, query, k: limit });
-        if (result) out.results.push(result);
-      } catch (e) {
-        const reason = (e as Error).message ?? String(e);
-        out.degraded.push({ connectionId, reason });
-        this.logger.warn(`linked search ${connectionId} failed: ${reason}`);
-      }
+    // The connections are asked concurrently (they were asked one after
+    // another, so N slow sources cost N deadlines), at most
+    // LINKED_CONCURRENCY at a time. Each call keeps its own deadline and
+    // its own catch, and the outcomes are collected back in connection
+    // order, so `results` and `degraded` read exactly as they did.
+    const settled = await mapWithLimit({
+      items: rows,
+      concurrency: LINKED_CONCURRENCY,
+      fn: async (row): Promise<AskOutcome> => {
+        const connectionId = String(row.id);
+        try {
+          const result = await this.ask({ companyId, connectionId, row, query, k: limit });
+          return { connectionId, result };
+        } catch (e) {
+          const reason = (e as Error).message ?? String(e);
+          this.logger.warn(`linked search ${connectionId} failed: ${reason}`);
+          return { connectionId, reason };
+        }
+      },
+    });
+    for (const o of settled) {
+      if (!o) continue; // unreachable: fn never throws
+      if ('reason' in o) out.degraded.push({ connectionId: o.connectionId, reason: o.reason });
+      else if (o.result) out.results.push(o.result);
     }
     return out;
   }
