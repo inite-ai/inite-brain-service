@@ -286,31 +286,41 @@ export async function promoteStaging(
     runTransaction(db as unknown as Surreal, (tx) => {
       tx.bind('final', ns.final).bind('staging', ns.staging);
       if (conv) {
+        // Fact rows go by pre-selected ids (LET → UPDATE/DELETE $ids), as
+        // the digests below do: source.conversationId is indexed (0202) next
+        // to derivedVersion (0074), and on SurrealDB 3.2.4 an UPDATE or
+        // DELETE whose WHERE is planned through an index can be a silent
+        // no-op.
         tx.bind('conv', conv)
           .add(
-            `UPDATE knowledge_fact SET
-              status = 'active',
-              supersededBy = NONE,
-              validUntil = priorValidUntil,
-              priorValidUntil = NONE,
-              retractionReason = NONE,
-              retractedBy = NONE
+            `LET $reviveIds = (SELECT VALUE id FROM knowledge_fact
             WHERE derivedVersion = $final
               AND status = 'superseded'
               AND source.conversationId != $conv
               AND supersededBy IN (
                 SELECT VALUE id FROM knowledge_fact
                  WHERE derivedVersion = $final
-                   AND source.conversationId = $conv)`,
+                   AND source.conversationId = $conv))`,
           )
           .add(
-            `DELETE knowledge_fact
-            WHERE derivedVersion = $final AND source.conversationId = $conv`,
+            `UPDATE $reviveIds SET
+              status = 'active',
+              supersededBy = NONE,
+              validUntil = priorValidUntil,
+              priorValidUntil = NONE,
+              retractionReason = NONE,
+              retractedBy = NONE`,
           )
           .add(
-            `UPDATE knowledge_fact SET derivedVersion = $final
-            WHERE derivedVersion = $staging AND source.conversationId = $conv`,
+            `LET $doomedFactIds = (SELECT VALUE id FROM knowledge_fact
+            WHERE derivedVersion = $final AND source.conversationId = $conv)`,
           )
+          .add(`DELETE $doomedFactIds`)
+          .add(
+            `LET $stagedFactIds = (SELECT VALUE id FROM knowledge_fact
+            WHERE derivedVersion = $staging AND source.conversationId = $conv)`,
+          )
+          .add(`UPDATE $stagedFactIds SET derivedVersion = $final`)
           // Two-step (LET ids → DELETE $ids) DELIBERATELY: this WHERE pair
           // is covered by the COMPOUND digest_conv_version_idx
           // (conversationId, derivedVersion) UNIQUE index — on SurrealDB

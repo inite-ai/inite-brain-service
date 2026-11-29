@@ -359,15 +359,19 @@ export class PolicyStoreService {
         const { meta } = sanitizeSourceMeta(doc.meta);
         documentsProcessed += 1;
         if (!meta) continue;
-        const updated = await queryRows<unknown>(
+        // Ids first, then `UPDATE $ids` (0202): source.documentId is
+        // indexed, and on SurrealDB 3.2.4 an UPDATE whose WHERE is planned
+        // through an index can be a silent no-op.
+        const ids = await queryRows<unknown>(
           db,
-          `UPDATE knowledge_fact SET source.meta = $meta
+          `SELECT VALUE id FROM knowledge_fact
             WHERE source.documentId = $docId
-              AND source.meta IS NONE
-            RETURN VALUE id`,
-          { meta, docId: String(doc.id) },
+              AND source.meta IS NONE`,
+          { docId: String(doc.id) },
         );
-        factsUpdated += updated.length;
+        if (ids.length === 0) continue;
+        await db.query(`UPDATE $ids SET source.meta = $meta RETURN NONE`, { ids, meta });
+        factsUpdated += ids.length;
       }
       return {
         documentsProcessed,

@@ -297,7 +297,7 @@ describe('window-deriver targeted re-derive (audit F2)', () => {
     // SAME statement batch (other DELETEs exist elsewhere in the file).
     const revive = src.indexOf("status = 'active',\n          supersededBy = NONE");
     expect(revive).toBeGreaterThan(-1);
-    const delAfter = src.indexOf('DELETE knowledge_fact', revive);
+    const delAfter = src.indexOf('DELETE $doomedIds', revive);
     expect(delAfter).toBeGreaterThan(revive);
     expect(delAfter - revive).toBeLessThan(700);
   });

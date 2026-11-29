@@ -591,24 +591,29 @@ export class WindowDeriverService {
     // start-of-run sweep emptied it); kept for idempotence should a
     // conversation ever be derived twice within one run. The FINAL
     // world's revive-before-replace happens at flip time
-    // (promoteStaging, targeted shape).
+    // (promoteStaging, targeted shape). Rows go by pre-selected ids:
+    // source.conversationId is indexed (0202), and on SurrealDB 3.2.4 an
+    // UPDATE/DELETE whose WHERE is planned through an index can be a
+    // silent no-op.
     await db.query(
-      `UPDATE knowledge_fact SET
-          status = 'active',
-          supersededBy = NONE,
-          validUntil = priorValidUntil,
-          priorValidUntil = NONE,
-          retractionReason = NONE,
-          retractedBy = NONE
+      `LET $reviveIds = (SELECT VALUE id FROM knowledge_fact
         WHERE derivedVersion = $version
           AND status = 'superseded'
           AND source.conversationId != $conv
           AND supersededBy IN (
             SELECT VALUE id FROM knowledge_fact
              WHERE derivedVersion = $version
-               AND source.conversationId = $conv);
-       DELETE knowledge_fact
-        WHERE derivedVersion = $version AND source.conversationId = $conv`,
+               AND source.conversationId = $conv));
+       UPDATE $reviveIds SET
+          status = 'active',
+          supersededBy = NONE,
+          validUntil = priorValidUntil,
+          priorValidUntil = NONE,
+          retractionReason = NONE,
+          retractedBy = NONE;
+       LET $doomedIds = (SELECT VALUE id FROM knowledge_fact
+        WHERE derivedVersion = $version AND source.conversationId = $conv);
+       DELETE $doomedIds`,
       { version: ns.staging, conv: conversationId },
     );
 
