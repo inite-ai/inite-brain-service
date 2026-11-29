@@ -11,65 +11,11 @@
  * Imports used only as types but not marked `type` are counted on purpose:
  * mark them, as the gate's failure message says.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import * as ts from 'typescript';
+import { erased, runtimeImports, SRC, SRC_FILES } from './source-scan';
 
-const SRC = resolve(__dirname, '../src');
-
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    if (statSync(path).isDirectory()) return walk(path);
-    return path.endsWith('.ts') && !path.endsWith('.d.ts') ? [path] : [];
-  });
-}
-
-const FILES = new Set(walk(SRC));
-
-function resolveSpecifier(from: string, spec: string): string | undefined {
-  if (!spec.startsWith('.')) return undefined;
-  const base = resolve(dirname(from), spec);
-  return [`${base}.ts`, join(base, 'index.ts')].find((c) => FILES.has(c));
-}
-
-/** True when the declaration leaves nothing behind in the emitted JS. */
-function erased(node: ts.ImportDeclaration | ts.ExportDeclaration): boolean {
-  if (ts.isImportDeclaration(node)) {
-    const clause = node.importClause;
-    if (!clause) return false; // `import './x'` runs x
-    if (clause.isTypeOnly) return true;
-    const bindings = clause.namedBindings;
-    return (
-      !clause.name &&
-      !!bindings &&
-      ts.isNamedImports(bindings) &&
-      bindings.elements.length > 0 &&
-      bindings.elements.every((e) => e.isTypeOnly)
-    );
-  }
-  if (node.isTypeOnly) return true;
-  const clause = node.exportClause;
-  return (
-    !!clause &&
-    ts.isNamedExports(clause) &&
-    clause.elements.length > 0 &&
-    clause.elements.every((e) => e.isTypeOnly)
-  );
-}
-
-function runtimeImports(file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest);
-  const out: string[] = [];
-  for (const node of source.statements) {
-    if (!ts.isImportDeclaration(node) && !ts.isExportDeclaration(node)) continue;
-    const spec = node.moduleSpecifier;
-    if (!spec || !ts.isStringLiteral(spec) || erased(node)) continue;
-    const target = resolveSpecifier(file, spec.text);
-    if (target) out.push(target);
-  }
-  return out;
-}
+const FILES = new Set(SRC_FILES);
 
 /** Strongly connected components with more than one file (Tarjan). */
 function cycles(graph: Map<string, string[]>): string[][] {
