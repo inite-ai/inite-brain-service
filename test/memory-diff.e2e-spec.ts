@@ -14,6 +14,7 @@
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
+import { retryingQueries } from '../src/db/surreal-retry';
 import { MemoryDiffService } from '../src/diff/memory-diff.service';
 
 const ENT = 'md_subj';
@@ -33,7 +34,8 @@ describe('MemoryDiffService.diff — window math', () => {
     f = await createApp({ companyId: 'co_memdiff_e2e' });
 
     const surreal = f.app.get(SurrealService);
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       // Two entities: target + bystander. Created at T0.
       await db.query(
         `CREATE type::record('knowledge_entity', $eid) CONTENT {
@@ -195,7 +197,8 @@ describe('MemoryDiffService.diff — window math', () => {
     const m1 = new Date('2026-05-01T00:00:00Z');
     const m2 = new Date('2026-05-10T00:00:00Z');
     const m3 = new Date('2026-05-20T00:00:00Z');
-    await f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
+    await f.app.get(SurrealService).withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       const make = (rid: string, object: string, at: Date) =>
         db.query(
           `CREATE type::record('knowledge_fact', $rid) CONTENT {
@@ -282,7 +285,8 @@ describe('MemoryDiffService.diff — window math', () => {
 
   it('gates PII-predicate facts for a caller without brain:read_pii', async () => {
     const surreal = f.app.get(SurrealService);
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(
         `CREATE type::record('knowledge_fact', $rid) CONTENT {
             entityId: type::record('knowledge_entity', $eid),

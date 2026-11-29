@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { RecordId, StringRecordId, type Surreal } from 'surrealdb';
 import { SurrealService, runTransaction } from '../db/surreal.service';
+import { retryOnReadConflict } from '../db/surreal-retry';
 import { FactEmbeddingService } from '../ingest/fact-embedding.service';
 import { EpisodeReadStoreService } from '../episodes/episode-read-store.service';
 import { ProjectionRegistryService } from '../episodes/projection-registry.service';
@@ -526,23 +527,28 @@ export class SceneComposerService {
     );
     const carried = carrySceneEnrichment(sceneRows, prior ?? []);
 
-    await runTransaction(db as unknown as Surreal, (tx) =>
-      tx
-        .add(
-          `LET $scenes = (SELECT VALUE id FROM memory_episode
+    // A commit-time conflict wrote nothing, so the swap runs again rather
+    // than leaving the conversation skipped (and its dirty mark standing)
+    // until the next pass (#993).
+    await retryOnReadConflict(() =>
+      runTransaction(db as unknown as Surreal, (tx) =>
+        tx
+          .add(
+            `LET $scenes = (SELECT VALUE id FROM memory_episode
              WHERE conversationIds = [$conv] AND segmenterVersion = $v)`,
-        )
-        .add(
-          `LET $oldMemberIds = (SELECT VALUE id FROM memory_episode_member WHERE in INSIDE $scenes)`,
-        )
-        .add(`DELETE $oldMemberIds`)
-        .add(`DELETE memory_episode WHERE id INSIDE $scenes`)
-        .add(`INSERT INTO memory_episode $sceneRows`)
-        .add(`INSERT RELATION INTO memory_episode_member $memberRows`)
-        .bind('conv', conversationId)
-        .bind('v', version)
-        .bind('sceneRows', sceneRows)
-        .bind('memberRows', memberRows),
+          )
+          .add(
+            `LET $oldMemberIds = (SELECT VALUE id FROM memory_episode_member WHERE in INSIDE $scenes)`,
+          )
+          .add(`DELETE $oldMemberIds`)
+          .add(`DELETE memory_episode WHERE id INSIDE $scenes`)
+          .add(`INSERT INTO memory_episode $sceneRows`)
+          .add(`INSERT RELATION INTO memory_episode_member $memberRows`)
+          .bind('conv', conversationId)
+          .bind('v', version)
+          .bind('sceneRows', sceneRows)
+          .bind('memberRows', memberRows),
+      ),
     );
     result.scenes += sceneRows.length;
     // Counted once the swap landed: a failed swap carried nothing.
