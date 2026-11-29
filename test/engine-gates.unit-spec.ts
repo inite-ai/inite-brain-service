@@ -100,6 +100,8 @@ describe('S5.3 — one boolean idiom for env flags', () => {
 });
 
 describe('S5.4 — layering: episodes ← derive ← search ← synthesize', () => {
+  // The rank order of every other src/ directory, and the admin/ + mcp/
+  // surface fence, is test/directory-rank.unit-spec.ts (#999).
   // Rank = position in the dependency chain; a module may import from
   // its own layer or LOWER ranks only.
   const LAYER_OF = (file: string): number | null => {

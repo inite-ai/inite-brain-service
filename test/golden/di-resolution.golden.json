@@ -1,0 +1,13 @@
+{
+  "unresolvedOptional": {},
+  "outsideGraph": {
+    "src/dreams/llm-summary.generator.ts::LlmSummaryGenerator": 1
+  },
+  "constructorSeams": {
+    "SurrealModule › SurrealService(#1: Object)": 1
+  },
+  "strictFalseLookups": {
+    "src/documents/extraction-batch.service.ts": 2,
+    "src/mcp/mcp.service.ts": 2
+  }
+}

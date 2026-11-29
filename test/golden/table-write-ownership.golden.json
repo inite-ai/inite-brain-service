@@ -1,0 +1,308 @@
+{
+  "access_policy": [
+    "policy"
+  ],
+  "admin_baseline": [
+    "admin"
+  ],
+  "affect_contest": [
+    "affect"
+  ],
+  "affect_observation": [
+    "affect"
+  ],
+  "affect_reading": [
+    "affect"
+  ],
+  "api_key": [
+    "auth"
+  ],
+  "audit_event": [
+    "affect",
+    "audit",
+    "entities"
+  ],
+  "calibration_table": [
+    "ai"
+  ],
+  "candidate": [
+    "documents"
+  ],
+  "changefeed_state": [
+    "audit",
+    "compaction"
+  ],
+  "collapse_pattern": [
+    "admin"
+  ],
+  "community_build_state": [
+    "communities"
+  ],
+  "community_member": [
+    "communities"
+  ],
+  "community_node": [
+    "communities"
+  ],
+  "consent_record": [
+    "affect"
+  ],
+  "conversation_digest": [
+    "admin"
+  ],
+  "corroborate_checked": [
+    "dreams"
+  ],
+  "data_migration": [
+    "db"
+  ],
+  "debug_trace": [
+    "common",
+    "entities"
+  ],
+  "domain_pack": [
+    "admin"
+  ],
+  "dream_emit": [
+    "dreams",
+    "entities"
+  ],
+  "entity_external_ref": [
+    "code-memory",
+    "entities",
+    "ingest"
+  ],
+  "episode": [
+    "entities",
+    "ingest"
+  ],
+  "episode_segment": [
+    "admin",
+    "entities"
+  ],
+  "episode_subscription": [
+    "episodes"
+  ],
+  "evidence_blob_gc": [
+    "entities"
+  ],
+  "evidence_fragment": [
+    "evidence"
+  ],
+  "external_identity": [
+    "auth"
+  ],
+  "external_principal": [
+    "auth"
+  ],
+  "extraction_pattern": [
+    "ai"
+  ],
+  "fact_usage": [
+    "entities",
+    "search"
+  ],
+  "focus_calibration": [
+    "synthesize"
+  ],
+  "focus_signal_sample": [
+    "synthesize"
+  ],
+  "forgotten_entity": [
+    "entities"
+  ],
+  "guardian_link": [
+    "affect"
+  ],
+  "idempotency_key": [
+    "idempotency"
+  ],
+  "indexer_run": [
+    "documents"
+  ],
+  "ingest_dead_letter": [
+    "admin",
+    "entities"
+  ],
+  "job_run": [
+    "jobs"
+  ],
+  "knowledge_artifact": [
+    "artifacts"
+  ],
+  "knowledge_edge": [
+    "dreams",
+    "entities",
+    "ingest"
+  ],
+  "knowledge_entity": [
+    "code-memory",
+    "entities",
+    "ingest"
+  ],
+  "knowledge_fact": [
+    "admin",
+    "code-memory",
+    "compaction",
+    "documents",
+    "entities",
+    "facts",
+    "ingest",
+    "policy"
+  ],
+  "knowledge_predicate": [
+    "admin",
+    "ai"
+  ],
+  "leader_lease": [
+    "db",
+    "jobs"
+  ],
+  "lens_suppression": [
+    "synthesize"
+  ],
+  "llm_tenant_spend": [
+    "ai"
+  ],
+  "memory_decision": [
+    "outcomes"
+  ],
+  "memory_episode": [
+    "admin",
+    "entities",
+    "episodes"
+  ],
+  "memory_episode_member": [
+    "admin",
+    "episodes"
+  ],
+  "memory_file": [
+    "memory-files"
+  ],
+  "memory_outcome": [
+    "outcomes"
+  ],
+  "memory_outcome_stat": [
+    "outcomes"
+  ],
+  "memory_support": [
+    "admin",
+    "compaction",
+    "dreams",
+    "ingest"
+  ],
+  "mri_snapshot": [
+    "mri"
+  ],
+  "operator_action": [
+    "admin"
+  ],
+  "platform_setting": [
+    "admin"
+  ],
+  "policy_binding": [
+    "policy"
+  ],
+  "policy_decision": [
+    "policy"
+  ],
+  "policy_meta": [
+    "policy"
+  ],
+  "procedural_memory": [
+    "procedural"
+  ],
+  "processing_run": [
+    "evidence"
+  ],
+  "projection": [
+    "episodes"
+  ],
+  "publisher_profile": [
+    "registry"
+  ],
+  "registry_pack": [
+    "registry"
+  ],
+  "registry_pack_meta": [
+    "registry"
+  ],
+  "retention_policy": [
+    "entities"
+  ],
+  "retrieval_feedback": [
+    "feedback"
+  ],
+  "revoked_subject": [
+    "auth"
+  ],
+  "risk_signal": [
+    "affect"
+  ],
+  "safety_event": [
+    "affect"
+  ],
+  "scene_dirty_conversation": [
+    "common"
+  ],
+  "semantic_belief": [
+    "admin"
+  ],
+  "source_agent": [
+    "source-plane"
+  ],
+  "source_chunk": [
+    "documents"
+  ],
+  "source_connection": [
+    "source-plane"
+  ],
+  "source_document": [
+    "documents"
+  ],
+  "source_item": [
+    "source-plane"
+  ],
+  "source_oauth_client": [
+    "source-plane"
+  ],
+  "source_oauth_grant": [
+    "source-plane"
+  ],
+  "source_oauth_state": [
+    "source-plane"
+  ],
+  "source_registry": [
+    "sources"
+  ],
+  "source_trust": [
+    "ai"
+  ],
+  "source_trust_history": [
+    "ai"
+  ],
+  "strategy_memory": [
+    "strategy"
+  ],
+  "tenant_registry": [
+    "auth"
+  ],
+  "tenant_residency": [
+    "db"
+  ],
+  "throttle_bucket": [
+    "common"
+  ],
+  "tool_observation": [
+    "outcomes"
+  ],
+  "user_age": [
+    "affect"
+  ],
+  "user_tombstone": [
+    "common"
+  ],
+  "voice_affect_reading": [
+    "affect"
+  ]
+}

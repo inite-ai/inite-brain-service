@@ -186,6 +186,22 @@ Engine layering is enforced by `test/engine-gates.unit-spec.ts`:
 except `src/search/retrieval-profile.ts` — engine code takes the resolved
 profile.
 
+Five architecture gates hold today's debt in shrink-only goldens under
+`test/golden/` (#999): a new violation fails, and a fixed one fails until
+its golden entry is removed in the same PR (`ARCH_GOLDEN_UPDATE=1 pnpm test
+-- <spec>`; growing a golden needs a maintainer's OK).
+`test/directory-rank.unit-spec.ts` ranks every `src/` directory (common, db,
+contracts → auth, metrics, jobs, policy → ai → episodes, indexers → domain
+modules → search → synthesize, multi-hop, answer-cache → mcp, admin, demo,
+eval, agent-qa; only admin/, mcp/ and root files import admin/ or mcp/);
+`test/fence-literal-gate.unit-spec.ts` refuses a hand-written `userId IS
+NONE` / `userId = $…` fence outside `src/auth/` and the where-builder (use
+`userReadFence`); `test/table-write-ownership.unit-spec.ts` pins which
+directories write each table; `test/di-resolution.unit-spec.ts` compiles
+AppModule and checks every `@Optional()` resolves; and
+`test/constructor-deps.unit-spec.ts` caps constructor sizes and
+`eslint-disable max-params`.
+
 **Add an MCP tool:** register it with
 `server.registerTool(name, { title, description, inputSchema }, handler)` in
 the matching `src/mcp/*-tools.ts` (reads: `read-tools.ts`, writes:
