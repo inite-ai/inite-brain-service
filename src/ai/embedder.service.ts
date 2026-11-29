@@ -222,6 +222,15 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
     this.warmupTimer.unref?.();
   }
 
+  /**
+   * The model host serves this process's embeddings (MODEL_SERVICE_URL).
+   * Readiness then reports the embedder without gating on it: a down host
+   * degrades the replica rather than taking it out of rotation.
+   */
+  servedByModelHost(): boolean {
+    return this.primary instanceof ModelServiceEmbedderProvider;
+  }
+
   /** Warmup bookkeeping for the health surfaces. */
   warmupStatus(): EmbedderWarmupStatus {
     const status: EmbedderWarmupStatus = {

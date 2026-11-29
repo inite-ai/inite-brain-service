@@ -9,7 +9,7 @@ import {
 } from '../embedder/embedding-space';
 import { RemoteBgeM3 } from '../embedder/bge-m3-remote';
 import type { ModelServiceClient } from './model-service.client';
-import { modelPath } from './model-service.protocol';
+import { EMBED_BATCH_MAX_BYTES, modelPath } from './model-service.protocol';
 
 /** The BGE-M3 worker's own per-embed RPC deadline (bge-m3-embedder.provider.ts). */
 const EMBED_TIMEOUT_MS = 30_000;
@@ -52,6 +52,7 @@ export class ModelServiceEmbedderProvider implements EmbedderProvider {
       model: space.model,
       dim: space.dim,
       timeoutMs: EMBED_TIMEOUT_MS,
+      maxBatchBytes: EMBED_BATCH_MAX_BYTES,
       fetchImpl: client.transport(),
     });
   }

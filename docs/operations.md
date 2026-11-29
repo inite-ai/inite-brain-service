@@ -537,15 +537,15 @@ so every process that loads it pays for it. On 2026-11-29 the api/worker
 split made two processes each warm all four, and the worker crash-looped
 on its memory limit before `/ready`.
 
-| Route                   | What                                                                                                                                                                                     |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                    |
-| `GET /metrics`          | Process metrics (`brain_` RSS, event-loop lag, GC), scraped with `role=models`.                                                                                                          |
-| `GET /ready`            | 200 when every **enabled** model is warm, else 503; the body is the per-model report (`enabled`, `ready`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`) either way. |
-| `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                    |
-| `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                        |
-| `POST /internal/ner`    | `{text}` → entity spans above `EXTRACTOR_LOCAL_NER_MIN_SCORE`.                                                                                                                           |
-| `POST /internal/rerank` | `{query, documents}` → raw cross-encoder logits (null where the deadline left a document unscored).                                                                                      |
+| Route                   | What                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                                                                                                                                            |
+| `GET /metrics`          | Process metrics (`brain_` RSS, event-loop lag, GC), scraped with `role=models`.                                                                                                                                                                                                                                  |
+| `GET /ready`            | 200 when the **embedder** is warm (or the deploy serves no embeddings), else 503. NLI, NER and rerank degrade instead of failing the gate. The body is the per-model report either way the body is the per-model report (`enabled`, `ready`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`). |
+| `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                                                                                                                                            |
+| `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                                                                                                                                                |
+| `POST /internal/ner`    | `{text}` → entity spans above `EXTRACTOR_LOCAL_NER_MIN_SCORE`.                                                                                                                                                                                                                                                   |
+| `POST /internal/rerank` | `{query, documents}` → raw cross-encoder logits (null where the deadline left a document unscored).                                                                                                                                                                                                              |
 
 Each model keeps its in-process switch on the host (`EMBEDDER_PROVIDER=bge-m3`,
 `CHAT_ROUTE_NLI_ENABLED`, `EXTRACTOR_LOCAL_NER_ENABLED`, no `COHERE_API_KEY`
@@ -553,13 +553,29 @@ for the local reranker); the host warms exactly what its configuration
 enables. The host keeps no caches of its own: the caller's caches stay
 where the forget path's eviction reaches them.
 
-**Bounds.** Every request carries a budget (`budgetMs`; embed 30 s), and
-time spent waiting for a slot counts against it — a request that expired
-while it waited never reaches the model (504). Each model runs at most
-`BGE_M3_CONCURRENCY` (embed) or 2 (one worker_thread each: NLI, NER,
-rerank) requests at once, with at most 64 waiting; past that the host
-answers 503 at once and the caller degrades. Parallel single embeds from
-one caller coalesce into one request (the remote bge-m3 client).
+**Bounds and priority.** Every request carries a budget (`budgetMs`;
+embed 30 s), and time spent waiting for a slot counts against it. A
+request that expired while it waited never reaches the model (504). Each
+model runs at most `BGE_M3_CONCURRENCY` (embed) or 2 (NLI, NER and
+rerank, one worker_thread each) requests at once.
+
+Calls carry a priority in `x-model-priority`: `request` from the api (and
+`all`), `background` from the worker. Request calls are always served
+first. Background calls hold at most half of a model's slots, so a night
+of bulk embeds cannot starve a search's query embed or rerank. Each
+priority has at most 64 waiting; past that the host answers 429 at once. A
+request caller then degrades, and a background caller waits and retries
+(100 ms doubling to 2 s) inside its own deadline.
+
+Parallel single embeds from one caller coalesce into one request. Batches
+are split by bytes as well as count, under the host's explicit 8 MB body
+limit, so a large `embedMany` never fails whole with a 413.
+
+**Self-healing.** A model that is enabled but not warm (its worker_thread
+crashed, or an RPC timeout latched it) is asked to warm again on every
+`/ready` read and every refused call. Its own failure latch decides
+whether a load actually starts. Without this nothing would re-warm it,
+because no request reaches a cold model on the host.
 
 **Failure semantics are the callers' own, unchanged:**
 
@@ -570,15 +586,32 @@ one caller coalesce into one request (the remote bge-m3 client).
 | Local NER                | `[]` — the extractor stays LLM-only for NER                                    |
 | NLI (intent, entailment) | punctuation intent; `undefined` labels (facts kept, quote not trusted)         |
 
-**Readiness.** With `MODEL_SERVICE_URL` set, api/worker `/ready` gates on
-the host through the embedder check: `embedderReady` is true only while
-the host is reachable, its embedder warm, and in **this process's**
-embedding space. The client re-reads the host's `/ready` every 2 s while
-it is not ready and every 10 s once it is, and drops to not-ready at once
-on a network failure. The worker's job loop holds every claim until the
-remote embedder is ready (a claim gate the embedder registers with
-`WorkerLoopService`), so a worker that boots before the host is warm
-waits instead of failing its write jobs.
+**Readiness, and where a dead host shows up.** With `MODEL_SERVICE_URL`
+set, api/worker `/ready` does **not** gate on the host. It stays db +
+scoped pool + evidence store, and the embedder is reported, not required
+(`checks.embedder: "model host unavailable"`,
+`detail.embedderServedByModelHost`). A down host must degrade the replicas,
+with no vectors and hybrid search falling back to lexical. It must not
+pull every api replica out of Traefik, which would be a total outage for
+traffic that needs no model.
+
+The host's state is in `brain_model_host_ready{model}`: 1 when warm, 0
+when enabled but cold, failed or unreachable. It is exported by each
+caller and by the host itself, and it is what alerts. The deploy still
+gates on the host's own `/ready`, so a release cannot go green with a dead
+host.
+
+`embedderReady` itself is true only while the host is reachable, its
+embedder is warm, and it is in **this process's** embedding space. The
+client re-reads the host's `/ready` every 2 s while it is not ready and
+every 10 s once it is, and drops to not-ready at once on a network
+failure.
+
+The worker's job loop holds every claim until the remote embedder is
+ready, through a claim gate the embedder registers with
+`WorkerLoopService`. A worker that boots before the host is warm waits
+instead of failing its write jobs. A single-process deployment with local
+models keeps today's semantics: `/ready` waits for the local embedder.
 
 **Embedding-space safety.** The host reports its embedder's canonical
 space id; a client whose configured space differs (a host started with

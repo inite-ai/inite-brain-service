@@ -8,7 +8,15 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { normalizeProcessRole } from '../../common/process-role';
 import { WorkerLoopService } from '../../jobs/worker-loop.service';
-import type { ModelHostReadiness, ModelKind, ModelStatus } from './model-service.protocol';
+import { MetricsService } from '../../metrics/metrics.service';
+import {
+  MODEL_KINDS,
+  MODEL_PRIORITY_HEADER,
+  type ModelHostReadiness,
+  type ModelKind,
+  type ModelPriority,
+  type ModelStatus,
+} from './model-service.protocol';
 import { ModelServiceError } from './model-service.error';
 
 /** How often the host's `/ready` is read while it is not ready / while it is. */
@@ -18,6 +26,25 @@ const POLL_READY_MS = 10_000;
 const PROBE_TIMEOUT_MS = 2_000;
 /** Minimum gap between two "model host unreachable" warnings. */
 const WARN_THROTTLE_MS = 30_000;
+/** First wait after a background call met a full queue (429); doubles, capped. */
+const BACKPRESSURE_BASE_MS = 100;
+const BACKPRESSURE_MAX_MS = 2_000;
+
+function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 /**
  * The api/worker side of the model host (PROCESS_ROLE=models).
@@ -38,9 +65,15 @@ const WARN_THROTTLE_MS = 30_000;
  * per-call deadline. A failed call marks the host unreachable at once,
  * so the next caller degrades without waiting for the next poll.
  *
+ * Priority: an api process's calls are `request` (someone is waiting),
+ * a worker's are `background`. The host serves request calls first and
+ * caps background ones to a share of each model's slots; a background call
+ * that meets a full queue (429) waits and retries inside its own deadline
+ * rather than failing a job, a request call degrades at once.
+ *
  * Inert unless MODEL_SERVICE_URL is set — and always inert on the model
  * host itself (validateEnv refuses that combination; this is the second
- * fence), so an unset URL is byte-identical to the in-process models.
+ * fence).
  */
 @Injectable()
 export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
@@ -54,14 +87,18 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   private lastWarnAt = 0;
   private pollTimer: NodeJS.Timeout | null = null;
   private stopped = false;
+  /** request (api, all) or background (worker), from PROCESS_ROLE. */
+  readonly priority: ModelPriority;
 
   constructor(
     config: ConfigService,
     @Optional() private readonly workerLoop?: WorkerLoopService,
+    @Optional() private readonly metrics?: MetricsService,
   ) {
     const url = config.get<string>('MODEL_SERVICE_URL')?.trim();
     const role = normalizeProcessRole(config.get<string>('PROCESS_ROLE'));
     this.baseUrl = url && role !== 'models' ? url.replace(/\/+$/, '') : null;
+    this.priority = role === 'worker' ? 'background' : 'request';
     const token = config.get<string>('MODEL_SERVICE_TOKEN')?.trim();
     this.auth = token ? { authorization: `Bearer ${token}` } : {};
   }
@@ -136,6 +173,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
       }
       this.last = body;
       this.lastError = undefined;
+      this.publish();
       return body;
     } catch (e) {
       this.markUnreachable(e);
@@ -152,20 +190,12 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
    */
   async post<T>(path: string, body: unknown, timeoutMs: number): Promise<T> {
     if (!this.baseUrl) throw new ModelServiceError('MODEL_SERVICE_URL is not set');
-    let res: Response;
-    try {
-      res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-        method: 'POST',
-        headers: { ...this.auth, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
-      });
-    } catch (e) {
-      // A timeout is the host being slow, not gone; anything else is gone.
-      if ((e as Error).name !== 'TimeoutError') this.markUnreachable(e);
-      throw e;
-    }
-    this.noteRefusal(res.status);
+    const res = await this.send(`${this.baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+    });
     if (!res.ok) {
       const detail = (await res.text().catch(() => '')).slice(0, 200);
       throw new ModelServiceError(
@@ -178,24 +208,43 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
 
   /**
    * The HTTP transport for a caller with its own request shape (the
-   * coalescing embed client): this client's fetch, with the same
-   * "network failure ⇒ unreachable" bookkeeping as post().
+   * coalescing embed client): the same send path as post() — token,
+   * priority, backpressure and the unreachable bookkeeping.
    */
   transport(): typeof fetch {
-    return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    return ((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+      this.send(input, init ?? {})) as typeof fetch;
+  }
+
+  /**
+   * One call to the host. A background call that meets a full queue (429)
+   * waits — 100 ms doubling to 2 s — and tries again until its own signal
+   * gives up; then the 429 is the answer. A request call gets the 429 at
+   * once and degrades.
+   */
+  private async send(input: Parameters<typeof fetch>[0], init: RequestInit): Promise<Response> {
+    const headers = {
+      ...(init.headers as Record<string, string> | undefined),
+      ...this.auth,
+      [MODEL_PRIORITY_HEADER]: this.priority,
+    };
+    for (let attempt = 0; ; attempt++) {
       let res: Response;
       try {
-        res = await this.fetchImpl(input, {
-          ...init,
-          headers: { ...(init?.headers as Record<string, string> | undefined), ...this.auth },
-        });
+        res = await this.fetchImpl(input, { ...init, headers });
       } catch (e) {
+        // A timeout is the host being slow, not gone; anything else is gone.
         if ((e as Error).name !== 'TimeoutError') this.markUnreachable(e);
         throw e;
       }
       this.noteRefusal(res.status);
-      return res;
-    }) as typeof fetch;
+      if (res.status !== 429 || this.priority !== 'background' || init.signal?.aborted) {
+        return res;
+      }
+      await res.text().catch(() => '');
+      await sleep(Math.min(BACKPRESSURE_BASE_MS * 2 ** attempt, BACKPRESSURE_MAX_MS), init.signal);
+      if (init.signal?.aborted) return res;
+    }
   }
 
   /**
@@ -209,8 +258,20 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
     this.markUnreachable(new Error(`refused this process's MODEL_SERVICE_TOKEN (${status})`));
   }
 
+  /** brain_model_host_ready{model}: what this process can use right now. */
+  private publish(): void {
+    if (!this.metrics || !this.baseUrl) return;
+    for (const kind of MODEL_KINDS) {
+      const st = this.status(kind);
+      // A model the deploy did not enable is not a failure: no series.
+      if (st && !st.enabled) this.metrics.modelHostReady.remove({ model: kind });
+      else this.metrics.modelHostReady.set({ model: kind }, this.ready(kind) ? 1 : 0);
+    }
+  }
+
   private markUnreachable(e: unknown): void {
     this.last = null;
+    this.publish();
     this.lastError = `model host unreachable: ${(e as Error).message}`;
     const now = Date.now();
     if (now - this.lastWarnAt >= WARN_THROTTLE_MS) {
@@ -223,7 +284,11 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   /** Re-read soon after a failure instead of waiting out a slow poll. */
   private scheduleSoon(): void {
     if (this.stopped || !this.baseUrl) return;
+    // Null it as well as clear it: schedule() arms nothing while a timer
+    // is recorded, and a cleared-but-recorded timer would end the poll for
+    // the life of the process.
     if (this.pollTimer) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
     this.schedule(POLL_UNREADY_MS);
   }
 

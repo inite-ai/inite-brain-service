@@ -20,6 +20,11 @@ export interface HostedModel {
   parse(body: unknown): object & { budgetMs?: number };
   /** Answer one parsed request; `null` means "cannot answer now" (503). */
   serve(request: unknown): Promise<unknown>;
+  /**
+   * Ask the service to load the model again (fire-and-forget). Its own
+   * failure latch / backoff decides whether a load actually starts.
+   */
+  rewarm?(): void;
 }
 
 /** A body that is not a request for this model (400). */
@@ -45,4 +50,5 @@ export interface NliRuntime {
     hypothesisTemplate: string,
   ): Promise<{ labels: string[]; scores: number[] }>;
   nli(premise: string, hypotheses: string[]): Promise<Array<NliLabel | undefined>>;
+  ensureWarm(): void;
 }

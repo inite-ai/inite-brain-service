@@ -32,6 +32,11 @@ import { LocalCrossEncoderProvider } from '../src/ai/cross-encoder/local-cross-e
 import { CrossEncoderService } from '../src/ai/cross-encoder.service';
 import { LocalNerService } from '../src/ai/local-ner.service';
 import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { RemoteBgeM3 } from '../src/ai/embedder/bge-m3-remote';
+import {
+  EMBED_BATCH_MAX_BYTES,
+  MODEL_HOST_BODY_LIMIT_BYTES,
+} from '../src/ai/model-service/model-service.protocol';
 
 const URL_ = 'http://brain-models:3000';
 const BGE_SPACE = (() => {
@@ -388,5 +393,184 @@ describe('NLI via the model host', () => {
     expect((await svc.classify('what is the plan')).source).toBe('punctuation');
     expect(await svc.nli('p', ['h'])).toEqual([undefined]);
     expect(svc.warmupStatus().lastError).toMatch(/unreachable/);
+  });
+});
+
+describe('ModelServiceClient — the /ready poll survives failures', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('resumes after a failed call clears a pending poll, and goes ready when the host recovers', async () => {
+    jest.useFakeTimers();
+    let up = true;
+    const host = fakeHost(() => (up ? report({}) : new Error('ECONNREFUSED')), {
+      '/internal/ner': () => new TypeError('fetch failed'),
+    });
+    const c = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_ }));
+    c.setFetchForTesting(host.fetchImpl);
+    c.onModuleInit(); // first poll
+    await jest.advanceTimersByTimeAsync(0);
+    expect(c.ready('embed')).toBe(true); // a slow (10 s) poll is now pending
+    up = false;
+    // A failed model call clears that pending poll and must re-arm a fast one.
+    await expect(c.post('/internal/ner', {}, 1000)).rejects.toThrow('fetch failed');
+    expect(c.ready('embed')).toBe(false);
+    await jest.advanceTimersByTimeAsync(2_000); // fast poll: host still down
+    expect(c.ready('embed')).toBe(false);
+    up = true;
+    await jest.advanceTimersByTimeAsync(2_000); // and again: host back
+    expect(c.ready('embed')).toBe(true);
+    c.onModuleDestroy();
+  });
+
+  it('publishes brain_model_host_ready for enabled models, 0 while unreachable', async () => {
+    const set = jest.fn();
+    const remove = jest.fn();
+    const metrics = { modelHostReady: { set, remove } };
+    let up = true;
+    const c = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_ }), undefined, metrics as never);
+    c.setFetchForTesting(
+      fakeHost(() =>
+        up ? report({ ner: status({ enabled: false, ready: false }) }) : new Error('down'),
+      ).fetchImpl,
+    );
+    await c.refresh();
+    expect(set).toHaveBeenCalledWith({ model: 'embed' }, 1);
+    expect(remove).toHaveBeenCalledWith({ model: 'ner' });
+    up = false;
+    await c.refresh().catch(() => undefined);
+    expect(set).toHaveBeenLastCalledWith({ model: 'rerank' }, 0);
+    c.onModuleDestroy();
+  });
+});
+
+describe('ModelServiceClient — priority and backpressure', () => {
+  function seen() {
+    const headers: Array<Record<string, string>> = [];
+    let full = 0;
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === '/ready') return new Response(JSON.stringify(report({})), { status: 200 });
+      headers.push(init?.headers as Record<string, string>);
+      if (full > 0) {
+        full--;
+        return new Response('{"message":"queue is full"}', { status: 429 });
+      }
+      return new Response('{"ok":true}', { status: 200 });
+    }) as unknown as typeof fetch;
+    return {
+      fetchImpl,
+      headers,
+      fill: (n: number) => {
+        full = n;
+      },
+    };
+  }
+
+  it('labels api calls request and worker calls background', async () => {
+    for (const [role, want] of [
+      ['api', 'request'],
+      ['all', 'request'],
+      ['worker', 'background'],
+    ] as const) {
+      const h = seen();
+      const c = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_, PROCESS_ROLE: role }));
+      c.setFetchForTesting(h.fetchImpl);
+      await c.post('/internal/ner', {}, 1000);
+      expect(h.headers[0]!['x-model-priority']).toBe(want);
+    }
+  });
+
+  it('a background call waits out a full queue; a request call degrades at once', async () => {
+    const bg = seen();
+    const worker = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_, PROCESS_ROLE: 'worker' }));
+    worker.setFetchForTesting(bg.fetchImpl);
+    bg.fill(2);
+    await expect(worker.post('/internal/ner', {}, 5_000)).resolves.toEqual({ ok: true });
+    expect(bg.headers).toHaveLength(3);
+
+    const rq = seen();
+    const api = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_, PROCESS_ROLE: 'api' }));
+    api.setFetchForTesting(rq.fetchImpl);
+    rq.fill(1);
+    const err = (await api
+      .post('/internal/ner', {}, 5_000)
+      .catch((e: unknown) => e)) as ModelServiceError;
+    expect(err.status).toBe(429);
+    expect(rq.headers).toHaveLength(1);
+  });
+
+  it('a background call gives up when its own deadline does', async () => {
+    const bg = seen();
+    const worker = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_, PROCESS_ROLE: 'worker' }));
+    worker.setFetchForTesting(bg.fetchImpl);
+    bg.fill(1_000);
+    const err = (await worker
+      .post('/internal/ner', {}, 300)
+      .catch((e: unknown) => e)) as ModelServiceError;
+    expect(err.status).toBe(429);
+  });
+});
+
+describe('embed batches stay under the host body limit', () => {
+  it('splits a batch by bytes as well as by count, keeping order', async () => {
+    const sizes: number[] = [];
+    const fetchImpl = (async (_i: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init!.body)) as { input: string[] };
+      sizes.push(body.input.length);
+      return new Response(
+        JSON.stringify({ data: body.input.map((t, index) => ({ index, embedding: [t.length] })) }),
+      );
+    }) as unknown as typeof fetch;
+    const r = new RemoteBgeM3({
+      url: 'http://h/e',
+      model: 'm',
+      dim: 1,
+      maxBatch: 96,
+      maxBatchBytes: 10,
+      fetchImpl,
+    });
+    const out = await r.embedBatch(['aaaa', 'bbbb', 'cccc', 'dd', 'eeeeeeeeeeeeeeee']);
+    expect(out).toEqual([[4], [4], [4], [2], [16]]);
+    // 4+4 fit 10; 4+2 fit; the 16-byte text travels alone rather than failing.
+    expect(sizes).toEqual([2, 2, 1]);
+  });
+
+  it('the byte budget sits under the host body limit', () => {
+    expect(EMBED_BATCH_MAX_BYTES).toBeLessThan(MODEL_HOST_BODY_LIMIT_BYTES);
+  });
+});
+
+describe('the host re-warms a cold model without waiting for a request', () => {
+  it('LocalNerService.ensureWarm loads a cold model, respects its failure latch, and is off when disabled', () => {
+    const svc = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }));
+    const worker = jest
+      .spyOn(svc as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
+      .mockResolvedValue(undefined);
+    (svc as unknown as { failedUntil: number }).failedUntil = Date.now() + 60_000;
+    svc.ensureWarm();
+    expect(worker).not.toHaveBeenCalled();
+    (svc as unknown as { failedUntil: number }).failedUntil = 0;
+    svc.ensureWarm();
+    expect(worker).toHaveBeenCalledTimes(1);
+    const off = new LocalNerService(cfg({}));
+    const offWorker = jest
+      .spyOn(off as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
+      .mockResolvedValue(undefined);
+    off.ensureWarm();
+    expect(offWorker).not.toHaveBeenCalled();
+  });
+
+  it('IntentClassifierService.ensureWarm loads a cold model and respects its backoff latch', async () => {
+    const svc = new IntentClassifierService(cfg({}));
+    const worker = jest
+      .spyOn(svc as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
+      .mockResolvedValue(undefined);
+    (svc as unknown as { nextWarmupAt: number }).nextWarmupAt = Date.now() + 60_000;
+    svc.ensureWarm();
+    expect(worker).not.toHaveBeenCalled();
+    (svc as unknown as { nextWarmupAt: number }).nextWarmupAt = 0;
+    svc.ensureWarm();
+    expect(worker).toHaveBeenCalledTimes(1);
+    await svc.onApplicationShutdown();
   });
 });

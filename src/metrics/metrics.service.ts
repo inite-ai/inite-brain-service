@@ -965,6 +965,18 @@ export class MetricsService implements OnModuleInit {
   // A key resolved to MORE than MAX_SETS_PER_KEY distinct sets, so the
   // overflow was dropped. Fail-OPEN: a dropped deny set weakens the
   // key's posture. Non-zero means a binding needs pruning.
+  // The model host's per-model state (PROCESS_ROLE=models; MODEL_SERVICE_URL
+  // on api/worker): 1 warm, 0 enabled but not usable (cold, failed, host
+  // unreachable). Exported by the host for itself and by every caller for
+  // the host as it sees it. A cold host degrades callers rather than taking
+  // them out of rotation, so this gauge (not /ready) is what alerts.
+  readonly modelHostReady = new Gauge({
+    name: 'brain_model_host_ready',
+    help: 'Model host model usable: 1 warm, 0 enabled but cold/failed/unreachable',
+    labelNames: ['model'],
+    registers: [this.registry],
+  });
+
   readonly policySetsTruncated = new Counter({
     name: 'brain_policy_sets_truncated_total',
     help: 'Keys whose resolved set list overflowed MAX_SETS_PER_KEY (sets dropped)',

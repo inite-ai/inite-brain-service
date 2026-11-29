@@ -13,9 +13,11 @@ import {
   BadRequestException,
   GatewayTimeoutException,
   NotFoundException,
+  HttpException,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { PriorityLimiter } from '../src/ai/model-service/priority-limiter';
 import type { ConfigService } from '@nestjs/config';
 import { ModelHostAuthGuard } from '../src/ai/model-service/model-host-auth.guard';
 import { ModelHostService } from '../src/ai/model-service/model-host.service';
@@ -62,7 +64,7 @@ const deferred = () => {
 };
 
 describe('ModelHostService', () => {
-  it('is ready iff every enabled model is warm; a disabled one does not count', () => {
+  it('is ready iff the embedder is warm; other models only report', () => {
     const host = new ModelHostService([
       fake('embed'),
       fake('ner', { status: { enabled: false, ready: false } }),
@@ -72,8 +74,46 @@ describe('ModelHostService', () => {
     expect(r.role).toBe('models');
     // A kind with no adapter at all reports disabled.
     expect(r.models.rerank).toEqual({ enabled: false, ready: false, model: '' });
-    const cold = new ModelHostService([fake('nli', { status: { ready: false } })]);
-    expect(cold.readiness().ready).toBe(false);
+    // NLI / NER / rerank failing to load degrade; they do not fail the gate.
+    const nliCold = new ModelHostService([
+      fake('embed'),
+      fake('nli', { status: { ready: false } }),
+    ]);
+    expect(nliCold.readiness().ready).toBe(true);
+    expect(nliCold.readiness().models.nli.ready).toBe(false);
+    const embedCold = new ModelHostService([fake('embed', { status: { ready: false } })]);
+    expect(embedCold.readiness().ready).toBe(false);
+    // No embeddings on this deploy (EMBEDDER_PROVIDER=openai): nothing to wait for.
+    const noEmbed = new ModelHostService([fake('embed', { status: { enabled: false } })]);
+    expect(noEmbed.readiness().ready).toBe(true);
+  });
+
+  it('asks a cold, enabled model to warm again — on readiness reads and on a refused call', async () => {
+    const rewarm = jest.fn();
+    const cold = { ...fake('ner', { status: { ready: false }, serve: async () => null }), rewarm };
+    const disabled = { ...fake('nli', { status: { enabled: false } }), rewarm: jest.fn() };
+    const host = new ModelHostService([cold, disabled]);
+    host.readiness();
+    expect(rewarm).toHaveBeenCalledTimes(1);
+    await expect(host.serve('ner', {})).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(rewarm.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(disabled.rewarm).not.toHaveBeenCalled();
+  });
+
+  it('publishes brain_model_host_ready per enabled model', () => {
+    const metrics = { modelHostReady: { set: jest.fn(), remove: jest.fn() } };
+    const host = new ModelHostService(
+      [
+        fake('embed'),
+        fake('ner', { status: { ready: false } }),
+        fake('nli', { status: { enabled: false } }),
+      ],
+      metrics as never,
+    );
+    host.readiness();
+    expect(metrics.modelHostReady.set).toHaveBeenCalledWith({ model: 'embed' }, 1);
+    expect(metrics.modelHostReady.set).toHaveBeenCalledWith({ model: 'ner' }, 0);
+    expect(metrics.modelHostReady.remove).toHaveBeenCalledWith({ model: 'nli' });
   });
 
   it('maps unknown kinds, bad bodies, disabled models and "not now" onto 404/400/503', async () => {
@@ -88,15 +128,17 @@ describe('ModelHostService', () => {
     await expect(host.serve('ner', {})).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  it('bounds the wait queue: past it, 503 at once', async () => {
+  it('bounds the wait queue per priority: past it, 429 at once', async () => {
     const gate = deferred();
     const m = fake('rerank', { serve: () => gate.promise, maxConcurrent: 1 });
     const host = new ModelHostService([m]);
     const running = host.serve('rerank', { budgetMs: 5_000 });
     const waiting = Array.from({ length: 64 }, () => host.serve('rerank', { budgetMs: 5_000 }));
-    await expect(host.serve('rerank', { budgetMs: 5_000 })).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
+    const full = (await host
+      .serve('rerank', { budgetMs: 5_000 })
+      .catch((e: unknown) => e)) as HttpException;
+    expect(full).toBeInstanceOf(HttpException);
+    expect(full.getStatus()).toBe(429);
     expect(host.readiness().models.rerank.queued).toBe(64);
     gate.resolve({ scores: [] });
     await Promise.all([running, ...waiting]);
@@ -169,6 +211,7 @@ describe('hosted-model adapters', () => {
       isReady: () => true,
       stats: () => ({ enabled: true, model: 'mdeberta' }),
       warmupStatus: () => ({}),
+      ensureWarm: jest.fn(),
       zeroShot: jest.fn(async () => ({ labels: ['question'], scores: [0.8] })),
       nli: jest.fn(async (_p: string, h: string[]) => h.map(() => 'neutral' as const)),
     };
@@ -232,5 +275,56 @@ describe('ModelHostAuthGuard', () => {
     expect(() => guard('t0k').canActivate(ctx())).toThrow(UnauthorizedException);
     expect(() => guard('t0k').canActivate(ctx('Bearer t0'))).toThrow(UnauthorizedException);
     expect(() => guard('t0k').canActivate(ctx('t0k'))).toThrow(UnauthorizedException);
+  });
+});
+
+describe('PriorityLimiter', () => {
+  const tick = () => new Promise((r) => setImmediate(r));
+
+  it('serves a waiting request before waiting background work', async () => {
+    const lim = new PriorityLimiter(1, 10);
+    const order: string[] = [];
+    const first = deferred();
+    const running = lim.tryRun('background', () => first.promise)!;
+    const bg = lim.tryRun('background', async () => void order.push('background'))!;
+    const req = lim.tryRun('request', async () => void order.push('request'))!;
+    first.resolve(undefined);
+    await Promise.all([running, bg, req]);
+    expect(order).toEqual(['request', 'background']);
+  });
+
+  it('caps background to its share of the slots, leaving room for requests', async () => {
+    const lim = new PriorityLimiter(4, 10);
+    const gates = Array.from({ length: 4 }, () => deferred());
+    let started = 0;
+    const bg = gates.map((g) =>
+      lim.tryRun('background', () => {
+        started++;
+        return g.promise;
+      })!,
+    );
+    await tick();
+    expect(started).toBe(2); // 4 slots × 0.5
+    let reqStarted = false;
+    const req = lim.tryRun('request', async () => {
+      reqStarted = true;
+    })!;
+    await req;
+    expect(reqStarted).toBe(true);
+    for (const g of gates) g.resolve(undefined);
+    await Promise.all(bg);
+    expect(started).toBe(4);
+  });
+
+  it('refuses past the per-priority queue bound, but a request still queues behind full background', async () => {
+    const lim = new PriorityLimiter(1, 1);
+    const gate = deferred();
+    const running = lim.tryRun('background', () => gate.promise)!;
+    const queued = lim.tryRun('background', async () => undefined)!;
+    expect(lim.tryRun('background', async () => undefined)).toBeNull();
+    const req = lim.tryRun('request', async () => undefined);
+    expect(req).not.toBeNull();
+    gate.resolve(undefined);
+    await Promise.all([running, queued, req]);
   });
 });

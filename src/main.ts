@@ -17,6 +17,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { ModelHostModule } from './model-host.module';
+import { MODEL_HOST_BODY_LIMIT_BYTES } from './ai/model-service/model-service.protocol';
 import { validateEnv } from './common/env-validation';
 import { applyProcessRole, normalizeProcessRole } from './common/process-role';
 import { applyStoredSettings, loadStoredSettings } from './common/platform-settings';
@@ -182,9 +183,9 @@ async function bootstrap() {
 /**
  * PROCESS_ROLE=models: the model host (src/model-host.module.ts) — the
  * local ONNX models and their internal routes, nothing else. No helmet,
- * CORS or throttler: it has no edge route and is reachable only on the
- * project's internal network; the body cap still applies (an embed batch
- * is the largest request it takes).
+ * CORS or throttler: it has no edge route, and its content routes take
+ * MODEL_SERVICE_TOKEN (model-host-auth.guard.ts). The body limit is the
+ * protocol's, which the callers size their batches under.
  */
 async function bootstrapModelHost(logger: ReturnType<typeof appLogger>): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(ModelHostModule, { logger });
@@ -192,8 +193,9 @@ async function bootstrapModelHost(logger: ReturnType<typeof appLogger>): Promise
   // shutdown hook), inside compose's stop_grace_period.
   app.enableShutdownHooks();
   const configService = app.get(ConfigService);
-  const maxBody = configService.get<string>('MAX_BODY_SIZE', '1mb');
-  app.useBodyParser('json', { limit: maxBody });
+  // An explicit limit the callers size their batches under
+  // (model-service.protocol.ts), not the public API's MAX_BODY_SIZE.
+  app.useBodyParser('json', { limit: MODEL_HOST_BODY_LIMIT_BYTES });
   app.useGlobalFilters(new AllExceptionsFilter());
   const port = configService.get<number>('PORT', 3000);
   await app.listen(port);

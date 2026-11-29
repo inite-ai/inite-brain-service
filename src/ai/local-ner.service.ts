@@ -148,6 +148,16 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
     return this.classifier !== null || this.workerReady;
   }
 
+  /**
+   * Load the model again if it is enabled, local and not warm — the model
+   * host calls this, since no request reaches a cold model there to
+   * trigger the load. The failure latch (FAIL_RETRY_MS) still decides
+   * whether a load starts.
+   */
+  ensureWarm(): void {
+    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
+  }
+
   /** Test seam — drive the NER code path without loading the real model. */
   setClassifierForTesting(p: TokenClassificationPipeline | null): void {
     this.classifier = p;
@@ -346,7 +356,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
         return await this.classifier(trimmed);
       } catch (e) {
         this.logger.warn(
-          `Local NER extract failed for "${trimmed.slice(0, 60)}": ${(e as Error).message}; returning []`,
+          `Local NER extract failed (${trimmed.length} chars): ${(e as Error).message}; returning []`,
         );
         return null;
       }
@@ -362,7 +372,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
       return await this.rpc<NerToken[]>('extract', { text: trimmed });
     } catch (e) {
       this.logger.warn(
-        `Local NER extract failed for "${trimmed.slice(0, 60)}": ${(e as Error).message}; returning []`,
+        `Local NER extract failed (${trimmed.length} chars): ${(e as Error).message}; returning []`,
       );
       return null;
     }

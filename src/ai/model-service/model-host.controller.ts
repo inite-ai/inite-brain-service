@@ -1,8 +1,18 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { ModelHostService } from './model-host.service';
 import { ModelHostAuthGuard } from './model-host-auth.guard';
-import type { ModelHostReadiness } from './model-service.protocol';
+import { MODEL_PRIORITY_HEADER, type ModelHostReadiness } from './model-service.protocol';
 
 /**
  * The model host's whole HTTP surface (PROCESS_ROLE=models). Registered
@@ -12,8 +22,9 @@ import type { ModelHostReadiness } from './model-service.protocol';
  * (model-host-auth.guard.ts); the rest carry none.
  *
  *   GET  /health          liveness (the container healthcheck)
- *   GET  /ready           every enabled model warm → 200, else 503;
- *                         the body is the per-model report either way
+ *   GET  /ready           the embedder warm → 200, else 503 (NLI, NER and
+ *                         rerank degrade instead); the body is the
+ *                         per-model report either way
  *   GET  /metrics         process metrics (MetricsController, same module)
  *   POST /internal/:kind  embed | nli | ner | rerank (model-service.protocol.ts)
  */
@@ -36,7 +47,12 @@ export class ModelHostController {
   @Post('internal/:kind')
   @HttpCode(200)
   @UseGuards(ModelHostAuthGuard)
-  serve(@Param('kind') kind: string, @Body() body: unknown): Promise<unknown> {
-    return this.host.serve(kind, body);
+  serve(
+    @Param('kind') kind: string,
+    @Body() body: unknown,
+    @Headers(MODEL_PRIORITY_HEADER) priority: string | undefined,
+  ): Promise<unknown> {
+    // Unlabelled callers are served as request traffic, as before priorities.
+    return this.host.serve(kind, body, priority === 'background' ? 'background' : 'request');
   }
 }

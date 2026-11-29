@@ -18,7 +18,10 @@
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import type { AddressInfo } from 'node:net';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { MODEL_HOST_BODY_LIMIT_BYTES } from '../src/ai/model-service/model-service.protocol';
 import { ConfigService } from '@nestjs/config';
+import { MetricsService } from '../src/metrics/metrics.service';
 import { ModelHostController } from '../src/ai/model-service/model-host.controller';
 import { HOSTED_MODELS, ModelHostService } from '../src/ai/model-service/model-host.service';
 import { EmbedHostedModel } from '../src/ai/model-service/embed-hosted-model';
@@ -45,7 +48,7 @@ function cfg(env: Record<string, string | undefined>): ConfigService {
 
 /** The services the adapters wrap, as switchable fakes. */
 function fakes(space = BGE_SPACE) {
-  const state = { warm: false };
+  const state = { warm: false, nliWarm: true };
   const embedBatches: string[][] = [];
   const embedder = {
     primarySpaceId: () => space,
@@ -58,14 +61,16 @@ function fakes(space = BGE_SPACE) {
     },
   };
   const nli = {
-    isReady: () => state.warm,
+    isReady: () => state.warm && state.nliWarm,
     stats: () => ({ enabled: true, model: 'mdeberta' }),
     warmupStatus: () => ({}),
+    ensureWarm: () => undefined,
     zeroShot: async () => ({ labels: ['question', 'statement'], scores: [0.92, 0.08] }),
     nli: async (_p: string, h: string[]) => h.map(() => 'entailment' as const),
   };
   const ner = {
     stats: () => ({ enabled: true, ready: state.warm, model: 'bert-ner' }),
+    ensureWarm: () => undefined,
     extractUncached: async (text: string) => [
       { text: text.slice(0, 5), type: 'PER', start: 0, end: 5, score: 0.99 },
     ],
@@ -73,6 +78,7 @@ function fakes(space = BGE_SPACE) {
   const scorer = {
     modelId: 'bge-reranker-base',
     isReady: () => state.warm,
+    warmup: async () => undefined,
     score: async (_q: string, docs: string[], deadlineAt?: number) => {
       // Slow enough that a tiny budget is visibly enforced by the host.
       if (deadlineAt !== undefined && deadlineAt - Date.now() < 30) {
@@ -93,6 +99,7 @@ async function startHost(
     providers: [
       ModelHostService,
       { provide: ConfigService, useValue: cfg(env) },
+      MetricsService,
       {
         provide: HOSTED_MODELS,
         useValue: [
@@ -104,7 +111,9 @@ async function startHost(
       },
     ],
   }).compile();
-  const app = mod.createNestApplication({ logger: false });
+  const app = mod.createNestApplication<NestExpressApplication>({ logger: false });
+  // As the host's bootstrap does (main.ts).
+  app.useBodyParser('json', { limit: MODEL_HOST_BODY_LIMIT_BYTES });
   await app.listen(0, '127.0.0.1');
   const { port } = app.getHttpServer().address() as AddressInfo;
   return { app, url: `http://127.0.0.1:${port}` };
@@ -195,6 +204,32 @@ describe('model host over HTTP', () => {
       source: 'nli',
     });
     expect(await nli.entails('premise', ['a', 'b'])).toEqual([true, true]);
+  });
+
+  it('gates /ready on the embedder only: a cold NLI is reported, not fatal', async () => {
+    f.state.nliWarm = false;
+    try {
+      const res = await fetch(`${host.url}/ready`);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { models: { nli: { ready: boolean } } };
+      expect(body.models.nli.ready).toBe(false);
+    } finally {
+      f.state.nliWarm = true;
+    }
+  });
+
+  it('splits an embed batch larger than the body budget instead of failing it with a 413', async () => {
+    const embedder = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, client);
+    f.embedBatches.length = 0;
+    // 60 × 100 KB ≈ 6 MB of text: over the 4 MB per-request budget.
+    const texts = Array.from({ length: 60 }, (_, i) => `${i}`.padEnd(100_000, 'x'));
+    const vectors = await embedder.embedManyForWrite(texts);
+    expect(vectors).toHaveLength(60);
+    expect(f.embedBatches.length).toBeGreaterThan(1);
+    // Chunks travel side by side, so they may arrive in any order.
+    expect([...f.embedBatches.flat()].sort()).toEqual([...texts].sort());
+    // Order is still preserved in the answer (the fake encodes text length).
+    expect(vectors.every((v) => v.length === 1024)).toBe(true);
   });
 
   it('rejects malformed bodies and unknown models', async () => {

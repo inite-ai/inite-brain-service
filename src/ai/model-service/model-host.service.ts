@@ -1,6 +1,8 @@
 import {
   BadRequestException,
   GatewayTimeoutException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   InternalServerErrorException,
@@ -8,13 +10,15 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { Semaphore } from '../../common/semaphore';
+import { MetricsService } from '../../metrics/metrics.service';
 import { RequestRejected, type HostedModel } from './hosted-model';
+import { PriorityLimiter } from './priority-limiter';
 import {
   MODEL_KINDS,
   isModelKind,
   type ModelHostReadiness,
   type ModelKind,
+  type ModelPriority,
   type ModelStatus,
 } from './model-service.protocol';
 
@@ -22,18 +26,29 @@ import {
 export const HOSTED_MODELS = Symbol('HOSTED_MODELS');
 
 /**
- * Requests allowed to WAIT per model beyond the ones running. Past it the
- * host answers 503 at once and the caller degrades — a queue that grows
- * without bound only turns a slow model into a slow model with a memory
- * problem, and every caller has a deadline shorter than that queue.
+ * Requests allowed to WAIT per model and priority beyond the ones
+ * running. Past it the host answers 429 at once: a request caller
+ * degrades, a background caller backs off and retries inside its own
+ * deadline (model-service.client.ts). A queue that grows without bound
+ * only turns a slow model into a slow model with a memory problem.
  */
 const MAX_QUEUED = 64;
+/**
+ * The model the host's /ready gates on. Vectors are the one thing reads
+ * and writes cannot do without; NLI, NER and the reranker each have a
+ * degrade path, so their load failures are reported (detail, metric,
+ * log) rather than failing every deploy — a gated Hub repo or a corrupt
+ * cache entry used to degrade, not roll back a release.
+ */
+const GATING_MODEL: ModelKind = 'embed';
 /** Deadline for a request that carries none (embed: the worker's own RPC budget). */
 const DEFAULT_BUDGET_MS = 30_000;
 
 interface Slot {
   model: HostedModel;
-  limiter: Semaphore;
+  limiter: PriorityLimiter;
+  /** Last reported usability, for logging transitions once. */
+  wasReady: boolean | null;
 }
 
 /**
@@ -44,43 +59,79 @@ interface Slot {
  * report `/ready` serves.
  *
  * Errors map onto statuses the callers already degrade on: 503 for "not
- * now" (cold, disabled, queue full), 504 for a missed deadline, 400 for a
- * malformed body. Messages never carry request content.
+ * now" (cold, disabled), 429 for a full queue, 504 for a missed deadline,
+ * 400 for a malformed body. Messages never carry request content.
+ *
+ * Self-healing: a model that is enabled but not warm (its worker_thread
+ * crashed, or an RPC timeout latched it) is asked to warm up again on
+ * every readiness read and every refused call. The service's own failure
+ * latch decides whether that actually starts a load — this only makes
+ * sure somebody asks, because on the host no request ever reaches a cold
+ * model to trigger it.
  */
 @Injectable()
 export class ModelHostService {
   private readonly logger = new Logger(ModelHostService.name);
   private readonly slots = new Map<ModelKind, Slot>();
 
-  constructor(@Inject(HOSTED_MODELS) models: HostedModel[]) {
+  constructor(
+    @Inject(HOSTED_MODELS) models: HostedModel[],
+    // Provided by ModelHostModule; optional only for unit fixtures.
+    private readonly metrics?: MetricsService,
+  ) {
     for (const model of models) {
       this.slots.set(model.kind, {
         model,
-        limiter: new Semaphore(Math.max(1, model.maxConcurrent)),
+        limiter: new PriorityLimiter(Math.max(1, model.maxConcurrent), MAX_QUEUED),
+        wasReady: null,
       });
     }
   }
 
-  /** Every ENABLED model warm = ready. A model this deploy did not enable does not count. */
+  /**
+   * Ready = the embedder is warm (or this deploy serves no embeddings).
+   * Every model's state is in the body either way, and in
+   * brain_model_host_ready{model}.
+   */
   readiness(): ModelHostReadiness {
     const models = {} as Record<ModelKind, ModelStatus>;
-    let ready = true;
     for (const kind of MODEL_KINDS) {
       const slot = this.slots.get(kind);
-      const status: ModelStatus = slot
+      models[kind] = slot
         ? {
-            ...slot.model.status(),
+            ...this.observe(slot),
             inFlight: slot.limiter.inFlight(),
             queued: slot.limiter.pending(),
           }
         : { enabled: false, ready: false, model: '' };
-      if (status.enabled && !status.ready) ready = false;
-      models[kind] = status;
     }
-    return { ready, role: 'models', models };
+    const gate = models[GATING_MODEL];
+    return { ready: !gate.enabled || gate.ready, role: 'models', models };
   }
 
-  async serve(kind: string, body: unknown): Promise<unknown> {
+  /** A model's status, with the re-warm kick, the metric and a transition log. */
+  private observe(slot: Slot): ModelStatus {
+    const status = slot.model.status();
+    if (status.enabled && !status.ready) slot.model.rewarm?.();
+    if (!status.enabled) {
+      this.metrics?.modelHostReady.remove({ model: slot.model.kind });
+      return status;
+    }
+    this.metrics?.modelHostReady.set({ model: slot.model.kind }, status.ready ? 1 : 0);
+    if (slot.wasReady !== status.ready) {
+      if (status.ready) this.logger.log(`${slot.model.kind} (${status.model}) is warm`);
+      else if (slot.wasReady === true || status.lastError) {
+        this.logger.warn(
+          `${slot.model.kind} (${status.model}) is not warm` +
+            (status.lastError ? `: ${status.lastError}` : ''),
+        );
+      }
+      slot.wasReady = status.ready;
+    }
+    return status;
+  }
+
+  async serve(kind: string, body: unknown, priority: ModelPriority = 'request'): Promise<unknown> {
     const slot = isModelKind(kind) ? this.slots.get(kind) : undefined;
     if (!slot) throw new NotFoundException();
     let request: { budgetMs?: number };
@@ -89,31 +140,27 @@ export class ModelHostService {
     } catch {
       throw new BadRequestException(`malformed ${kind} request`);
     }
-    if (!slot.model.status().enabled) {
+    const status = this.observe(slot);
+    if (!status.enabled) {
       throw new ServiceUnavailableException(`${kind} is not enabled on this host`);
-    }
-    if (
-      slot.limiter.inFlight() >= slot.model.maxConcurrent &&
-      slot.limiter.pending() >= MAX_QUEUED
-    ) {
-      throw new ServiceUnavailableException(`${kind} queue is full`);
     }
     const budgetMs = request.budgetMs ?? DEFAULT_BUDGET_MS;
     const deadlineAt = Date.now() + budgetMs;
+    const run = slot.limiter.tryRun(priority, () => {
+      if (Date.now() >= deadlineAt) throw deadlineError(kind);
+      return slot.model.serve(request);
+    });
+    if (!run) throw new HttpException(`${kind} queue is full`, HttpStatus.TOO_MANY_REQUESTS);
     let result: unknown;
     try {
-      result = await withDeadline(
-        slot.limiter.run(() => {
-          if (Date.now() >= deadlineAt) throw deadlineError(kind);
-          return slot.model.serve(request);
-        }),
-        budgetMs,
-        kind,
-      );
+      result = await withDeadline(run, budgetMs, kind);
     } catch (e) {
       throw this.mapError(kind, e);
     }
-    if (result === null) throw new ServiceUnavailableException(`${kind} cannot answer now`);
+    if (result === null) {
+      slot.model.rewarm?.();
+      throw new ServiceUnavailableException(`${kind} cannot answer now`);
+    }
     return result;
   }
 

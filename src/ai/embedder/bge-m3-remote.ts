@@ -39,6 +39,11 @@ export interface RemoteBgeM3Config {
   dim: number;
   timeoutMs?: number;
   maxBatch?: number;
+  /**
+   * Raw text bytes per request, beside the count cap: a batch over the
+   * endpoint's body limit fails whole (413). Unset ⇒ count cap only.
+   */
+  maxBatchBytes?: number;
   windowMs?: number;
   /** Test seam; production uses global fetch. */
   fetchImpl?: typeof fetch;
@@ -57,6 +62,7 @@ const DEFAULT_WINDOW_MS = 8;
 export class RemoteBgeM3 {
   private readonly timeoutMs: number;
   private readonly maxBatch: number;
+  private readonly maxBatchBytes: number;
   private readonly windowMs: number;
   private readonly fetchImpl: typeof fetch;
   private queue: Waiter[] = [];
@@ -65,6 +71,7 @@ export class RemoteBgeM3 {
   constructor(private readonly cfg: RemoteBgeM3Config) {
     this.timeoutMs = cfg.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.maxBatch = cfg.maxBatch ?? DEFAULT_MAX_BATCH;
+    this.maxBatchBytes = cfg.maxBatchBytes ?? Number.POSITIVE_INFINITY;
     this.windowMs = cfg.windowMs ?? DEFAULT_WINDOW_MS;
     this.fetchImpl = cfg.fetchImpl ?? fetch;
   }
@@ -82,14 +89,29 @@ export class RemoteBgeM3 {
     });
   }
 
-  /** Many texts, in `maxBatch` requests sent side by side; order preserved. */
+  /** Many texts, in requests of at most `maxBatch` / `maxBatchBytes`, sent side by side; order preserved. */
   async embedBatch(texts: string[]): Promise<number[][]> {
-    const chunks: string[][] = [];
-    for (let i = 0; i < texts.length; i += this.maxBatch) {
-      chunks.push(texts.slice(i, i + this.maxBatch));
-    }
-    const out = await Promise.all(chunks.map((c) => this.request(c)));
+    const out = await Promise.all(this.chunks(texts).map((c) => this.request(c)));
     return out.flat();
+  }
+
+  /** Consecutive runs of `texts` within both caps; a single oversized text travels alone. */
+  private chunks(texts: string[]): string[][] {
+    const chunks: string[][] = [];
+    let cur: string[] = [];
+    let bytes = 0;
+    for (const t of texts) {
+      const size = Buffer.byteLength(t, 'utf8');
+      if (cur.length > 0 && (cur.length >= this.maxBatch || bytes + size > this.maxBatchBytes)) {
+        chunks.push(cur);
+        cur = [];
+        bytes = 0;
+      }
+      cur.push(t);
+      bytes += size;
+    }
+    if (cur.length > 0) chunks.push(cur);
+    return chunks;
   }
 
   private flush(): void {
@@ -97,7 +119,7 @@ export class RemoteBgeM3 {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    const batch = this.queue.splice(0, this.maxBatch);
+    const batch = this.queue.splice(0, this.takeable());
     if (this.queue.length > 0) {
       this.timer = setTimeout(() => this.flush(), 0);
       this.timer.unref?.();
@@ -113,6 +135,19 @@ export class RemoteBgeM3 {
         for (const w of batch) w.reject(e as Error);
       },
     );
+  }
+
+  /** How many queued waiters fit one request (at least one). */
+  private takeable(): number {
+    let n = 0;
+    let bytes = 0;
+    for (const w of this.queue) {
+      const size = Buffer.byteLength(w.text, 'utf8');
+      if (n > 0 && (n >= this.maxBatch || bytes + size > this.maxBatchBytes)) break;
+      n++;
+      bytes += size;
+    }
+    return Math.max(1, n);
   }
 
   /** One HTTP request; every vector checked before any is handed out. */

@@ -24,6 +24,29 @@ export function isModelKind(value: string): value is ModelKind {
   return (MODEL_KINDS as readonly string[]).includes(value);
 }
 
+/**
+ * Who is waiting. `request`: a caller on the request path (the api role
+ * and the single-process `all`); `background`: a job (the worker role).
+ * The host serves request calls first and caps background calls to a
+ * share of each model's slots, so a night of bulk embeds cannot starve a
+ * search's query embed or its rerank.
+ */
+export type ModelPriority = 'request' | 'background';
+export const MODEL_PRIORITY_HEADER = 'x-model-priority';
+
+/**
+ * The host's JSON body limit, set explicitly in its bootstrap (main.ts)
+ * rather than inherited from MAX_BODY_SIZE, so the callers can size their
+ * requests under it.
+ */
+export const MODEL_HOST_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
+/**
+ * Raw text per embed request: half the body limit, leaving room for JSON
+ * escaping (a quote or non-ASCII character grows) — a bigger batch is
+ * split by the client instead of failing the whole embedMany with a 413.
+ */
+export const EMBED_BATCH_MAX_BYTES = MODEL_HOST_BODY_LIMIT_BYTES / 2;
+
 /** Path of the endpoint serving `kind`. */
 export function modelPath(kind: ModelKind): string {
   return `/internal/${kind}`;

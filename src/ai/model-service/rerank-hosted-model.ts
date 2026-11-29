@@ -23,6 +23,10 @@ export class RerankHostedModel implements HostedModel {
     return { enabled, ready: enabled && this.scorer.isReady(), model: this.scorer.modelId };
   }
 
+  rewarm(): void {
+    void this.scorer.warmup();
+  }
+
   async serve(request: unknown): Promise<RerankResponse | null> {
     const req = request as RerankRequest;
     if (!this.status().ready) return null;

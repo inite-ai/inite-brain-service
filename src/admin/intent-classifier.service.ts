@@ -231,6 +231,16 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
     return status;
   }
 
+  /**
+   * Load the model again if it is enabled, local and not warm — the model
+   * host calls this, since no request reaches a cold model there to
+   * trigger the load (a crashed worker, a classify-timeout latch). The
+   * backoff / latch in warmup() still decides whether a load starts.
+   */
+  ensureWarm(): void {
+    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
+  }
+
   /** Test-only seam — injects a mock pipeline so unit tests can drive
    *  the NLI code path without loading the real model. A seam pipeline
    *  always runs in-thread (classify() prefers it over the worker). */
@@ -276,7 +286,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       return { ...value, source: 'nli' };
     } catch (e) {
       this.logger.warn(
-        `NLI classify failed for "${trimmed.slice(0, 80)}": ${(e as Error).message}; falling back to punctuation`,
+        `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
       );
       return { intent: 'tell', confidence: 0.7, source: 'punctuation' };
     }
