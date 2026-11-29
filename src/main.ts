@@ -16,8 +16,9 @@ import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { ModelHostModule } from './model-host.module';
 import { validateEnv } from './common/env-validation';
-import { applyProcessRole } from './common/process-role';
+import { applyProcessRole, normalizeProcessRole } from './common/process-role';
 import { applyStoredSettings, loadStoredSettings } from './common/platform-settings';
 import { requestLogger } from './common/request-logger';
 import { debugTraceMiddleware } from './common/debug-trace';
@@ -77,6 +78,11 @@ async function bootstrap() {
   process.on('uncaughtExceptionMonitor', (err) => {
     procLog.error(`uncaughtException: ${err?.message ?? err}`, err?.stack);
   });
+
+  if (normalizeProcessRole(process.env.PROCESS_ROLE) === 'models') {
+    await bootstrapModelHost(logger);
+    return;
+  }
 
   // rawBody: the source plane's inbound webhooks verify a vendor's
   // signature over the bytes it sent (HubSpot v3 signs method + URL +
@@ -171,6 +177,27 @@ async function bootstrap() {
 
   bootLog.log(`INITE Brain Service running on port ${port}`);
   bootLog.log(`SurrealDB: ${configService.get<string>('SURREALDB_URL')}`);
+}
+
+/**
+ * PROCESS_ROLE=models: the model host (src/model-host.module.ts) — the
+ * local ONNX models and their internal routes, nothing else. No helmet,
+ * CORS or throttler: it has no edge route and is reachable only on the
+ * project's internal network; the body cap still applies (an embed batch
+ * is the largest request it takes).
+ */
+async function bootstrapModelHost(logger: ReturnType<typeof appLogger>): Promise<void> {
+  const app = await NestFactory.create<NestExpressApplication>(ModelHostModule, { logger });
+  // Terminates every model's worker_thread on SIGTERM (each service's
+  // shutdown hook), inside compose's stop_grace_period.
+  app.enableShutdownHooks();
+  const configService = app.get(ConfigService);
+  const maxBody = configService.get<string>('MAX_BODY_SIZE', '1mb');
+  app.useBodyParser('json', { limit: maxBody });
+  app.useGlobalFilters(new AllExceptionsFilter());
+  const port = configService.get<number>('PORT', 3000);
+  await app.listen(port);
+  new Logger('Bootstrap').log(`INITE Brain model host running on port ${port}`);
 }
 
 bootstrap().catch((err) => {

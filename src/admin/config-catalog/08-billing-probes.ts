@@ -56,7 +56,16 @@ export const CATALOG_PART_08: ConfigCatalogSpec[] = [
     runtimeMutable: false,
     isBooleanFlag: false,
     description:
-      'Boot-only role split: all (default, single do-everything process), api (applies WORKER_LOOP_ENABLED=0 + JOB_WORKER_POOL_SIZE=1 unless set explicitly; leaves local NER cold at boot), worker (no flag changes; leaves the local cross-encoder cold at boot). api/worker require JOBS_QUEUE_MODE=enqueue — validated at boot. See docs/operations.md "Splitting API and worker roles".',
+      'Boot-only role split: all (default, single do-everything process), api (applies WORKER_LOOP_ENABLED=0 + JOB_WORKER_POOL_SIZE=1 unless set explicitly; leaves local NER cold at boot), worker (no flag changes; leaves the local cross-encoder cold at boot). api/worker require JOBS_QUEUE_MODE=enqueue — validated at boot. See docs/operations.md "Splitting API and worker roles". models: the model host — boots ModelHostModule instead of AppModule (no job loop, tenant database or public routes), warms every enabled local model and serves them over internal HTTP (see MODEL_SERVICE_URL).',
+  },
+  {
+    key: 'MODEL_SERVICE_URL',
+    category: 'jobs',
+    defaultValue: '',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Base URL of the model host (PROCESS_ROLE=models) on the internal network, e.g. http://brain-models:3000. Set ⇒ this process loads NO local ONNX model — BGE-M3, NLI, NER and the cross-encoder are called on the host, with each caller keeping its degrade contract (rerank keeps fusion order, NER [], NLI punctuation/undefined, embedder 503 until the host is warm and in this process\'s embedding space) and the job loop holding claims until the remote embedder is ready. No local fallback copy: that memory is the point. Unset (default) ⇒ in-process models, unchanged. Refused on PROCESS_ROLE=models; env-only (never from the settings store). See docs/operations.md "The model host".',
   },
   // ── Capability probes (active monitoring) ─────────────────
   {

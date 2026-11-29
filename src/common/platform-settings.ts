@@ -45,6 +45,8 @@ export const SETTINGS_ENV_ONLY: ReadonlySet<string> = new Set([
   'SOURCE_CREDENTIAL_ENCRYPTION_KEY',
   'SOURCE_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS',
   'PROCESS_ROLE',
+  // The deploy's topology: whether this process loads models or calls the host.
+  'MODEL_SERVICE_URL',
   'NODE_ENV',
   'PORT',
 ]);

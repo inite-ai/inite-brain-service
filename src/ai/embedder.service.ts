@@ -29,6 +29,8 @@ import {
   type EmbeddingNorm,
 } from './embedder/embedding-space';
 import { serverModelsRefused } from '../common/model-source';
+import { ModelServiceClient } from './model-service/model-service.client';
+import { ModelServiceEmbedderProvider } from './model-service/model-service-embedder.provider';
 
 /** Minimum gap between two "serving on fallback" warnings. */
 const FALLBACK_WARN_THROTTLE_MS = 10_000;
@@ -83,6 +85,9 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly configService: ConfigService,
     @Optional() private readonly metrics?: MetricsService,
+    // Always provided where EmbedderService is (AiModule, the model host);
+    // optional only for unit fixtures that construct the service directly.
+    private readonly modelService?: ModelServiceClient,
   ) {
     const cacheSize = parseInt(this.configService.get<string>('EMBEDDING_CACHE_SIZE', '2000'), 10);
     this.cache = new LRUCache<string, number[]>(cacheSize);
@@ -95,7 +100,11 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
       ? configured
       : DEFAULT_EMBEDDER_PROVIDER;
     if (providerName === 'bge-m3') {
-      this.primary = this.buildBgeM3Provider();
+      // MODEL_SERVICE_URL: the model host serves bge-m3 and this process
+      // loads no copy of it — not even as a fallback (model-service.client.ts).
+      this.primary = this.modelService?.enabled
+        ? new ModelServiceEmbedderProvider(declaredSpace('bge-m3'), this.modelService)
+        : this.buildBgeM3Provider();
       // The OpenAI fallback is OPTIONAL here: under the default-on strict
       // space guard it can never serve a bge-m3 corpus anyway (a 1536-wide
       // answer against 1024-wide rows is refused), so this constructor does
@@ -109,9 +118,12 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
       // Harness mode buys no embedding either: no fallback, warmup is waited out.
       this.fallback = serverModelsRefused() ? null : this.buildOpenAIProvider({ required: false });
       this.logger.log(
-        this.fallback
-          ? `Embedder primary=bge-m3 fallback=openai (until warmup completes)`
-          : `Embedder primary=bge-m3, no fallback: requests answer 503 until warmup completes`,
+        this.modelService?.enabled
+          ? `Embedder primary=bge-m3 served by the model host (${this.modelService.url}); ` +
+              `no local model in this process`
+          : this.fallback
+            ? `Embedder primary=bge-m3 fallback=openai (until warmup completes)`
+            : `Embedder primary=bge-m3, no fallback: requests answer 503 until warmup completes`,
       );
     } else {
       this.primary = this.buildOpenAIProvider({ required: true });
@@ -122,6 +134,12 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit(): Promise<void> {
+    // A worker started before the model host is warm holds its claims
+    // until the remote embedder is ready, instead of failing (or 503-
+    // retrying) every write job it takes in the meantime.
+    if (this.primary instanceof ModelServiceEmbedderProvider) {
+      this.modelService?.gateJobClaims('embedder (model host)', () => this.isReady());
+    }
     // Never awaited: a cold bge-m3 warmup (~340 MB ONNX pull) would hold
     // NestFactory.create past the liveness deadline and get the container
     // killed before /health could answer. The primary stays not-ready until
@@ -271,7 +289,13 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    * was green from boot while every answer came from the wrong space.
    */
   private servesPrimarySpace(): boolean {
-    return spacesCompatible(this.spaceIdOf(this.servingProvider()), this.primarySpaceIdValue);
+    const provider = this.servingProvider();
+    // No fallback configured: the selector hands back the primary even
+    // while it is cold, and "same space" alone would call that ready —
+    // yet the next embed answers 503 (serveProvider). Not serving at all
+    // is not serving the primary's space.
+    if (provider === this.primary && !provider.isReady()) return false;
+    return spacesCompatible(this.spaceIdOf(provider), this.primarySpaceIdValue);
   }
 
   /**
@@ -389,6 +413,29 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
     return vector;
   }
 
+  /**
+   * {@link embedManyForWrite} without the LRU: the model host's embed
+   * endpoint. The caller (api/worker) keeps its own cache, so a second one
+   * here would only hold every embedded text's vector in one more process
+   * — beyond the reach of the forget path's evictAll(), which runs in the
+   * caller. Same space guards: the host never answers from a fallback.
+   */
+  async embedManyUncachedForWrite(texts: string[]): Promise<number[][]> {
+    this.assertWriteSpaceSafe();
+    const provider = this.serveProvider();
+    const trimmed = texts.map((t) => t.trim());
+    const vectors = provider.embedMany
+      ? await provider.embedMany(trimmed)
+      : await Promise.all(trimmed.map((t) => provider.embed(t)));
+    if (vectors.length !== trimmed.length) {
+      throw new Error(
+        `embedMany(${provider.providerId}) returned ${vectors.length} vectors for ${trimmed.length} inputs`,
+      );
+    }
+    for (const v of vectors) this.assertWriteWidth(v.length);
+    return vectors;
+  }
+
   /** Batched {@link embedForWrite}. The reindex sweep and every composer
    *  batch go through here. */
   async embedManyForWrite(texts: string[]): Promise<number[][]> {
@@ -406,6 +453,13 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
     if (this.servesPrimarySpace()) return;
     const servingSpace = this.spaceIdOf(this.servingProvider());
     const reason = describeSpaceIncompatibility(servingSpace, this.primarySpaceIdValue);
+    if (reason === null) {
+      // Same space, nobody serving: a cold primary with no fallback.
+      throw new ServiceUnavailableException(
+        `embedding write guard: the primary embedder '${this.primarySpaceIdValue}' is not ready ` +
+          `and no fallback is configured; retry once warmup completes.`,
+      );
+    }
     throw new ServiceUnavailableException(
       `embedding write guard: refusing to persist a vector produced in ` +
         `'${servingSpace}' into a corpus in '${this.primarySpaceIdValue}' (${reason}). ` +

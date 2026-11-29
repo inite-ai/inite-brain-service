@@ -26,6 +26,13 @@
  *                     open-vocabulary values through the same model
  *                     (extractor-runner groundOpenValues) and extraction
  *                     runs here.
+ *   models          — the model host (src/model-host.module.ts): a small
+ *                     Nest app with NO job loop, crons, tenant database or public
+ *                     routes that warms every enabled local ONNX model
+ *                     once and serves them to api/worker over internal
+ *                     HTTP (MODEL_SERVICE_URL on those roles). main.ts
+ *                     boots ModelHostModule instead of AppModule, so the
+ *                     queue flags have nothing to apply to.
  *
  * Precedence: a flag the operator set explicitly ALWAYS wins — the role
  * only fills in unset flags. Applied (and skipped-because-explicit)
@@ -40,7 +47,7 @@
  * init.
  */
 
-const PROCESS_ROLES = ['api', 'worker', 'all'] as const;
+const PROCESS_ROLES = ['api', 'worker', 'all', 'models'] as const;
 export type ProcessRole = (typeof PROCESS_ROLES)[number];
 
 /** Trim + lowercase; unset means 'all'. */
@@ -78,6 +85,7 @@ const ROLE_DEFAULTS: Record<ProcessRole, RoleDefault[]> = {
     },
   ],
   worker: [],
+  models: [],
 };
 
 /**
@@ -132,6 +140,8 @@ const ROLE_SKIPS_WARMUP: Record<ProcessRole, readonly RoleWarmedModel[]> = {
   all: [],
   api: ['local-ner'],
   worker: ['cross-encoder'],
+  // The model host exists to keep every model warm.
+  models: [],
 };
 
 /** True unless this process's role leaves `model` cold at boot. */

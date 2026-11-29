@@ -31,7 +31,8 @@
 export interface RemoteBgeM3Config {
   /** Full URL of the OpenAI-compatible embeddings endpoint. */
   url: string;
-  apiKey: string;
+  /** Bearer key; absent for the in-network model host (MODEL_SERVICE_URL). */
+  apiKey?: string;
   /** Model id at that endpoint (`baai/bge-m3` on OpenRouter). */
   model: string;
   /** The declared width; a response of any other width is refused. */
@@ -119,7 +120,7 @@ export class RemoteBgeM3 {
     const res = await this.fetchImpl(this.cfg.url, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${this.cfg.apiKey}`,
+        ...(this.cfg.apiKey ? { authorization: `Bearer ${this.cfg.apiKey}` } : {}),
         'content-type': 'application/json',
       },
       body: JSON.stringify({ model: this.cfg.model, input: texts }),

@@ -70,6 +70,8 @@ export class WorkerPollerService {
   private globalInFlight = 0;
   /** Claims dispatched by this process that have not reached their terminal write. */
   private readonly active = new Set<JobClaim>();
+  /** The claim gate that held the last cycle, for logging transitions once. */
+  private blockedBy: string | null = null;
 
   constructor(
     private readonly dispatcher: JobDispatcherService,
@@ -147,6 +149,10 @@ export class WorkerPollerService {
       // alongside the new leader. Either way the loop ends here —
       // WorkerLoopService starts a fresh one once it is leader again.
       if (!control.isLeader() || !(await control.confirmLeader())) break;
+      if (this.claimsHeld(control)) {
+        await sleep(this.emptyPollBackoffMs, control.signal);
+        continue;
+      }
       let claimed: JobClaim | null = null;
       try {
         const tenants = this.sampleByFairness(reg.jobType, this.apiKeys?.fanOutRoster() ?? []);
@@ -206,6 +212,10 @@ export class WorkerPollerService {
     while (!control.signal.aborted) {
       // Same leadership contract as the serial loop: confirm, or end.
       if (!control.isLeader() || !(await control.confirmLeader())) break;
+      if (this.claimsHeld(control)) {
+        await Promise.race([...inFlight, sleep(this.emptyPollBackoffMs, control.signal)]);
+        continue;
+      }
       if (this.saturated(inFlight.size, limits)) {
         // All slots busy — wake on the first finished dispatch or the
         // poll tick (the tick matters for the global cap: a slot may
@@ -236,6 +246,21 @@ export class WorkerPollerService {
       await Promise.allSettled([...inFlight]);
     }
     this.logger.log(`Poll loop stopped for jobType=${reg.jobType}`);
+  }
+
+  /**
+   * True while a registered claim gate is closed (PollControl
+   * claimsBlockedBy). Logs the hold and the release once each, not per
+   * cycle.
+   */
+  private claimsHeld(control: PollControl): boolean {
+    const gate = control.claimsBlockedBy?.() ?? null;
+    if (gate !== this.blockedBy) {
+      if (gate) this.logger.log(`claims held: waiting on ${gate}`);
+      else this.logger.log(`claims resumed: ${this.blockedBy} is ready`);
+      this.blockedBy = gate;
+    }
+    return gate !== null;
   }
 
   /** True when the per-type or global concurrency cap leaves no free slot. */

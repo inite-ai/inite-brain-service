@@ -146,6 +146,49 @@ describe('validateEnv — PROCESS_ROLE', () => {
   });
 });
 
+describe('PROCESS_ROLE=models — the model host', () => {
+  it('applies no queue flags (it boots no job loop) and warms every model', () => {
+    const env: NodeJS.ProcessEnv = { PROCESS_ROLE: 'models' };
+    expect(applyProcessRole(env)).toEqual([]);
+    expect(env).toEqual({ PROCESS_ROLE: 'models' });
+    expect(roleWarmsAtBoot('cross-encoder', 'models')).toBe(true);
+    expect(roleWarmsAtBoot('local-ner', 'models')).toBe(true);
+  });
+
+  it('validates without the queue-mode requirement (it runs no jobs)', () => {
+    const env = baseDevEnv();
+    env.PROCESS_ROLE = 'models';
+    env.JOBS_QUEUE_MODE = 'inline';
+    expect(() => validateEnv(env)).not.toThrow();
+  });
+
+  it('refuses MODEL_SERVICE_URL on the host itself', () => {
+    const env = baseDevEnv();
+    env.PROCESS_ROLE = 'models';
+    env.MODEL_SERVICE_URL = 'http://brain-models:3000';
+    expect(() => validateEnv(env)).toThrow(/must not be set on PROCESS_ROLE=models/);
+  });
+});
+
+describe('validateEnv — MODEL_SERVICE_URL', () => {
+  it('accepts an http(s) URL on api, worker and all', () => {
+    for (const role of ['api', 'worker', 'all', undefined]) {
+      const env = baseDevEnv();
+      if (role) env.PROCESS_ROLE = role;
+      env.MODEL_SERVICE_URL = 'http://brain-models:3000';
+      expect(() => validateEnv(env)).not.toThrow();
+    }
+  });
+
+  it('refuses a value that is not an absolute http(s) URL', () => {
+    for (const bad of ['brain-models:3000', 'ftp://brain-models', 'not a url']) {
+      const env = baseDevEnv();
+      env.MODEL_SERVICE_URL = bad;
+      expect(() => validateEnv(env)).toThrow(/MODEL_SERVICE_URL must be an absolute http\(s\) URL/);
+    }
+  });
+});
+
 describe('roleWarmsAtBoot — each role warms only the models it calls', () => {
   it('all (default and unset) warms everything', () => {
     for (const role of [undefined, 'all', ' ALL ']) {

@@ -352,20 +352,21 @@ Related read-surface flags documented in [api.md](api.md):
 
 The queue is on by default. Every var has a safe default; tune below.
 
-| Var                            | Default                | Notes                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JOBS_QUEUE_MODE`              | `enqueue`              | `enqueue` (queue mode) or `inline` (legacy guarded inline path — kill switch). Set + restart to roll back queue mode without a redeploy.                                                                                                                                                                                                                                                       |
-| `WORKER_LOOP_ENABLED`          | `1`                    | Master switch for the per-pod worker loop. Set `0` to disable claim/dispatch entirely (cron still enqueues; rows stay pending).                                                                                                                                                                                                                                                                |
-| `WORKER_LOOP_POLL_MS`          | `1000`                 | Inter-cycle sleep between claim attempts. Tighter → faster pickup, more Surreal load.                                                                                                                                                                                                                                                                                                          |
-| `WORKER_LOOP_EMPTY_BACKOFF_MS` | `5000`                 | Sleep when the queue is empty across every known tenant. Prevents idle pods from hammering Surreal.                                                                                                                                                                                                                                                                                            |
-| `WORKER_LOOP_LEASE_RENEW_MS`   | `30000`                | How often `worker_loop` leader lease is re-acquired. Lease ttl is 3× this — a crashed leader's lease expires in ~90s.                                                                                                                                                                                                                                                                          |
-| `LEASE_MANAGER_ENABLED`        | `1`                    | Master switch for the housekeeping cron (zombie reaper every 10s + stale-lease janitor every 60s).                                                                                                                                                                                                                                                                                             |
-| `JOB_RUN_MAX_ATTEMPTS`         | `3`                    | After this many failures the row goes terminal-fail instead of requeueing.                                                                                                                                                                                                                                                                                                                     |
-| `JOB_RUN_BACKOFF_BASE_MS`      | `30000`                | Exponential-backoff base for failed/zombie-reaped jobs. Cap is 1h regardless of base × `2^(attempts-1)`.                                                                                                                                                                                                                                                                                       |
-| `JOB_WORKER_POOL_SIZE`         | `2`                    | `node:worker_threads` pool size: `cpuBound: true` job handlers, community label propagation and search `tokenBudget` shaping. `0` disables the pool and runs them in-thread. Not pinned in prod: `PROCESS_ROLE=api` sets `1`, the worker keeps `2`.                                                                                                                   |
-| `JOB_RUN_PERSIST`              | `1`                    | Set `0` only in unit tests to disable job_run persistence entirely. Never in prod.                                                                                                                                                                                                                                                                                                             |
-| `WORKER_LOOP_MAX_CONCURRENT`   | `1`                    | In-flight dispatch bound per job type on this pod. Override per type with `WORKER_LOOP_MAX_CONCURRENT_<JOBTYPE>` (job type upper-cased, e.g. `WORKER_LOOP_MAX_CONCURRENT_DREAMS=2`, `WORKER_LOOP_MAX_CONCURRENT_INDEX_DOCUMENT=2`). `WORKER_LOOP_TENANT_MAX_CONCURRENT` (default 1) bounds per-tenant fan-out; `WORKER_LOOP_GLOBAL_MAX_CONCURRENT` (default 0 = unbounded) caps the pod total. |
-| `PROCESS_ROLE`                 | `all`                  | One-env role split: `all` / `api` / `worker`. Maps to the flag bundle described in [Splitting API and worker roles](#splitting-api-and-worker-roles). Explicitly-set flags always win over the role defaults.                                                                                                                                                                                  |
+| Var                            | Default   | Notes                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------ | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JOBS_QUEUE_MODE`              | `enqueue` | `enqueue` (queue mode) or `inline` (legacy guarded inline path — kill switch). Set + restart to roll back queue mode without a redeploy.                                                                                                                                                                                                                                                       |
+| `WORKER_LOOP_ENABLED`          | `1`       | Master switch for the per-pod worker loop. Set `0` to disable claim/dispatch entirely (cron still enqueues; rows stay pending).                                                                                                                                                                                                                                                                |
+| `WORKER_LOOP_POLL_MS`          | `1000`    | Inter-cycle sleep between claim attempts. Tighter → faster pickup, more Surreal load.                                                                                                                                                                                                                                                                                                          |
+| `WORKER_LOOP_EMPTY_BACKOFF_MS` | `5000`    | Sleep when the queue is empty across every known tenant. Prevents idle pods from hammering Surreal.                                                                                                                                                                                                                                                                                            |
+| `WORKER_LOOP_LEASE_RENEW_MS`   | `30000`   | How often `worker_loop` leader lease is re-acquired. Lease ttl is 3× this — a crashed leader's lease expires in ~90s.                                                                                                                                                                                                                                                                          |
+| `LEASE_MANAGER_ENABLED`        | `1`       | Master switch for the housekeeping cron (zombie reaper every 10s + stale-lease janitor every 60s).                                                                                                                                                                                                                                                                                             |
+| `JOB_RUN_MAX_ATTEMPTS`         | `3`       | After this many failures the row goes terminal-fail instead of requeueing.                                                                                                                                                                                                                                                                                                                     |
+| `JOB_RUN_BACKOFF_BASE_MS`      | `30000`   | Exponential-backoff base for failed/zombie-reaped jobs. Cap is 1h regardless of base × `2^(attempts-1)`.                                                                                                                                                                                                                                                                                       |
+| `JOB_WORKER_POOL_SIZE`         | `2`       | `node:worker_threads` pool size: `cpuBound: true` job handlers, community label propagation and search `tokenBudget` shaping. `0` disables the pool and runs them in-thread. Not pinned in prod: `PROCESS_ROLE=api` sets `1`, the worker keeps `2`.                                                                                                                                            |
+| `JOB_RUN_PERSIST`              | `1`       | Set `0` only in unit tests to disable job_run persistence entirely. Never in prod.                                                                                                                                                                                                                                                                                                             |
+| `WORKER_LOOP_MAX_CONCURRENT`   | `1`       | In-flight dispatch bound per job type on this pod. Override per type with `WORKER_LOOP_MAX_CONCURRENT_<JOBTYPE>` (job type upper-cased, e.g. `WORKER_LOOP_MAX_CONCURRENT_DREAMS=2`, `WORKER_LOOP_MAX_CONCURRENT_INDEX_DOCUMENT=2`). `WORKER_LOOP_TENANT_MAX_CONCURRENT` (default 1) bounds per-tenant fan-out; `WORKER_LOOP_GLOBAL_MAX_CONCURRENT` (default 0 = unbounded) caps the pod total. |
+| `PROCESS_ROLE`                 | `all`     | One-env role split: `all` / `api` / `worker` / `models` (the [model host](#the-model-host)). Maps to the flag bundle described in [Splitting API and worker roles](#splitting-api-and-worker-roles). Explicitly-set flags always win over the role defaults.                                                                                                                                   |
+| `MODEL_SERVICE_URL`            | unset     | Base URL of the [model host](#the-model-host) on the internal network. Set ⇒ this process loads no local ONNX model and calls the host; unset ⇒ in-process models, unchanged. Refused on `PROCESS_ROLE=models`; env-only.                                                                                                                                                                      |
 
 ## Evidence blob storage (`fs` vs `s3`)
 
@@ -417,14 +418,15 @@ did NOT set explicitly — an explicit env always wins over the role
 default. Each applied (or skipped-because-explicit) default is logged
 under the `ProcessRole` context.
 
-| Role            | Flag defaults applied                             | Meaning                                                                                                                                                                                                                     |
-| --------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `all` (default) | none                                              | Byte-identical single-process behavior.                                                                                                                                                                                     |
-| `api`           | `WORKER_LOOP_ENABLED=0`, `JOB_WORKER_POOL_SIZE=1` | Serves HTTP; never claims/dispatches queued jobs. Keeps one `worker_threads` slot: search output shaping (`tokenBudget` counting) runs on the pool from the request path.                                                     |
+| Role            | Flag defaults applied                             | Meaning                                                                                                                                                                                                                                        |
+| --------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `all` (default) | none                                              | Byte-identical single-process behavior.                                                                                                                                                                                                        |
+| `api`           | `WORKER_LOOP_ENABLED=0`, `JOB_WORKER_POOL_SIZE=1` | Serves HTTP; never claims/dispatches queued jobs. Keeps one `worker_threads` slot: search output shaping (`tokenBudget` counting) runs on the pool from the request path.                                                                      |
 | `worker`        | none                                              | Runs the queue loop, the crons and the pool on their defaults. Keeps the HTTP server up (healthcheck, readiness gate, `/metrics`) but nothing routes traffic to it. Keeps the NLI model: extraction grounds open-vocabulary values through it. |
+| `models`        | none (boots no job loop)                          | The [model host](#the-model-host): boots `ModelHostModule` instead of `AppModule` — the four local ONNX models and their internal routes, no job loop, crons, tenant database or public routes.                                                |
 
-**`JOBS_QUEUE_MODE=enqueue` is required** (it is the default):
-`PROCESS_ROLE=api|worker` combined with `JOBS_QUEUE_MODE=inline` fails
+**`JOBS_QUEUE_MODE=enqueue` is required** (it is the default) on
+`api` and `worker`: `PROCESS_ROLE=api|worker` combined with `JOBS_QUEUE_MODE=inline` fails
 boot-time validation — inline mode executes compaction/dreams/refit
 inside whatever process fired the cron, which defeats the split.
 
@@ -501,6 +503,9 @@ worker service out of the single-process deployment.
 - A second pod is a second full Node + Nest RSS (~200-300MB baseline
   before models) plus its own SurrealDB connection pool
   (`SURREALDB_POOL_SIZE` per pod). Budget both against the host.
+- With `MODEL_SERVICE_URL` set, api and worker load no model at all; the
+  [model host](#the-model-host) holds the only copy of each. The rest of
+  this note is for processes that load their own.
 - Every local ONNX model runs in its own worker_thread with its own ORT
   session and warms at BOOT (not on first use), so each one a role loads
   but never calls is resident memory for nothing. The role decides
@@ -516,6 +521,76 @@ worker service out of the single-process deployment.
   A cold model still loads on first use if a caller needs it. On
   2026-11-29 both roles warmed all four and the worker crash-looped on
   its memory limit while loading a reranker no job calls.
+
+### The model host
+
+`PROCESS_ROLE=models` is a third process on the same image that loads the
+local ONNX models **once per host** and serves them over internal HTTP;
+api and worker set `MODEL_SERVICE_URL=http://<host>:<port>` and load
+**none** — no local fallback copy, because a fallback copy is exactly the
+memory the split gives back. Unset, every process loads its own models as
+before (and `roleWarmsAtBoot` below still applies).
+
+Why: each model runs in its own worker_thread with its own ORT session,
+so every process that loads it pays for it. On 2026-11-29 the api/worker
+split made two processes each warm all four, and the worker crash-looped
+on its memory limit before `/ready`.
+
+| Route                   | What                                                                                                                                                                                     |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                    |
+| `GET /ready`            | 200 when every **enabled** model is warm, else 503; the body is the per-model report (`enabled`, `ready`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`) either way. |
+| `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                    |
+| `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                        |
+| `POST /internal/ner`    | `{text}` → entity spans above `EXTRACTOR_LOCAL_NER_MIN_SCORE`.                                                                                                                           |
+| `POST /internal/rerank` | `{query, documents}` → raw cross-encoder logits (null where the deadline left a document unscored).                                                                                      |
+
+Each model keeps its in-process switch on the host (`EMBEDDER_PROVIDER=bge-m3`,
+`CHAT_ROUTE_NLI_ENABLED`, `EXTRACTOR_LOCAL_NER_ENABLED`, no `COHERE_API_KEY`
+for the local reranker); the host warms exactly what its configuration
+enables. The host keeps no caches of its own: the caller's caches stay
+where the forget path's eviction reaches them.
+
+**Bounds.** Every request carries a budget (`budgetMs`; embed 30 s), and
+time spent waiting for a slot counts against it — a request that expired
+while it waited never reaches the model (504). Each model runs at most
+`BGE_M3_CONCURRENCY` (embed) or 2 (one worker_thread each: NLI, NER,
+rerank) requests at once, with at most 64 waiting; past that the host
+answers 503 at once and the caller degrades. Parallel single embeds from
+one caller coalesce into one request (the remote bge-m3 client).
+
+**Failure semantics are the callers' own, unchanged:**
+
+| Caller                   | Host cold / unreachable / error / deadline                                     |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| Embedder                 | not ready → 503 on the request path, writes refused (as during a local warmup) |
+| Cross-encoder rerank     | identity (fusion) order, no relevance                                          |
+| Local NER                | `[]` — the extractor stays LLM-only for NER                                    |
+| NLI (intent, entailment) | punctuation intent; `undefined` labels (facts kept, quote not trusted)         |
+
+**Readiness.** With `MODEL_SERVICE_URL` set, api/worker `/ready` gates on
+the host through the embedder check: `embedderReady` is true only while
+the host is reachable, its embedder warm, and in **this process's**
+embedding space. The client re-reads the host's `/ready` every 2 s while
+it is not ready and every 10 s once it is, and drops to not-ready at once
+on a network failure. The worker's job loop holds every claim until the
+remote embedder is ready (a claim gate the embedder registers with
+`WorkerLoopService`), so a worker that boots before the host is warm
+waits instead of failing its write jobs.
+
+**Embedding-space safety.** The host reports its embedder's canonical
+space id; a client whose configured space differs (a host started with
+another `EMBEDDER_PROVIDER`) refuses it — not ready, 503, nothing sent —
+and the host refuses an embed request naming another model. Every vector
+is width-checked on arrival, and the write guard still runs on both
+sides. A misconfigured host cannot put vectors from another space beside
+a tenant's rows.
+
+**Network.** The routes are unauthenticated by design: the host has no
+edge route and must be reachable only on the deployment's private
+network (production: the compose project's own network, not the shared
+proxy network). Request bodies are memory content; nothing on either side
+logs them.
 
 ### When to actually split
 

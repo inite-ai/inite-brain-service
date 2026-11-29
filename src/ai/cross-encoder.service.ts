@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Semaphore } from '../common/semaphore';
-import { LocalCrossEncoderProvider } from './cross-encoder/local-cross-encoder.provider';
+import { CrossEncoderScorer } from './cross-encoder/cross-encoder-scorer';
 import { serverModelsRefused } from '../common/model-source';
 import { roleWarmsAtBoot } from '../common/process-role';
 
@@ -60,7 +60,7 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
 
   constructor(
     private readonly configService: ConfigService,
-    @Optional() private readonly local?: LocalCrossEncoderProvider,
+    @Optional() private readonly local?: CrossEncoderScorer,
   ) {
     // Capability, not a flag: the Cohere path engages when a vendor key
     // is present; otherwise the local worker (no vendor key, deadline-

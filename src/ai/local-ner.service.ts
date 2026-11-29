@@ -8,6 +8,12 @@ import { envFlagEnabled } from '../common/env-validation';
 import { roleWarmsAtBoot } from '../common/process-role';
 import { applyTransformersCacheDir } from './transformers-cache';
 import { aggregateNerTokens, type NerSpan, type NerToken } from './ner-aggregate';
+import { ModelServiceClient } from './model-service/model-service.client';
+import {
+  modelPath,
+  type NerRequest,
+  type NerResponse,
+} from './model-service/model-service.protocol';
 
 /**
  * Local multilingual NER via @xenova/transformers token-classification.
@@ -42,6 +48,11 @@ import { aggregateNerTokens, type NerSpan, type NerToken } from './ner-aggregate
  * fit that case; this service would change the pipeline type).
  *
  * No hardcoded entity vocabulary — labels come from the model.
+ *
+ * MODEL_SERVICE_URL set: the model host runs the model and this process
+ * loads none (model-service.client.ts). extract() asks the host and keeps
+ * the same contract — [] while the host's NER is cold or unreachable, and
+ * on any failure — so the extractor stays LLM-only for NER meanwhile.
  */
 
 /**
@@ -79,8 +90,15 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   >();
   private warmupPromise: Promise<void> | null = null;
   private failedUntil = 0;
+  /** The model host, when it (not this process) runs the model. */
+  private readonly remote: ModelServiceClient | null;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    // Always provided in the DI graph; optional for unit fixtures.
+    modelService?: ModelServiceClient,
+  ) {
+    this.remote = modelService?.enabled ? modelService : null;
     this.enabled = envFlagEnabled(this.config.get<string>('EXTRACTOR_LOCAL_NER_ENABLED'));
     this.modelId = this.config.get<string>('EXTRACTOR_LOCAL_NER_MODEL', DEFAULT_MODEL);
     this.minScore = parseFloat(this.config.get<string>('EXTRACTOR_LOCAL_NER_MIN_SCORE', '0.7'));
@@ -96,6 +114,10 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
       this.logger.log(
         'Local NER disabled (EXTRACTOR_LOCAL_NER_ENABLED=false). Set to "true" to enable background warmup.',
       );
+      return;
+    }
+    if (this.remote) {
+      this.logger.log('Local NER served by the model host; no model loads in this process');
       return;
     }
     // An api-role process queues extraction; it leaves NER cold and loads
@@ -122,6 +144,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   }
 
   isReady(): boolean {
+    if (this.remote && this.classifier === null) return this.enabled && this.remote.ready('ner');
     return this.classifier !== null || this.workerReady;
   }
 
@@ -267,11 +290,50 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
     if (trimmed.length === 0) return [];
     const cached = this.cache.get(trimmed);
     if (cached) return cached;
+    if (this.remote && this.classifier === null) return this.extractRemote(trimmed);
     const raw = await this.classify(trimmed);
     if (raw === null) return [];
     const entities = aggregateNerTokens(trimmed, raw).filter((s) => s.score >= this.minScore);
     this.cache.set(trimmed, entities);
     return entities;
+  }
+
+  /**
+   * extract() without the LRU, for the model host's endpoint: the caller
+   * keeps its own cache, and a second one here would hold every text in
+   * one more process. null when the model cannot answer now.
+   */
+  async extractUncached(text: string): Promise<LocalEntity[] | null> {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return [];
+    const raw = await this.classify(trimmed);
+    if (raw === null) return null;
+    return aggregateNerTokens(trimmed, raw).filter((s) => s.score >= this.minScore);
+  }
+
+  /**
+   * The host's spans, filtered and cached like local ones; [] uncached when
+   * the host cannot answer (cold, unreachable, timed out, an error status).
+   * The text is never logged.
+   */
+  private async extractRemote(trimmed: string): Promise<LocalEntity[]> {
+    if (!this.isReady()) return [];
+    const body: NerRequest = { text: trimmed, budgetMs: this.extractTimeoutMs };
+    try {
+      const res = await this.remote!.post<NerResponse>(
+        modelPath('ner'),
+        body,
+        this.extractTimeoutMs,
+      );
+      const entities = (Array.isArray(res.entities) ? res.entities : []).filter(
+        (s) => s.score >= this.minScore,
+      );
+      this.cache.set(trimmed, entities);
+      return entities;
+    } catch (e) {
+      this.logger.warn(`model host NER failed: ${(e as Error).message}; returning []`);
+      return [];
+    }
   }
 
   /** Run the pipeline on the active path; null means "unavailable" (the
