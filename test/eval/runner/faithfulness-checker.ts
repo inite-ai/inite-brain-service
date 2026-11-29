@@ -208,11 +208,15 @@ export class FaithfulnessChecker {
 
         // Diagnostic dump on failure — answer + citations + per-claim
         // verdicts. Default-on (LLM-driven verifier is hard to debug
-        // without it); silenceable via FAITHFULNESS_DEBUG=0.
-        if (!passed && score.faithfulness !== null && process.env.FAITHFULNESS_DEBUG !== '0') {
+        // without it); silenceable via FAITHFULNESS_DEBUG=0. A decline
+        // ("I don't have that in my memory.") scores null — no claims —
+        // and used to skip this dump entirely, so a run where 8/10
+        // answers declined (#791) printed no reason at all.
+        if (!passed && process.env.FAITHFULNESS_DEBUG !== '0') {
           console.log(
-            `[faithfulness-debug] ${scenario.id} q="${e.query}" score=${score.faithfulness.toFixed(2)} ` +
-              `claims=${score.totalClaims} answer="${answer.slice(0, 200)}"`,
+            `[faithfulness-debug] ${scenario.id} q="${e.query}" ` +
+              `score=${score.faithfulness === null ? 'null' : score.faithfulness.toFixed(2)} ` +
+              `claims=${score.totalClaims} reason=${res.reason ?? '-'} answer="${answer.slice(0, 200)}"`,
           );
 
           console.log(
@@ -227,6 +231,7 @@ export class FaithfulnessChecker {
           scenarioId: scenario.id,
           query: e.query,
           answer,
+          ...(res.reason !== undefined ? { reason: res.reason } : {}),
           faithfulness: score.faithfulness,
           totalClaims: score.totalClaims,
           ...(score.verifierFailure ? { verifierFailureKind: score.verifierFailure.kind } : {}),

@@ -159,7 +159,13 @@ export class Reporter {
       lines.push('| scenario | query | answer? | claims | faithfulness | floor | pass |');
       lines.push('|---|---|---|---|---|---|---|');
       for (const s of synthOutcomes) {
-        const ans = s.answer ? '✓' : `null (${s.reason ?? '?'})`;
+        // A served decline ("I don't have that in my memory.") is a non-null
+        // answer; show its reason too, or a decline storm reads as ✓ (#791).
+        const ans = s.answer
+          ? s.reason !== undefined
+            ? `✓ (${s.reason})`
+            : '✓'
+          : `null (${s.reason ?? '?'})`;
         const f = s.faithfulness === null ? '—' : s.faithfulness.toFixed(2);
         const verifier = s.verifierFailureKind ? ` ⚠${s.verifierFailureKind}` : '';
         const status = s.passed ? `✓${verifier}` : `✗${verifier}`;

@@ -7,6 +7,7 @@
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
+import { retryingQueries } from '../src/db/surreal-retry';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
 import { StemBackfillService } from '../src/admin/stem-backfill.service';
 import { runLexicalLeg } from '../src/search/internals/legs';
@@ -23,7 +24,8 @@ describe('language stems (0184)', () => {
   beforeAll(async () => {
     f = await createApp({ companyId: 'co_stems_e2e' });
     surreal = f.app.get(SurrealService);
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(
         `CREATE knowledge_entity:stem_e CONTENT { type: 'customer', canonicalName: 'Мария Петрова', createdAt: $at }`,
         { at: AT },

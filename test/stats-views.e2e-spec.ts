@@ -14,6 +14,7 @@
  */
 import { AppFixture, createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
+import { retryingQueries } from '../src/db/surreal-retry';
 import { AdminService } from '../src/admin/admin.service';
 
 interface LiveCounts {
@@ -57,7 +58,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
   }
 
   async function liveCounts(): Promise<LiveCounts> {
-    return surreal.withCompany(f.companyId, async (db) => {
+    return surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       const res = (await db.query<unknown[]>(`
         SELECT count() AS c FROM knowledge_entity GROUP ALL;
         SELECT count() AS c FROM knowledge_fact WHERE status = 'active' GROUP ALL;
@@ -74,7 +76,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
   }
 
   async function viewCounts(): Promise<LiveCounts> {
-    return surreal.withCompany(f.companyId, async (db) => {
+    return surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       const res = (await db.query<unknown[]>(`
         SELECT n FROM stats_entity_total;
         SELECT n, status FROM stats_fact_by_status;
@@ -109,7 +112,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
   });
 
   it('status flips move rows between view groups (both directions)', async () => {
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(
         `UPDATE type::record('knowledge_fact', $a) SET status = 'competing';
          UPDATE type::record('knowledge_fact', $b) SET status = 'retracted';`,
@@ -124,7 +128,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
     expect(view).toEqual(live);
 
     // Flip one back — the group counts must decrement/increment again.
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(`UPDATE type::record('knowledge_fact', $a) SET status = 'active'`, {
         a: factIds[0]!.split(':')[1],
       });
@@ -134,7 +139,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
 
   it('deletes decrement the view counts', async () => {
     const before = await viewCounts();
-    await surreal.withCompany(f.companyId, async (db) => {
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(`DELETE type::record('knowledge_fact', $t)`, {
         t: factIds[3]!.split(':')[1],
       });
@@ -149,7 +155,8 @@ describe('stats views (migration 0088, real SurrealDB)', () => {
     // This is the production-migration case: tenant tables already hold
     // rows when 0088 applies. 3.1.5 runs the full SELECT once at DEFINE.
     const live = await liveCounts();
-    const probed = await surreal.withCompany(f.companyId, async (db) => {
+    const probed = await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(
         `DEFINE TABLE stats_probe_initial AS
            SELECT count() AS n FROM knowledge_entity GROUP ALL`,

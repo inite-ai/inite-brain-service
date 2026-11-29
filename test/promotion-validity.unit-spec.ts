@@ -74,7 +74,10 @@ describe('PromotionRunnerService — the replace is one transaction', () => {
     }
   }
 
-  function stack(members: Array<{ validFrom: string; validUntil?: string }>) {
+  function stack(
+    members: Array<{ validFrom: string; validUntil?: string }>,
+    txFailures: Error[] = [],
+  ) {
     const sqls: string[] = [];
     let txParams: Record<string, unknown> | undefined;
     const fakeDb = {
@@ -100,6 +103,8 @@ describe('PromotionRunnerService — the replace is one transaction', () => {
         }
         if (sql.startsWith('BEGIN TRANSACTION')) {
           txParams = params;
+          const failure = txFailures.shift();
+          if (failure) throw failure;
           return [null, [], null, [], [{ id: 'knowledge_fact:summary1' }], null] as unknown as R;
         }
         return [[]] as unknown as R;
@@ -142,7 +147,11 @@ describe('PromotionRunnerService — the replace is one transaction', () => {
     // its row count is checked against what was summarised — a member
     // retracted (or already compacted by a second pass) aborts the whole
     // transaction instead of being folded away under a new summary.
-    expect(batch).toContain("WHERE id INSIDE $ids AND status = 'active' AND retractedAt IS NONE");
+    // The close addresses the member records themselves, never the table
+    // through a planned `WHERE id INSIDE` (#993).
+    expect(batch).toContain('UPDATE $ids');
+    expect(batch).toContain("WHERE status = 'active' AND retractedAt IS NONE");
+    expect(batch).not.toContain('UPDATE knowledge_fact');
     expect(batch).toContain("THROW 'promotion members moved under the summary'");
     expect(batch.trim().endsWith('COMMIT TRANSACTION;')).toBe(true);
     // The compaction never travels on its own — that was the window where
@@ -171,6 +180,32 @@ describe('PromotionRunnerService — the replace is one transaction', () => {
     expect(doc.embedding).toEqual([1, 0]);
     // The summary declares the space its vector was embedded in.
     expect(doc.embeddingSpaceId).toBe('stub:test:2:l2');
+  });
+
+  it('a commit-time conflict re-runs the same transaction instead of skipping the group', async () => {
+    // #993: SurrealDB answers a transient conflict with "… This transaction
+    // can be retried"; nothing was written, so the batch runs again.
+    const conflict = new Error(
+      'There was a problem with the key-value store: Transaction conflict: Resource busy. ' +
+        'This transaction can be retried',
+    );
+    const { runner, sqls } = stack(
+      [{ validFrom: '2025-01-01T00:00:00Z' }, { validFrom: '2025-02-01T00:00:00Z' }],
+      [conflict],
+    );
+    const stats = await runner.promoteCompany('co_a');
+    expect(stats).toEqual({ companyId: 'co_a', groupsPromoted: 1, factsPromoted: 2 });
+    expect(sqls.filter((s) => s.startsWith('BEGIN TRANSACTION'))).toHaveLength(2);
+  });
+
+  it('a failure that is not a conflict is not retried', async () => {
+    const { runner, sqls } = stack(
+      [{ validFrom: '2025-01-01T00:00:00Z' }, { validFrom: '2025-02-01T00:00:00Z' }],
+      [new Error('Found field `bogus`, but no such field exists')],
+    );
+    const stats = await runner.promoteCompany('co_a');
+    expect(stats.groupsPromoted).toBe(0);
+    expect(sqls.filter((s) => s.startsWith('BEGIN TRANSACTION'))).toHaveLength(1);
   });
 
   it('closed originals give the replacement their latest close', async () => {
