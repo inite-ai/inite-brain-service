@@ -144,11 +144,9 @@
     "admin",
     "code-memory",
     "compaction",
-    "documents",
     "entities",
     "facts",
-    "ingest",
-    "policy"
+    "ingest"
   ],
   "knowledge_predicate": [
     "admin",

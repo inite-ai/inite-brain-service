@@ -87,7 +87,10 @@ describe('hot-path index plans (real SurrealDB)', () => {
     expectIndexScan(plan, 'job_run_claim_type_idx');
   });
 
-  it("the own entity's newest edges use the (in|out, createdAt) indexes", async () => {
+  // #1000 item 5. Measured on 3.3.5: the OR shape plans a BitmapOr of
+  // edge_in_idx / edge_out_idx and then sorts, so it is pinned as an index
+  // plan; the halves below record whether one side rides (in, createdAt).
+  it("the own entity's newest edges plan through indexes, not a table scan", async () => {
     const plan = await explain(
       'own-edges',
       `SELECT in, out, createdAt, id FROM knowledge_edge
@@ -95,12 +98,43 @@ describe('hot-path index plans (real SurrealDB)', () => {
         ORDER BY createdAt DESC, id ASC LIMIT $k`,
       { own: new StringRecordId('knowledge_entity:probe'), k: 24 },
     );
-    expect(plan).toContain('IndexScan');
+    expect(plan).toContain('edge_in_idx');
+    expect(plan).toContain('edge_out_idx');
     expect(plan).not.toContain('TableScan');
   });
 
-  // #1000 item 6 — recorded, not pinned to a particular index yet.
-  it('pendingTurns: the indexer_run read (recorded)', async () => {
+  it('one half of the own-entity edge read (recorded)', async () => {
+    const own = new StringRecordId('knowledge_entity:probe');
+    const halves: Array<[string, string]> = [
+      [
+        'own-edges-in-half',
+        `SELECT in, out, createdAt, id FROM knowledge_edge
+          WHERE in = $own AND invalidatedAt IS NONE AND userId IS NONE
+          ORDER BY createdAt DESC LIMIT $k`,
+      ],
+      [
+        'own-edges-in-half-forced',
+        `SELECT in, out, createdAt, id FROM knowledge_edge WITH INDEX edge_in_created_idx
+          WHERE in = $own AND invalidatedAt IS NONE AND userId IS NONE
+          ORDER BY createdAt DESC LIMIT $k`,
+      ],
+      [
+        'own-edges-in-half-range',
+        `SELECT in, out, createdAt, id FROM knowledge_edge
+          WHERE in = $own AND createdAt <= time::now() AND invalidatedAt IS NONE
+            AND userId IS NONE
+          ORDER BY createdAt DESC LIMIT $k`,
+      ],
+    ];
+    for (const [label, sql] of halves) {
+      expect(await explain(label, sql, { own, k: 24 })).not.toContain('TableScan');
+    }
+  });
+
+  // #1000 item 6. Measured on 3.3.5: a BitmapAnd of indexer_run_pack_idx and
+  // indexer_run_status_idx (pending/running only), then a top-k sort — it
+  // walks the waiting runs, never every run. No new index needed.
+  it('pendingTurns: the indexer_run read intersects pack and status indexes', async () => {
     const plan = await explain(
       'pending-turns-runs',
       `SELECT docId, docId.meta.episodeId AS ep, createdAt FROM indexer_run
@@ -110,11 +144,17 @@ describe('hot-path index plans (real SurrealDB)', () => {
         LIMIT 50`,
       { pack: 'general' },
     );
+    expect(plan).toContain('indexer_run_pack_idx');
+    expect(plan).toContain('indexer_run_status_idx');
     expect(plan).not.toContain('TableScan');
   });
 
-  // #1000 item 7 — `id INSIDE $ids` against `FROM $ids` (recorded).
-  it('id INSIDE $ids (recorded)', async () => {
+  // #1000 item 7. Measured on 3.3.5: `FROM t WHERE id INSIDE $ids` is a full
+  // TableScan; `FROM $ids` reads only those records. The hot by-id reads and
+  // writes moved to `FROM $ids` / `UPDATE $ids` (recordIdsOf in
+  // src/db/record-key.ts). If a server bump starts planning INSIDE as a
+  // record fetch, this fails, and the remaining sites need no rewrite.
+  it('id INSIDE $ids is a table scan; FROM $ids is not', async () => {
     const ids = [
       new StringRecordId('knowledge_fact:probe_a'),
       new StringRecordId('knowledge_fact:probe_b'),
@@ -125,7 +165,25 @@ describe('hot-path index plans (real SurrealDB)', () => {
       { ids },
     );
     const from = await explain('from-ids', `SELECT id, predicate FROM $ids`, { ids });
+    expect(inside).toContain('TableScan');
     expect(from).not.toContain('TableScan');
-    expect(inside.length).toBeGreaterThan(0);
+  });
+
+  it('FROM $ids / UPDATE $ids touch only records that exist', async () => {
+    const surreal = f.app.get(SurrealService);
+    const ids = [new StringRecordId('knowledge_fact:never_written')];
+    const out = await surreal.withCompany(f.companyId, async (db) => {
+      const [read] = await db.query<[unknown[]]>(`SELECT id FROM $ids WHERE true`, { ids });
+      const [written] = await db.query<[unknown[]]>(`UPDATE $ids SET scope = ['probe'] RETURN id`, {
+        ids,
+      });
+      const [after] = await db.query<[unknown[]]>(
+        `SELECT id FROM knowledge_fact WHERE scope CONTAINS 'probe'`,
+      );
+      return { read, written, after };
+    });
+    expect(out.read ?? []).toEqual([]);
+    expect(out.written ?? []).toEqual([]);
+    expect(out.after ?? []).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
-import { Surreal, StringRecordId } from 'surrealdb';
+import { Surreal } from 'surrealdb';
 import type { FactRow, FusedRow } from './types';
+import { recordIdsOf } from '../../db/record-key';
 
 export type Survivor = {
   id: unknown;
@@ -28,9 +29,9 @@ export async function hydrateSurvivors(
   }
   const survivors = new Map<string, Survivor>();
   if (survivorIds.size === 0) return survivors;
-  const ids = [...survivorIds].map((s) => new StringRecordId(s));
+  const ids = recordIdsOf('knowledge_entity', [...survivorIds]);
   const [recs] = await db.query<[Survivor[]]>(
-    `SELECT id, type, canonicalName, externalRefs FROM knowledge_entity WHERE id INSIDE $ids`,
+    `SELECT id, type, canonicalName, externalRefs FROM $ids`,
     { ids },
   );
   for (const rec of (recs as Survivor[]) ?? []) {

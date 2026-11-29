@@ -18,7 +18,7 @@
  * address the same row the single-argument form did.
  */
 
-import { RecordId } from 'surrealdb';
+import { RecordId, StringRecordId } from 'surrealdb';
 
 const TABLE_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*:/;
 const DIGITS = /^\d+$/;
@@ -48,4 +48,18 @@ export function recordKey(id: string): string | number {
  */
 export function recordIdOf(table: string, id: string): RecordId {
   return new RecordId(table, recordKey(id));
+}
+
+/**
+ * The ids in `ids` that name a record of `table`, bound as record ids — for
+ * `SELECT … FROM $ids` / `UPDATE $ids`, the by-id shape that reads only
+ * those records. `SELECT … FROM table WHERE id INSIDE $ids` plans a full
+ * TableScan on SurrealDB 3.3.5 (test/hot-path-indexes-explain.e2e-spec.ts);
+ * `FROM $ids` does not, but it reads whatever table each id names, so ids
+ * of any other table are dropped here, exactly the rows the table-scoped
+ * form could never match.
+ */
+export function recordIdsOf(table: string, ids: readonly string[]): StringRecordId[] {
+  const prefix = `${table}:`;
+  return ids.filter((id) => id.startsWith(prefix)).map((id) => new StringRecordId(id));
 }

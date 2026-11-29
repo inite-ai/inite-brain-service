@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { EpisodeReadStoreService } from '../episodes/episode-read-store.service';
 import { episodeVisible, type EvidenceCaller } from './evidence-visibility';
 import { PENDING_MARK } from './pending-mark';
+import { recordIdsOf } from '../db/record-key';
 
 interface EpisodeQuoteRow {
   id?: unknown;
@@ -17,12 +17,12 @@ interface EpisodeQuoteRow {
 }
 
 /** Both provenance-shaped lanes read the same grounding stamp. */
-const FACT_EPISODES_SQL = `SELECT source.episodeIds AS eps FROM knowledge_fact
-            WHERE id INSIDE $ids AND source.episodeIds IS NOT NONE`;
+const FACT_EPISODES_SQL = `SELECT source.episodeIds AS eps FROM $ids
+            WHERE source.episodeIds IS NOT NONE`;
 
 /** Facts-as-keys needs the fact id back to bind quote → fact line. */
-const FACT_EPISODES_BY_ID_SQL = `SELECT id, source.episodeIds AS eps FROM knowledge_fact
-            WHERE id INSIDE $ids AND source.episodeIds IS NOT NONE`;
+const FACT_EPISODES_BY_ID_SQL = `SELECT id, source.episodeIds AS eps FROM $ids
+            WHERE source.episodeIds IS NOT NONE`;
 
 /** Per-fact grounding-quote budget (facts-as-keys renders inline on the
  *  fact line — an unbudgeted turn would blow up every line it rides). */
@@ -279,7 +279,7 @@ export class EpisodeLaneService {
     try {
       return await this.surreal.withCompany(opts.companyId, async (db) => {
         const [facts] = await db.query<[Array<{ eps?: unknown }>]>(FACT_EPISODES_SQL, {
-          ids: opts.factIds.map((id) => new StringRecordId(id)),
+          ids: recordIdsOf('knowledge_fact', opts.factIds),
         });
         const episodeIds = collectAnchorEpisodeIds(facts ?? [], cap);
         const rows = await this.episodes.byIds({
@@ -325,7 +325,7 @@ export class EpisodeLaneService {
     try {
       return await this.surreal.withCompany(opts.companyId, async (db) => {
         const [facts] = await db.query<[Array<{ eps?: unknown }>]>(FACT_EPISODES_SQL, {
-          ids: opts.factIds.map((id) => new StringRecordId(id)),
+          ids: recordIdsOf('knowledge_fact', opts.factIds),
         });
         const anchorIds = collectAnchorEpisodeIds(facts ?? [], opts.anchors);
         const includePii = opts.callerScopes.includes('brain:read_pii');
@@ -394,7 +394,7 @@ export class EpisodeLaneService {
         const [facts] = await db.query<[Array<{ id?: unknown; eps?: unknown }>]>(
           FACT_EPISODES_BY_ID_SQL,
           {
-            ids: opts.factIds.map((id) => new StringRecordId(id)),
+            ids: recordIdsOf('knowledge_fact', opts.factIds),
           },
         );
         const anchorByFact = new Map<string, string>();

@@ -18,6 +18,7 @@ import { EntityUpsertService } from './entity-upsert.service';
 import { UserEntityService } from './user-entity.service';
 import { UNKNOWN_START } from './event-time';
 import { stemLangOf } from '../search/internals/stem-lang';
+import { recordIdsOf } from '../db/record-key';
 
 /** Names looked up per turn — the turn's own plus the conversation's. */
 const MAX_NAMES = 16;
@@ -436,8 +437,8 @@ export class MemoryContextService {
     if (ids.length === 0) return [];
     const [rows] = await db.query<
       [Array<{ id: unknown; canonicalName: string; type: string; mergedInto?: unknown }>]
-    >(`SELECT id, canonicalName, type, mergedInto FROM knowledge_entity WHERE id IN $ids`, {
-      ids: ids.map(recordRef),
+    >(`SELECT id, canonicalName, type, mergedInto FROM $ids`, {
+      ids: recordIdsOf('knowledge_entity', ids),
     });
     // Handles follow the lookup order, so a turn's own names come first.
     const byId = new Map((rows ?? []).map((r) => [String(r.id), r]));

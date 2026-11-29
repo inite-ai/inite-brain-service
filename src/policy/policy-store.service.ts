@@ -321,8 +321,7 @@ export class PolicyStoreService {
       queryRows<FactPolicyView>(
         db,
         `SELECT id, predicate, source, trustSnapshot, corroboration, userId
-           FROM knowledge_fact
-          WHERE id INSIDE $ids`,
+           FROM $ids`,
         { ids: ids.map((id) => new StringRecordId(`knowledge_fact:${id}`)) },
       ),
     );

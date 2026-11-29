@@ -42,7 +42,7 @@ function make(opts: { fail?: boolean; predicates?: string[]; own?: string } = {}
       if (sql.includes('in = $own')) {
         return [[{ in: String(params?.own), out: 'knowledge_entity:laptop' }]];
       }
-      if (sql.includes('FROM knowledge_entity')) {
+      if (sql.includes('FROM knowledge_entity') || sql.includes('mergedInto FROM $ids')) {
         return [
           [
             { id: 'knowledge_entity:me', canonicalName: 'Me', type: 'customer' },

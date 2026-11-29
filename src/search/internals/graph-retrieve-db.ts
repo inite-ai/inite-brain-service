@@ -2,6 +2,7 @@ import { Surreal, StringRecordId } from 'surrealdb';
 import type { GraphEntity, GraphFactRow } from './graph-retrieve';
 import { buildEdgeFence } from './edge-fence';
 import { buildLexMatchLeg } from './lex-leg';
+import { recordIdsOf } from '../../db/record-key';
 
 /**
  * The read fence every query here carries (`userReadFence`): tenant-global
@@ -181,7 +182,7 @@ export async function fetchEntitiesByIds(
   fence: GraphReadFence,
 ): Promise<GraphEntity[]> {
   if (ids.length === 0) return [];
-  const rids = ids.map((s) => new StringRecordId(s));
+  const rids = recordIdsOf('knowledge_entity', ids);
   const [rows] = await db.query<
     [
       Array<{
@@ -193,9 +194,8 @@ export async function fetchEntitiesByIds(
     ]
   >(
     `SELECT id, type, canonicalName, externalRefs
-       FROM knowledge_entity
-      WHERE id INSIDE $ids
-        AND mergedInto IS NONE
+       FROM $ids
+      WHERE mergedInto IS NONE
         AND ${fence.clause}`,
     { ids: rids, ...fence.params },
   );

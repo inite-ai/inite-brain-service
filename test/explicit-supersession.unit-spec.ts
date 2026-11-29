@@ -103,7 +103,7 @@ describe('FactResolverService — explicit supersession', () => {
     const close = queries.find((q) => q.sql.includes("status = 'superseded'"))!;
     expect((close.params.ids as unknown[]).map(String)).toEqual(['knowledge_fact:old']);
     expect((close.params.edge_ids as unknown[]).map(String)).toEqual(['knowledge_edge:e9']);
-    expect(close.sql).toContain('UPDATE knowledge_edge SET');
+    expect(close.sql).toContain('UPDATE $edge_ids SET');
     // Closed on both axes (0164): valid time at the new value's day,
     // knowledge time now.
     expect(close.sql).toContain('validUntil = $valid_from');
