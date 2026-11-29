@@ -470,6 +470,74 @@ jobs:
           printf 'PROCESS_ROLE=worker\n' > role-worker.env
           echo "BRAIN_WORKER_REPLICAS=${BRAIN_WORKER_REPLICAS}" >> "$GITHUB_ENV"
           echo "[deploy] workers: ${BRAIN_WORKER_REPLICAS} (http role: ${API_ROLE})"
+
+          # Where the local ONNX models live. With the split, the model host
+          # (PROCESS_ROLE=models, src/model-host.module.ts) loads BGE-M3,
+          # NLI, NER and the cross-encoder ONCE and the api and worker call
+          # it (MODEL_SERVICE_URL) and load none. On 2026-11-29 both of them
+          # loaded all four and the worker crash-looped on its limit. 0
+          # workers keeps the escape hatch whole: one PROCESS_ROLE=all
+          # process with its own models and no model host, as before.
+          #
+          # Budgets. The host (4 vCPU, 16 GB, shared with SurrealDB and other
+          # projects) had 3.9 GB available on 2026-11-29 while the old 4g api
+          # ran and the 3g worker crash-looped, so the three together must fit
+          # clearly inside what api + worker used before: 4.75g of limits
+          # against the 4g single api plus a worker. memory_report prints the
+          # actual usage against each limit after every deploy.
+          #   models 2560m / 1792m: four int8 ONNX sessions, one worker_thread
+          #     each. Weights on disk: BGE-M3 ~570 MB, mDeBERTa NLI ~340 MB,
+          #     reranker ~280 MB, NER ~135 MB, about 1.3 GB. ORT arenas and the
+          #     per-thread V8 heaps add ~0.6-0.8 GB under load, Node ~0.2 GB.
+          #   api 1g / 384m: Node + Nest (~250-300 MB baseline), one pool
+          #     thread for search shaping, the embed LRU (~20 MB) and request
+          #     fan-out; no model.
+          #   worker 1280m / 512m: the same baseline, two pool threads,
+          #     extraction batches, and the per-job speech/PDF decode thread
+          #     (#1012; Whisper-small is loaded only while a recording decodes).
+          #   in-process (escape hatch, rollback onto a pre-models release):
+          #     4g / 1536m each, the budget from before the model host.
+          INPROC_MEM_LIMIT=4g
+          INPROC_MEM_RESERVATION=1536m
+          MODELS_MEM_LIMIT=2560m
+          MODELS_MEM_RESERVATION=1792m
+          if [ "${BRAIN_WORKER_REPLICAS}" -ge 1 ]; then
+            MODELS_REPLICAS=1
+            API_MEM_LIMIT=1g
+            API_MEM_RESERVATION=384m
+            WORKER_MEM_LIMIT=1280m
+            WORKER_MEM_RESERVATION=512m
+            # Models first: compose starts api and worker once the host is
+            # live; they report unready until its models are warm.
+            API_DEPENDS_ON="{ \"${PROJECT_NAME}-models\": { condition: service_healthy } }"
+          else
+            MODELS_REPLICAS=0
+            API_MEM_LIMIT="${INPROC_MEM_LIMIT}"
+            API_MEM_RESERVATION="${INPROC_MEM_RESERVATION}"
+            WORKER_MEM_LIMIT="${INPROC_MEM_LIMIT}"
+            WORKER_MEM_RESERVATION="${INPROC_MEM_RESERVATION}"
+            API_DEPENDS_ON="[]"
+          fi
+          printf 'PROCESS_ROLE=models\n' > role-models.env
+          if [ "${MODELS_REPLICAS}" -ge 1 ]; then
+            # The host's model routes take memory content and it shares the
+            # proxy network with other projects (the scraper reaches brain
+            # only there), so its callers carry a token. One per host, kept
+            # with the rest of the deploy state, so it is stable across
+            # deploys and rollbacks — rotating it mid-rollout would refuse
+            # the calls of whichever side was recreated first.
+            if [ ! -s .model-service-token ]; then
+              ( umask 077; head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > .model-service-token )
+            fi
+            MODEL_SERVICE_TOKEN="$(cat .model-service-token)"
+            for f in role-api.env role-worker.env; do
+              printf 'MODEL_SERVICE_URL=http://%s-models:%s\nMODEL_SERVICE_TOKEN=%s\n' \
+                "${PROJECT_NAME}" "${PORT}" "${MODEL_SERVICE_TOKEN}" >> "$f"
+            done
+            printf 'MODEL_SERVICE_TOKEN=%s\n' "${MODEL_SERVICE_TOKEN}" >> role-models.env
+            chmod 600 role-api.env role-worker.env role-models.env
+          fi
+          echo "[deploy] models: ${MODELS_REPLICAS} model host(s); mem api ${API_MEM_LIMIT}, worker ${WORKER_MEM_LIMIT}, models ${MODELS_MEM_LIMIT}"
           # What the host has, next to what two full Node processes ask of
           # it — the split doubles the baseline RSS (docs/operations.md).
           echo "[deploy] host: $(nproc) cpu, $(awk '/MemTotal/ {printf "%d MiB", $2/1024}' /proc/meminfo 2>/dev/null || echo '? MiB') total, $(awk '/MemAvailable/ {printf "%d MiB", $2/1024}' /proc/meminfo 2>/dev/null || echo '? MiB') available"
@@ -486,12 +554,18 @@ jobs:
           DESIRED_REPLICAS="${BRAIN_REPLICAS}"
           WORKER_SERVICE="${PROJECT_NAME}-worker"
           DESIRED_WORKERS="${BRAIN_WORKER_REPLICAS:-0}"
+          MODELS_SERVICE="${PROJECT_NAME}-models"
+          DESIRED_MODELS="${MODELS_REPLICAS}"
+          INPROC_MEM_LIMIT="${INPROC_MEM_LIMIT}"
+          INPROC_MEM_RESERVATION="${INPROC_MEM_RESERVATION}"
+          MEM_BUDGET="api ${API_MEM_LIMIT} (reserved ${API_MEM_RESERVATION}), worker ${WORKER_MEM_LIMIT} (reserved ${WORKER_MEM_RESERVATION}), models ${MODELS_MEM_LIMIT} (reserved ${MODELS_MEM_RESERVATION})"
           EOF
           tee -a deploy-lib.sh > /dev/null << 'EOF'
 
           # Container ids compose created for the service, running or not.
           replica_ids() { docker-compose ps -q "$SERVICE" 2>/dev/null || true; }
           worker_ids() { docker-compose ps -q "$WORKER_SERVICE" 2>/dev/null || true; }
+          models_ids() { docker-compose ps -q "$MODELS_SERVICE" 2>/dev/null || true; }
 
           # How many of them are actually running. `docker-compose ps` prose
           # is not parsed: one of N being up passed the old grep for "Up".
@@ -509,6 +583,56 @@ jobs:
             if [ -z "$ids" ]; then echo 0; return 0; fi
             n="$(docker inspect -f '{{.State.Status}}' $ids 2>/dev/null | grep -c '^running$' || true)"
             echo "${n:-0}"
+          }
+
+          running_models() {
+            local ids n
+            ids="$(models_ids)"
+            if [ -z "$ids" ]; then echo 0; return 0; fi
+            n="$(docker inspect -f '{{.State.Status}}' $ids 2>/dev/null | grep -c '^running$' || true)"
+            echo "${n:-0}"
+          }
+
+          # Can image $1 run PROCESS_ROLE=models? A release from before the
+          # model host refuses the role at boot, so deploying or rolling
+          # back onto one has to give the models back to the api/worker.
+          image_hosts_models() {
+            docker run --rm --network none --entrypoint node "$1" -e \
+              "process.exit(require('/app/dist/common/process-role.js').isProcessRole('models') ? 0 : 1)" \
+              > /dev/null 2>&1
+          }
+
+          # Every process loads its own models again: no MODEL_SERVICE_URL,
+          # no model host, nothing waiting on it, and the in-process memory
+          # budget on the api and worker (the lines marked brain-mem:inproc).
+          # sed without -i (GNU and BSD disagree on it), keeping the file's mode.
+          edit_in_place() {
+            local f="$1"
+            shift
+            sed "$@" "$f" > "$f.tmp" && cat "$f.tmp" > "$f" && rm -f "$f.tmp"
+          }
+
+          in_process_models() {
+            local f
+            for f in role-api.env role-worker.env; do
+              edit_in_place "$f" -e '/^MODEL_SERVICE_URL=/d' -e '/^MODEL_SERVICE_TOKEN=/d'
+            done
+            edit_in_place docker-compose.yml \
+              -e "s|^\([[:space:]]*mem_limit:\).*\(# brain-mem:inproc\)$|\1 ${INPROC_MEM_LIMIT}  \2|" \
+              -e "s|^\([[:space:]]*mem_reservation:\).*\(# brain-mem:inproc\)$|\1 ${INPROC_MEM_RESERVATION}  \2|" \
+              -e "s|^\([[:space:]]*depends_on:\).*\(# brain-models-dep\)$|\1 []  \2|"
+            edit_in_place deploy-lib.sh -e 's/^DESIRED_MODELS=.*/DESIRED_MODELS="0"/'
+            DESIRED_MODELS=0
+            MEM_BUDGET="api and worker ${INPROC_MEM_LIMIT} each, in-process models; no model host"
+          }
+
+          # The topology image $1 can run: in-process models when it
+          # predates the model host. A no-op without a model host.
+          match_models_topology() {
+            [ "${DESIRED_MODELS:-0}" -ge 1 ] || return 0
+            image_hosts_models "$1" && return 0
+            echo "[deploy] $1 predates PROCESS_ROLE=models — every process loads its own models"
+            in_process_models
           }
 
           # Was this container created from exactly this image reference —
@@ -542,6 +666,15 @@ jobs:
               seen=$((seen + 1))
               replica_runs_image "$cid" "$want" || { echo "[err] worker $cid does not run $want"; return 1; }
             done
+            [ "$seen" -ge 1 ] || return 1
+            # And the model host: its models must be the release's too.
+            [ "${DESIRED_MODELS:-0}" -ge 1 ] || return 0
+            seen=0
+            for cid in $(models_ids); do
+              [ "$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || true)" = "running" ] || continue
+              seen=$((seen + 1))
+              replica_runs_image "$cid" "$want" || { echo "[err] model host $cid does not run $want"; return 1; }
+            done
             [ "$seen" -ge 1 ]
           }
 
@@ -555,11 +688,14 @@ jobs:
           # Wait until EVERY replica answers $2 (path) within $1 seconds.
           # One healthy replica out of N is a failed deploy, not a deploy.
           # Workers are probed too (w1, w2, …): a worker that never becomes
-          # ready is a release whose jobs do not run.
+          # ready is a release whose jobs do not run. So is the model host
+          # (m1): its /ready is green only once every enabled model is warm.
           # Resident memory, limit, restart count and OOM flag of every
-          # brain container (api replicas and workers).
+          # brain container (api replicas, workers, model host), after the
+          # budget they were given.
           memory_report() {
             local ids
+            echo "[mem] budget: ${MEM_BUDGET}"
             ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT_NAME}")"
             [ -n "$ids" ] || return 0
             echo "[mem] container usage / limit:"
@@ -574,11 +710,15 @@ jobs:
             if [ "${DESIRED_WORKERS:-0}" -ge 1 ]; then
               pending="$pending $(seq 1 "$DESIRED_WORKERS" | sed 's/^/w/')"
             fi
+            if [ "${DESIRED_MODELS:-0}" -ge 1 ]; then
+              pending="$pending $(seq 1 "$DESIRED_MODELS" | sed 's/^/m/')"
+            fi
             while [ "$SECONDS" -lt "$deadline" ]; do
               still=""
               for i in $pending; do
                 case "$i" in
                   w*) probe_replica "${i#w}" "$path" "$WORKER_SERVICE" || still="$still $i" ;;
+                  m*) probe_replica "${i#m}" "$path" "$MODELS_SERVICE" || still="$still $i" ;;
                   *) probe_replica "$i" "$path" || still="$still $i" ;;
                 esac
               done
@@ -780,11 +920,11 @@ jobs:
                 - AUTH_SERVICE_JWKS_URL=https://auth.inite.ai/.well-known/jwks.json
                 - AUTH_SERVICE_AUDIENCE=brain
                 # Canonical public URL. Two things read it: the RFC 9728
-                # discovery document (the `resource` identifier it
+                # discovery document (the "resource" identifier it
                 # advertises) and JWKS verification, which accepts this URL
-                # and `<url>/mcp` as audiences alongside the vertical name.
+                # and "<url>/mcp" as audiences alongside the vertical name.
                 # An MCP client that asks for a token with RFC 8707
-                # `resource=` gets `aud = <that URL>`; without this set,
+                # "resource=" gets "aud = <that URL>"; without this set,
                 # the derived audience list is just "brain" and every such
                 # token is rejected.
                 - BRAIN_PUBLIC_URL=https://brain.inite.ai
@@ -795,7 +935,7 @@ jobs:
                 # bucket — the mechanism behind the 2026-09-10 outage,
                 # where the health probe and the internet were counted
                 # together until the edge pulled the only replica out of
-                # rotation. `1` believes exactly the address Traefik
+                # rotation. "1" believes exactly the address Traefik
                 # appended and nothing a client can set.
                 - TRUST_PROXY=1
                 # Required: JwksService refuses to boot in production when JWKS
@@ -911,8 +1051,8 @@ jobs:
                 # Deliberately NOT set (default off): DOCUMENT_ALLOW_UNGROUNDED_
                 # EXTERNAL (security opt-in — lets external indexers stage
                 # unverifiable spans). With no COHERE_API_KEY the local
-                # cross-encoder serves rerank; only the api role warms it
-                # (process-role.ts roleWarmsAtBoot).
+                # cross-encoder serves rerank, from the model host (or, with
+                # no workers, in-process on the api; roleWarmsAtBoot).
                 # ── Hybrid pipeline knobs ────────────────────────────────
                 # Chat router (Sprints 1-4.5): cache, embedding hints,
                 # collapse cache, intent classification, skip gate.
@@ -1114,15 +1254,21 @@ jobs:
                 timeout: 5s
                 retries: 5
                 start_period: 30s
-              # Resource ceilings: local ONNX (BGE-M3 / NER) + worker pool
-              # + LLM fan-out can balloon RSS. Without a cap an unbounded
-              # container can OOM the shared host / trip the kernel OOM
-              # killer mid-job. Raised 2g -> 4g for the enablement wave,
-              # when one process held every local model (BGE-M3, NLI, NER
-              # and the cross-encoder, which serves rerank whenever no
-              # Cohere key is set).
-              mem_limit: 4g
-              mem_reservation: 1536m
+              # The model host first (when there is one). Inherited by the
+              # worker; the host itself overrides it. The marker lets a
+              # rollback onto a pre-models release drop it (deploy-lib.sh
+              # in_process_models).
+              depends_on: ${API_DEPENDS_ON}  # brain-models-dep
+              # Resource ceilings. Without a cap an unbounded container can
+              # OOM the shared host / trip the kernel OOM killer mid-job.
+              # With the model host this process holds no model and gets a
+              # Node-sized budget; with in-process models (no workers, or a
+              # rollback onto a release before the model host) the 4g it
+              # had when one process held BGE-M3, NLI, NER and the
+              # cross-encoder. Numbers and their derivation: the topology
+              # block above.
+              mem_limit: ${API_MEM_LIMIT}  # brain-mem:inproc
+              mem_reservation: ${API_MEM_RESERVATION}  # brain-mem:inproc
               cpus: 2.0
               pids_limit: 512
               networks:
@@ -1143,15 +1289,40 @@ jobs:
                 - ./role-worker.env
               labels:
                 - "traefik.enable=false"
-              # Same budget class as the api replica: the worker warms
-              # BGE-M3, NLI and NER and then runs extraction batches on
-              # top. 3g was measured too small on 2026-11-29 — with all
-              # four models warming (the reranker included) the kernel
-              # killed it on its limit every ~35 s, before /ready.
-              mem_limit: 4g
-              mem_reservation: 1536m
+              # Node-sized with the model host (it holds no model), the
+              # in-process budget otherwise: 3g was measured too small on
+              # 2026-11-29 for a worker warming all four models — the
+              # kernel killed it on its limit every ~35 s, before /ready.
+              mem_limit: ${WORKER_MEM_LIMIT}  # brain-mem:inproc
+              mem_reservation: ${WORKER_MEM_RESERVATION}  # brain-mem:inproc
               cpus: 2.0
               cpu_shares: 512
+
+            # The model host (PROCESS_ROLE=models, src/model-host.module.ts):
+            # BGE-M3, NLI, NER and the cross-encoder, each in its own
+            # worker_thread, loaded ONCE per host and served to the api and
+            # worker over HTTP (MODEL_SERVICE_URL in their role files). No
+            # job loop, crons or edge route. It stays on the proxy network
+            # only so the scraper can reach /metrics; its model routes need
+            # MODEL_SERVICE_TOKEN. Scaled to 0 with the workers: the escape
+            # hatch keeps its own models.
+            ${PROJECT_NAME}-models:
+              <<: *brain
+              deploy:
+                replicas: ${MODELS_REPLICAS}
+              env_file:
+                - ./enablement.env
+                - ./role-models.env
+              labels:
+                - "traefik.enable=false"
+              # Depends on nothing (the api's dependency on THIS service
+              # would otherwise be merged in).
+              depends_on: []
+              # Four int8 ONNX sessions — the derivation is in the topology
+              # block above; memory_report prints the actual.
+              mem_limit: ${MODELS_MEM_LIMIT}
+              mem_reservation: ${MODELS_MEM_RESERVATION}
+              cpus: 2.0
 
           volumes:
             brain-model-cache:
@@ -1163,14 +1334,19 @@ jobs:
 
           if [ "${ACTION}" = "restart" ]; then
             echo "[deploy] restart only"
+            # The model host first, so the others come back to warm models.
+            if [ "$(running_models)" -ge 1 ]; then docker-compose restart "${PROJECT_NAME}-models"; fi
             docker-compose restart "${PROJECT_NAME}" "${PROJECT_NAME}-worker"
           else
             echo "[deploy] pulling image..."
             docker-compose pull "${PROJECT_NAME}"
+            # A (manual rollback) target from before the model host cannot
+            # run PROCESS_ROLE=models: give the models back to the processes.
+            match_models_topology "${IMAGE_REF}"
             echo "[deploy] up -d (${BRAIN_REPLICAS} replica(s))"
             # --scale as well as deploy.replicas: the replicas key is
             # honoured by compose v2 and ignored by v1, the flag by both.
-            docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${BRAIN_REPLICAS}" --scale "${PROJECT_NAME}-worker=${BRAIN_WORKER_REPLICAS}"
+            docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${BRAIN_REPLICAS}" --scale "${PROJECT_NAME}-worker=${BRAIN_WORKER_REPLICAS}" --scale "${PROJECT_NAME}-models=${DESIRED_MODELS}"
           fi
 
           # Wait for the FULL desired count, not for "something is up".
@@ -1196,6 +1372,14 @@ jobs:
             exit 1
           fi
           echo "[ok] ${workers}/${BRAIN_WORKER_REPLICAS} worker(s) are up"
+          models="$(running_models)"
+          if [ "$models" -lt "${DESIRED_MODELS}" ]; then
+            echo "[err] only ${models}/${DESIRED_MODELS} model host(s) started"
+            docker-compose ps
+            docker-compose logs --tail=100 "${PROJECT_NAME}-models"
+            exit 1
+          fi
+          echo "[ok] ${models}/${DESIRED_MODELS} model host(s) up"
 
           # Identity check: the containers actually running must be THIS
           # run's image. Anything else means another run has replaced them
@@ -1229,6 +1413,7 @@ jobs:
           docker-compose ps
           docker-compose logs --tail=120 "${PROJECT_NAME}"
           docker-compose logs --tail=120 "${PROJECT_NAME}-worker" || true
+          docker-compose logs --tail=120 "${PROJECT_NAME}-models" || true
           exit 1
 
       - name: Internal readiness gate
@@ -1244,7 +1429,7 @@ jobs:
           # (the model cache volume is what keeps that budget realistic once
           # replicas share it); each probe is bounded as well as the window.
           if await_all_replicas 300 /ready; then
-            echo "[ok] all ${DESIRED_REPLICAS} replica(s) READY (db + scoped authorization + primary embedder)"
+            echo "[ok] all ${DESIRED_REPLICAS} replica(s) READY (db + scoped authorization + primary embedder), model host(s): ${DESIRED_MODELS:-0}"
             # Resident memory per container once warm: the numbers the
             # mem_limit budget is set from.
             memory_report || true
@@ -1252,7 +1437,9 @@ jobs:
           fi
           echo "[err] /ready never went green on every replica within the readiness window."
           echo "[err] Inspect scoped DB credentials and primary embedder warmup logs; do not start reindex until /ready is 200."
+          echo "[err] With a model host, its /ready body names the model that is not warm: docker-compose exec -T ${PROJECT_NAME}-models wget -qO- http://localhost:${PORT}/ready"
           docker-compose ps
+          docker-compose logs --tail=60 "${PROJECT_NAME}-models" || true
           # A container the kernel keeps killing on its memory limit looks
           # like "never ready" from the probe; say so plainly (2026-11-29:
           # the worker restarted 23 times on its limit, ~35 s apart).
@@ -1462,7 +1649,10 @@ jobs:
           echo "[rollback] $CURRENT -> $TARGET"
           sed -i "s|^\([[:space:]]*image:\).*|\1 ${TARGET}|" docker-compose.yml
           docker-compose pull "${PROJECT_NAME}"
-          docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${DESIRED_REPLICAS}" --scale "${PROJECT_NAME}-worker=${DESIRED_WORKERS:-0}"
+          # The known-good release may predate the model host: then every
+          # process loads its own models again, on the in-process budget.
+          match_models_topology "${TARGET}"
+          docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${DESIRED_REPLICAS}" --scale "${PROJECT_NAME}-worker=${DESIRED_WORKERS:-0}" --scale "${PROJECT_NAME}-models=${DESIRED_MODELS:-0}"
 
           # A rollback that is not itself verified is just a second
           # unverified deploy — and one ready replica out of N is not a
@@ -1476,4 +1666,5 @@ jobs:
           docker-compose ps
           docker-compose logs --tail=120 "${PROJECT_NAME}"
           docker-compose logs --tail=120 "${PROJECT_NAME}-worker" || true
+          docker-compose logs --tail=120 "${PROJECT_NAME}-models" || true
           exit 1
