@@ -15,7 +15,7 @@
  *     never boots framework code: this file loads ONLY the pure helpers
  *     in ./label-propagation.
  *
- * Determinism: labelPropagation is pure and deterministic, so this
+ * Determinism: labelPropagationFromEdges is pure and deterministic, so this
  * off-thread path produces identical clusters to the in-thread fallback
  * in CommunityBuilderService.
  */
@@ -53,11 +53,11 @@ async function loadLabelPropagation(): Promise<LabelPropagationModule> {
 
 export async function run(input: unknown): Promise<{ clusters: string[][] }> {
   const { edges, maxIterations } = (input ?? {}) as LabelPropagationWorkerInput;
-  const { buildAdjacency, labelPropagation } = await loadLabelPropagation();
-  const adjacency = buildAdjacency(Array.isArray(edges) ? edges : []);
+  const { labelPropagationFromEdges } = await loadLabelPropagation();
+  const list = Array.isArray(edges) ? edges : [];
   const clusters =
     typeof maxIterations === 'number'
-      ? labelPropagation(adjacency, maxIterations)
-      : labelPropagation(adjacency);
+      ? labelPropagationFromEdges(list, maxIterations)
+      : labelPropagationFromEdges(list);
   return { clusters };
 }
