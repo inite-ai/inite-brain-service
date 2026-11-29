@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { countJsonTokens } from '../../common/token-counter';
+import { countJsonTokens, countTokens, joinedJsonArrayTokens } from '../../common/token-counter';
 import type { SearchDto } from '../dto/search.dto';
 import type { SearchHit } from '../search.types';
 import type { SearchTuning } from '../retrieval-profile';
@@ -169,26 +169,28 @@ export function tokenCountWorkerModulePath(): string {
 }
 
 /**
- * Per-hit token counts (+1 per hit for the array comma). Serialisation
- * happens on the main thread either way; for large hit lists the
- * tiktoken encoding — the actual CPU hog — batches out to the worker
- * pool with a short acquire timeout. ANY offload failure (pool busy,
- * disabled, shutting down, worker error, malformed reply) falls back
- * to the existing synchronous loop, so shaping never degrades and the
- * request path never parks behind long CPU-bound jobs.
+ * Per-hit JSON text and token count (+1 per hit for the array comma).
+ * Serialisation happens on the main thread either way, once; for large
+ * hit lists the tiktoken encoding — the actual CPU hog — batches out to
+ * the worker pool with a short acquire timeout. ANY offload failure (pool
+ * busy, disabled, shutting down, worker error, malformed reply) falls
+ * back to the existing synchronous loop, so shaping never degrades and
+ * the request path never parks behind long CPU-bound jobs.
  */
 async function countHitTokens(
   results: SearchHit[],
   pool?: TokenCountPool,
   tuning?: ShapingTuning,
-): Promise<number[]> {
-  const syncCounts = () => results.map((hit) => countJsonTokens(hit) + 1);
+): Promise<{ texts: string[]; counts: number[] }> {
+  const texts = results.map((hit) => JSON.stringify(hit));
+  // countTokens(JSON.stringify(hit)) is countJsonTokens(hit), on the
+  // string already made.
+  const syncCounts = () => ({ texts, counts: texts.map((t) => countTokens(t) + 1) });
   const offloadEnabled = tuning?.tokenCountOffload ?? true;
   const minHits = tuning?.tokenOffloadMinHits ?? OFFLOAD_MIN_HITS_DEFAULT;
   if (!pool || !offloadEnabled || results.length < minHits || !pool.enabled()) {
     return syncCounts();
   }
-  const texts = results.map((hit) => JSON.stringify(hit));
   try {
     const out = await pool.run<{ counts: number[] }>(
       tokenCountWorkerModulePath(),
@@ -199,7 +201,7 @@ async function countHitTokens(
     if (!Array.isArray(counts) || counts.length !== results.length) {
       return syncCounts();
     }
-    return counts.map((c) => c + 1);
+    return { texts, counts: counts.map((c) => c + 1) };
   } catch {
     return syncCounts();
   }
@@ -271,7 +273,7 @@ export async function applyOutputShaping(
     // the budget stays a hard ceiling. The per-hit encodes batch out
     // to the worker pool for large lists (sync fallback inside).
     const envelopeTokens = countJsonTokens({ results: [] });
-    const perHit = await countHitTokens(results, pool, tuning);
+    const { texts, counts: perHit } = await countHitTokens(results, pool, tuning);
     let used = envelopeTokens;
     let keep = 0;
     for (const hitTokens of perHit) {
@@ -280,11 +282,20 @@ export async function applyOutputShaping(
       keep += 1;
     }
     results = results.slice(0, keep);
-    // Safety net for the non-compositional corner: verify the joined
-    // encoding once; in the rare over-budget case trim the tail —
-    // bounded by the estimate error (a hit or two), not by N.
-    while (results.length > 0 && countJsonTokens({ results }) > budget) {
-      results.pop();
+    // Safety net for the non-compositional corner: in the rare over-budget
+    // case trim the tail — bounded by the estimate error (a hit or two),
+    // not by N. The joined count comes from the per-hit counts plus the
+    // few-byte junction pieces (joinedJsonArrayTokens, exact); the whole
+    // payload is re-encoded only when that says it is over the budget, or
+    // when a hit's edges are outside the shape the count is proven for.
+    const joined = joinedJsonArrayTokens(
+      'results',
+      texts.slice(0, keep).map((text, i) => ({ text, tokens: perHit[i]! - 1 })),
+    );
+    if (joined === undefined || joined > budget) {
+      while (results.length > 0 && countJsonTokens({ results }) > budget) {
+        results.pop();
+      }
     }
   }
   return results;

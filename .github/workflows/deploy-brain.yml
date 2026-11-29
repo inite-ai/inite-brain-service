@@ -418,6 +418,7 @@ jobs:
           # How many identical containers of this service to run. Repo
           # variable, empty ⇒ 1. Every check below counts against it.
           BRAIN_REPLICAS: ${{ vars.BRAIN_REPLICAS }}
+          BRAIN_WORKER_REPLICAS: ${{ vars.BRAIN_WORKER_REPLICAS }}
           # root (default) or namespace — see SURREALDB_AUTH_LEVEL in the
           # compose below. An env entry, not an inline expression: a `${{ }}`
           # inside the run script makes the whole script one expression,
@@ -453,6 +454,26 @@ jobs:
           echo "BRAIN_REPLICAS=${BRAIN_REPLICAS}" >> "$GITHUB_ENV"
           echo "[deploy] replicas: ${BRAIN_REPLICAS}"
 
+          # API / worker split. The HTTP replicas run PROCESS_ROLE=api: no
+          # job claiming, so dreams, communities, extraction and calibration
+          # never share an event loop with a request again. The worker
+          # service (no edge route) runs the queue loop, the crons and the
+          # worker_threads pool. 0 workers is the escape hatch: the HTTP
+          # replicas go back to PROCESS_ROLE=all and run everything, as
+          # before — never api with nobody claiming jobs.
+          BRAIN_WORKER_REPLICAS="${BRAIN_WORKER_REPLICAS:-1}"
+          case "${BRAIN_WORKER_REPLICAS}" in
+            ''|*[!0-9]*) echo "[err] BRAIN_WORKER_REPLICAS must be a non-negative integer, got '${BRAIN_WORKER_REPLICAS}'"; exit 1 ;;
+          esac
+          if [ "${BRAIN_WORKER_REPLICAS}" -ge 1 ]; then API_ROLE=api; else API_ROLE=all; fi
+          printf 'PROCESS_ROLE=%s\n' "${API_ROLE}" > role-api.env
+          printf 'PROCESS_ROLE=worker\n' > role-worker.env
+          echo "BRAIN_WORKER_REPLICAS=${BRAIN_WORKER_REPLICAS}" >> "$GITHUB_ENV"
+          echo "[deploy] workers: ${BRAIN_WORKER_REPLICAS} (http role: ${API_ROLE})"
+          # What the host has, next to what two full Node processes ask of
+          # it — the split doubles the baseline RSS (docs/operations.md).
+          echo "[deploy] host: $(nproc) cpu, $(awk '/MemTotal/ {printf "%d MiB", $2/1024}' /proc/meminfo 2>/dev/null || echo '? MiB') total, $(awk '/MemAvailable/ {printf "%d MiB", $2/1024}' /proc/meminfo 2>/dev/null || echo '? MiB') available"
+
           # Replica-aware helpers, shared by this job's later steps and by
           # finalize (same host, same directory). Generated rather than
           # repeated six times: every check has to count or iterate now
@@ -463,17 +484,28 @@ jobs:
           SERVICE="${PROJECT_NAME}"
           SERVICE_PORT="${PORT}"
           DESIRED_REPLICAS="${BRAIN_REPLICAS}"
+          WORKER_SERVICE="${PROJECT_NAME}-worker"
+          DESIRED_WORKERS="${BRAIN_WORKER_REPLICAS:-0}"
           EOF
           tee -a deploy-lib.sh > /dev/null << 'EOF'
 
           # Container ids compose created for the service, running or not.
           replica_ids() { docker-compose ps -q "$SERVICE" 2>/dev/null || true; }
+          worker_ids() { docker-compose ps -q "$WORKER_SERVICE" 2>/dev/null || true; }
 
           # How many of them are actually running. `docker-compose ps` prose
           # is not parsed: one of N being up passed the old grep for "Up".
           running_replicas() {
             local ids n
             ids="$(replica_ids)"
+            if [ -z "$ids" ]; then echo 0; return 0; fi
+            n="$(docker inspect -f '{{.State.Status}}' $ids 2>/dev/null | grep -c '^running$' || true)"
+            echo "${n:-0}"
+          }
+
+          running_workers() {
+            local ids n
+            ids="$(worker_ids)"
             if [ -z "$ids" ]; then echo 0; return 0; fi
             n="$(docker inspect -f '{{.State.Status}}' $ids 2>/dev/null | grep -c '^running$' || true)"
             echo "${n:-0}"
@@ -500,25 +532,44 @@ jobs:
               seen=$((seen + 1))
               replica_runs_image "$cid" "$want" || { echo "[err] replica $cid does not run $want"; return 1; }
             done
+            [ "$seen" -ge 1 ] || return 1
+            # The worker containers are the same release: a worker left on
+            # the old image would run the new schema's jobs with old code.
+            [ "${DESIRED_WORKERS:-0}" -ge 1 ] || return 0
+            seen=0
+            for cid in $(worker_ids); do
+              [ "$(docker inspect -f '{{.State.Status}}' "$cid" 2>/dev/null || true)" = "running" ] || continue
+              seen=$((seen + 1))
+              replica_runs_image "$cid" "$want" || { echo "[err] worker $cid does not run $want"; return 1; }
+            done
             [ "$seen" -ge 1 ]
           }
 
-          # HTTP probe inside replica index $1 (1-based), path $2.
+          # HTTP probe inside replica index $1 (1-based), path $2; $3 picks
+          # the service (the HTTP replicas by default).
           probe_replica() {
-            timeout 15s docker-compose exec -T --index="$1" "$SERVICE" \
+            timeout 15s docker-compose exec -T --index="$1" "${3:-$SERVICE}" \
               wget -T 12 -qO- "http://localhost:${SERVICE_PORT}$2" > /dev/null 2>&1
           }
 
           # Wait until EVERY replica answers $2 (path) within $1 seconds.
           # One healthy replica out of N is a failed deploy, not a deploy.
+          # Workers are probed too (w1, w2, …): a worker that never becomes
+          # ready is a release whose jobs do not run.
           await_all_replicas() {
             local budget="$1" path="$2" deadline pending still i
             deadline=$((SECONDS + budget))
             pending="$(seq 1 "$DESIRED_REPLICAS")"
+            if [ "${DESIRED_WORKERS:-0}" -ge 1 ]; then
+              pending="$pending $(seq 1 "$DESIRED_WORKERS" | sed 's/^/w/')"
+            fi
             while [ "$SECONDS" -lt "$deadline" ]; do
               still=""
               for i in $pending; do
-                probe_replica "$i" "$path" || still="$still $i"
+                case "$i" in
+                  w*) probe_replica "${i#w}" "$path" "$WORKER_SERVICE" || still="$still $i" ;;
+                  *) probe_replica "$i" "$path" || still="$still $i" ;;
+                esac
               done
               pending="$still"
               if [ -z "$(echo $pending)" ]; then return 0; fi
@@ -638,7 +689,10 @@ jobs:
           # pool tries to sign in.
           tee docker-compose.yml > /dev/null << EOF
           services:
-            ${PROJECT_NAME}:
+            # The HTTP replicas. Anchored: the worker service below is this
+            # same container definition with a different role, no edge
+            # route and its own resource ceilings.
+            ${PROJECT_NAME}: &brain
               image: ${IMAGE_REF}
               # No container_name: it pins the service to exactly one
               # container and makes \`--scale\` / replicas an error. Compose
@@ -855,6 +909,9 @@ jobs:
                 - CHAT_ROUTE_HINT_SIMILARITY=0.4
                 - CHAT_ROUTE_HINT_MAX=3
                 - CHAT_ROUTE_INTENT_CONFIDENCE_FLOOR=0.85
+                # Pinned on BOTH roles: extraction (worker) grounds
+                # open-vocabulary values through the same NLI model
+                # (extractor-runner groundOpenValues), not only chat routing.
                 - CHAT_ROUTE_NLI_ENABLED=true
                 - CHAT_ROUTE_NLI_ASK_THRESHOLD=0.6
                 # Extractor (Sprints E1-E7): cache, local predicate select,
@@ -949,13 +1006,10 @@ jobs:
                 - WORKER_LOOP_LEASE_RENEW_MS=30000
                 - JOB_RUN_MAX_ATTEMPTS=3
                 - JOB_RUN_BACKOFF_BASE_MS=30000
-                # CPU-bound dispatcher pool. Disabled (size=0) because
-                # no current handler is registered as cpuBound — the
-                # scaffolding is there for future heavy jobs (multi-pass
-                # extractor offload, batch normalisation). Flip to 2+
-                # when a handler opts in via register({ cpuBound: true,
-                # workerModule: __dirname + '/X.worker-job.js' }).
-                - JOB_WORKER_POOL_SIZE=0
+                # JOB_WORKER_POOL_SIZE is not pinned: PROCESS_ROLE=api
+                # turns the worker_threads pool off on the HTTP replicas,
+                # and the worker service keeps the reader's default (2)
+                # for community label propagation and other offloads.
               # Full-enablement feature-flag set (2026-09 wave) — written
               # by the "Write enablement env file" step above. Kept OUT of
               # this heredoc deliberately: the run script contains GitHub
@@ -966,6 +1020,8 @@ jobs:
               # env_file on key collision.
               env_file:
                 - ./enablement.env
+                # PROCESS_ROLE, written next to enablement.env above.
+                - ./role-api.env
               volumes:
                 # ONNX model cache (TRANSFORMERS_CACHE / HF_HOME /
                 # XDG_CACHE_HOME all point at /app/.cache in the image).
@@ -1061,6 +1117,25 @@ jobs:
                 - traefik-global
                 - default
 
+            # Queue loop, crons and the worker_threads pool. No edge route:
+            # its HTTP server exists for the healthcheck, the deploy's
+            # readiness gate and /metrics. Lower CPU weight than the HTTP
+            # replicas, so a busy night of dreams yields to requests when
+            # both want the same cores.
+            ${PROJECT_NAME}-worker:
+              <<: *brain
+              deploy:
+                replicas: ${BRAIN_WORKER_REPLICAS:-1}
+              env_file:
+                - ./enablement.env
+                - ./role-worker.env
+              labels:
+                - "traefik.enable=false"
+              mem_limit: 3g
+              mem_reservation: 1g
+              cpus: 2.0
+              cpu_shares: 512
+
           volumes:
             brain-model-cache:
 
@@ -1071,14 +1146,14 @@ jobs:
 
           if [ "${ACTION}" = "restart" ]; then
             echo "[deploy] restart only"
-            docker-compose restart "${PROJECT_NAME}"
+            docker-compose restart "${PROJECT_NAME}" "${PROJECT_NAME}-worker"
           else
             echo "[deploy] pulling image..."
             docker-compose pull "${PROJECT_NAME}"
             echo "[deploy] up -d (${BRAIN_REPLICAS} replica(s))"
             # --scale as well as deploy.replicas: the replicas key is
             # honoured by compose v2 and ignored by v1, the flag by both.
-            docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${BRAIN_REPLICAS}"
+            docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${BRAIN_REPLICAS}" --scale "${PROJECT_NAME}-worker=${BRAIN_WORKER_REPLICAS}"
           fi
 
           # Wait for the FULL desired count, not for "something is up".
@@ -1096,6 +1171,14 @@ jobs:
             docker-compose logs --tail=100 "${PROJECT_NAME}"
             exit 1
           fi
+          workers="$(running_workers)"
+          if [ "$workers" -lt "${BRAIN_WORKER_REPLICAS}" ]; then
+            echo "[err] only ${workers}/${BRAIN_WORKER_REPLICAS} worker(s) started"
+            docker-compose ps
+            docker-compose logs --tail=100 "${PROJECT_NAME}-worker"
+            exit 1
+          fi
+          echo "[ok] ${workers}/${BRAIN_WORKER_REPLICAS} worker(s) are up"
 
           # Identity check: the containers actually running must be THIS
           # run's image. Anything else means another run has replaced them
@@ -1128,6 +1211,7 @@ jobs:
           echo "[err] internal health never responded on every replica"
           docker-compose ps
           docker-compose logs --tail=120 "${PROJECT_NAME}"
+          docker-compose logs --tail=120 "${PROJECT_NAME}-worker" || true
           exit 1
 
       - name: Internal readiness gate
@@ -1354,7 +1438,7 @@ jobs:
           echo "[rollback] $CURRENT -> $TARGET"
           sed -i "s|^\([[:space:]]*image:\).*|\1 ${TARGET}|" docker-compose.yml
           docker-compose pull "${PROJECT_NAME}"
-          docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${DESIRED_REPLICAS}"
+          docker-compose up -d --remove-orphans --scale "${PROJECT_NAME}=${DESIRED_REPLICAS}" --scale "${PROJECT_NAME}-worker=${DESIRED_WORKERS:-0}"
 
           # A rollback that is not itself verified is just a second
           # unverified deploy — and one ready replica out of N is not a
@@ -1367,4 +1451,5 @@ jobs:
           echo "[rollback] FAILED — the rolled-back image did not become ready either."
           docker-compose ps
           docker-compose logs --tail=120 "${PROJECT_NAME}"
+          docker-compose logs --tail=120 "${PROJECT_NAME}-worker" || true
           exit 1

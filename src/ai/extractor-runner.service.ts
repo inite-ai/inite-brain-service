@@ -26,7 +26,7 @@ import { providerSideFailure } from './openai-client';
 import { IntentClassifierService } from '../admin/intent-classifier.service';
 import type { ExtractedFact } from './extractor-internals/types';
 import {
-  valueCheck,
+  valueChecker,
   valueHypothesis,
   valuePremise,
   valueStands,
@@ -433,7 +433,8 @@ export class ExtractorRunnerService {
     const { facts, entities, trimmed, context } = args;
     if (facts.length === 0) return facts;
     const premise = valuePremise(trimmed, context);
-    const checks = facts.map((f) => valueCheck(premise, f.object));
+    const check = valueChecker(premise);
+    const checks = facts.map((f) => check(f.object));
     const judged = facts.flatMap((f, i) => (checks[i] === 'reject' ? [] : [i]));
     const labels = this.nli
       ? await this.nli.nli(

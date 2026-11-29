@@ -4,6 +4,7 @@ import type { EmbedderService } from '../../ai/embedder.service';
 import type { FactRow } from './types';
 import type { SearchTuning } from '../retrieval-profile';
 import { buildEdgeFence, type EdgeFence } from './edge-fence';
+import { exactScanSql, hydrateInScanOrder } from './vector-scan';
 import { knnIndexUsable, knnOperatorDropped, noteKnnOperatorDropped } from '../../db/knn-index';
 
 /** The index the fact vector leg rides; named here for the diagnostic. */
@@ -93,27 +94,16 @@ export async function runVectorLeg({
       logger?.warn(`hnsw vector leg fell back to full scan: ${(e as Error).message}`);
     }
   }
-  const sql = `
-      SELECT
-        id, entityId, predicate, predicateAlias, object, objectMeta, confidence,
-        validFrom, validUntil, expectedUntil, recordedAt, retractedAt, status, truth, source,
-        trustSnapshot, corroboration, userId, lang,
-        entityId.{id, type, canonicalName, externalRefs, mergedInto} AS entity,
-        ${combinedGraphProjection(tuning.combinedVectorGraph, edgeFence)}
-        vector::similarity::cosine(embedding, $q) AS simScore
-      FROM knowledge_fact
-      WHERE embedding != NONE AND array::len(embedding) = array::len($q)
-        ${baseWhere.sql}
-      ORDER BY simScore DESC
-      LIMIT $k
-    `;
-  const [rows] = await db.query<[FactRow[]]>(sql, {
-    ...baseWhere.params,
-    ...(tuning.combinedVectorGraph ? edgeFence.params : {}),
-    q: queryEmbedding,
-    k,
-  });
-  return (rows as FactRow[]) ?? [];
+  const results = await db.query<unknown[]>(
+    exactScanSql(combinedGraphProjection(tuning.combinedVectorGraph, edgeFence), baseWhere.sql),
+    {
+      ...baseWhere.params,
+      ...(tuning.combinedVectorGraph ? edgeFence.params : {}),
+      q: queryEmbedding,
+      k,
+    },
+  );
+  return hydrateInScanOrder(results[1], results[2]);
 }
 
 /**

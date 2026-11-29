@@ -9,6 +9,7 @@ import {
   isValueWordGrounded,
   numberClash,
   valueCheck,
+  valueChecker,
   statedDates,
   withoutStatedDates,
   valueHypothesis,
@@ -53,6 +54,43 @@ describe('value check — rules', () => {
     expect(statedDates('Abrimos em 10 de abril de 2026.')).toContain('2026-04-10');
     // A relative expression names no date.
     expect(statedDates('Let us meet next Tuesday.').size).toBe(0);
+  });
+
+  it('a checker bound to one premise gives the same verdicts and parses its dates once', () => {
+    const said =
+      'We introduced personalized tours on April 10, 2026, moved to port 8443 in May 2026, ' +
+      "and I'm not seeing anyone. My team lead is Marta now.";
+    const values = [
+      'personalized tours, introduced 2026-04-10',
+      'personalized tours, introduced 2026-05-10',
+      'port moved 2026-05',
+      '8080',
+      '8443',
+      '2026-11-10',
+      'single',
+      'Marta',
+      'launch on 2026-04-10 and again 2026-06-01',
+    ];
+    let parses = 0;
+    const counting = (text: string) => {
+      parses++;
+      return statedDates(text);
+    };
+    const check = valueChecker(said, counting);
+    expect(values.map((v) => check(v))).toEqual(values.map((v) => valueCheck(said, v)));
+    expect(parses).toBe(1);
+    // No value embeds a date: the premise is never parsed.
+    let none = 0;
+    const lazy = valueChecker(said, (t) => {
+      none++;
+      return statedDates(t);
+    });
+    expect(['8443', 'single', 'Marta'].map((v) => lazy(v))).toEqual([
+      'not_contradicted',
+      'entailed',
+      'not_contradicted',
+    ]);
+    expect(none).toBe(0);
   });
 
   it('words present: stands unless contradicted; otherwise only if entailed; no model: kept', () => {

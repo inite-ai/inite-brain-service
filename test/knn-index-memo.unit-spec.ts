@@ -174,14 +174,17 @@ describe('search vector leg with the memo', () => {
     const { logger, errors } = recordingLogger();
     // 3.3 answers a KNN over a missing index with NO rows, which reads as
     // "nothing matched"; the probe runs first so that shape never decides.
-    const first = tenantDb([INFO_TABLE_NO_INDEX, [[{ id: 'f9', simScore: 0.91 }]]]);
+    const first = tenantDb([
+      INFO_TABLE_NO_INDEX,
+      [null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.91 }]],
+    ]);
     expect(await runVectorLeg(legArgs(first, logger))).toEqual([{ id: 'f9', simScore: 0.91 }]);
     expect(first.calls).toHaveLength(2);
     expect(first.calls[1]).toContain('vector::similarity::cosine');
     expect(errors).toHaveLength(1);
 
     // Same tenant, another pooled connection: one statement, no diagnostics.
-    const second = tenantDb([[[{ id: 'f9', simScore: 0.91 }]]]);
+    const second = tenantDb([[null, [{ id: 'f9' }], [{ id: 'f9', simScore: 0.91 }]]]);
     expect(await runVectorLeg(legArgs(second, logger))).toEqual([{ id: 'f9', simScore: 0.91 }]);
     expect(second.calls).toHaveLength(1);
     expect(second.calls[0]).toContain('vector::similarity::cosine');
