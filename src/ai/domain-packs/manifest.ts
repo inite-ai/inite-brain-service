@@ -1,8 +1,6 @@
 import type { ExtractionProfile, PredicateDefinition } from '../predicate-registry-internals/types';
 import { DERIVED_REPRESENTATION_KINDS, EVIDENCE_MODALITIES } from '../../common/evidence-taxonomy';
 
-export type { ExtractionProfile, ExtractionExample } from '../predicate-registry-internals/types';
-
 /**
  * Domain Pack standard (docs/domain-packs.md).
  *
@@ -256,28 +254,27 @@ export type PackToolSpec = PackQueryToolSpec | PackExternalToolSpec;
 // Everything is DECLARATIVE DATA — no code, no templates.
 
 export const PACK_SOURCE_KINDS = ['mcp', 'native', 'external'] as const;
-export type PackSourceKind = (typeof PACK_SOURCE_KINDS)[number];
 
 export const PACK_SOURCE_SHAPES = ['document', 'conversation', 'binary', 'structure'] as const;
 export type PackSourceShape = (typeof PACK_SOURCE_SHAPES)[number];
 
 export const PACK_SOURCE_CONTENT_POLICIES = ['manifest', 'text', 'bytes'] as const;
-export type PackSourceContentPolicy = (typeof PACK_SOURCE_CONTENT_POLICIES)[number];
+type PackSourceContentPolicy = (typeof PACK_SOURCE_CONTENT_POLICIES)[number];
 
 export const PACK_SOURCE_DELETE_POLICIES = ['close', 'retract', 'keep'] as const;
-export type PackSourceDeletePolicy = (typeof PACK_SOURCE_DELETE_POLICIES)[number];
+type PackSourceDeletePolicy = (typeof PACK_SOURCE_DELETE_POLICIES)[number];
 
 export const PACK_SOURCE_SCHEDULES = ['manual', '15m', '1h', '4h', '24h'] as const;
-export type PackSourceSchedule = (typeof PACK_SOURCE_SCHEDULES)[number];
+type PackSourceSchedule = (typeof PACK_SOURCE_SCHEDULES)[number];
 
 export const PACK_SOURCE_MCP_AUTH = ['none', 'install_secret', 'oauth'] as const;
-export type PackSourceMcpAuth = (typeof PACK_SOURCE_MCP_AUTH)[number];
+type PackSourceMcpAuth = (typeof PACK_SOURCE_MCP_AUTH)[number];
 
 /** ≤ 16 sources per pack — a pack reads a domain, not the internet (file_memory: 5 places × 2 shapes). */
 export const MAX_PACK_SOURCES = 16;
 
 /** Connection defaults an operator may override per connection. */
-export interface PackSourceDefaults {
+interface PackSourceDefaults {
   contentPolicy?: PackSourceContentPolicy;
   deletePolicy?: PackSourceDeletePolicy;
   schedule?: PackSourceSchedule;
@@ -311,7 +308,7 @@ export interface PackMcpHttpSourceSpec extends PackSourceBase {
 }
 
 /** An MCP server the LOCAL AGENT spawns over stdio (agent host). */
-export interface PackMcpStdioSourceSpec extends PackSourceBase {
+interface PackMcpStdioSourceSpec extends PackSourceBase {
   kind: 'mcp';
   transport: 'stdio';
   /** ≤ 200 chars; the agent, never the server, spawns it. */
@@ -320,17 +317,17 @@ export interface PackMcpStdioSourceSpec extends PackSourceBase {
   args?: string[];
 }
 
-export type PackMcpSourceSpec = PackMcpHttpSourceSpec | PackMcpStdioSourceSpec;
+type PackMcpSourceSpec = PackMcpHttpSourceSpec | PackMcpStdioSourceSpec;
 
 /** A platform-shipped connector, named — never supplied — by the pack. */
-export interface PackNativeSourceSpec extends PackSourceBase {
+interface PackNativeSourceSpec extends PackSourceBase {
   kind: 'native';
   /** `^[a-z][a-z0-9_]{1,31}$` — must match an installed Connector.kind. */
   connector: string;
 }
 
 /** The publisher pushes items itself through the existing doors. */
-export interface PackExternalSourceSpec extends PackSourceBase {
+interface PackExternalSourceSpec extends PackSourceBase {
   kind: 'external';
 }
 
@@ -365,7 +362,7 @@ export type PackMemoryModality = (typeof PACK_MEMORY_MODALITIES)[number];
 
 /** Recomputable interpretations a core-owned processor may produce. */
 export const PACK_REPRESENTATION_KINDS = DERIVED_REPRESENTATION_KINDS;
-export type PackRepresentationKind = (typeof PACK_REPRESENTATION_KINDS)[number];
+type PackRepresentationKind = (typeof PACK_REPRESENTATION_KINDS)[number];
 
 /** A recurring scene shape of the domain ("viewing", "claim_intake", …).
  *  Cues are literal substrings (2..64 chars) that suggest — never assert —
@@ -380,7 +377,7 @@ export interface PackSceneSchema {
 }
 
 /** One allowed state transition of a PackStateModel. */
-export interface PackStateTransition {
+interface PackStateTransition {
   /** Must be one of the model's declared states. */
   from: string;
   /** Must be one of the model's declared states. */
@@ -519,6 +516,53 @@ export interface PackRawEvidenceCapability {
   serve: true;
 }
 
+/**
+ * #909: the pack asks core to infer how a person feels from their own
+ * words. Consent-gated twice: the operator accepts the declaration at
+ * install (it rides the modality consent checksum — what the substrate
+ * DOES with a person's data), and each person gives their own consent
+ * (purpose `affect_inference`) before anything is read. Text only: voice
+ * is biometric emotion recognition under the EU AI Act and is not
+ * declarable here.
+ */
+export interface PackAffectInference {
+  from: 'text';
+  /** How long an inference is kept, in days (1..3650); then it is deleted. */
+  retentionDays: number;
+}
+
+/**
+ * #916: the pack asks core to read a person's own words for a risk of
+ * suicide or self-harm, for the operator's crisis protocol (CA SB 243, NY
+ * GBL art. 47). Its basis is the operator's, not the person's consent —
+ * vital interests (GDPR art. 9(2)(c)) or a legal obligation — so the
+ * operator accepts it at install (it rides the modality consent checksum).
+ */
+export interface PackSafetyMonitoring {
+  basis: 'vital_interests' | 'legal_obligation';
+  /** How long a risk signal is kept, in days (1..3650). */
+  retentionDays: number;
+}
+
+/**
+ * #916 step 4: infer a person's arousal / energy from their VOICE —
+ * biometric emotion recognition under the EU AI Act: prohibited at work and
+ * in education (art. 5(1)(f)), high-risk elsewhere (Annex III, from
+ * 2027-12-02), and people exposed must be told (art. 50(3)). Accepted by
+ * the operator at install with a declared deployment context (refused for
+ * workplace / education), read only with each person's own consent
+ * (purpose voice_affect_inference) and after their notice was shown, by an
+ * operator-run remote service — brain hosts no model.
+ */
+export interface PackVoiceAffectInference {
+  /** How long a voice observation is kept, in days (1..3650). */
+  retentionDays: number;
+}
+
+/** Where the operator deploys the tenant (recorded at pack install). */
+export const DEPLOYMENT_CONTEXTS = ['consumer', 'workplace', 'education', 'other'] as const;
+export type DeploymentContext = (typeof DEPLOYMENT_CONTEXTS)[number];
+
 /** The pack's declared perception of its domain. Every list is optional,
  *  but a present section must carry at least one non-empty declaration or
  *  `rawEvidence: { serve: true }` (present-but-empty is an authoring error). */
@@ -534,4 +578,10 @@ export interface PackMemoryModel {
   processors?: PackModalityProcessor[];
   /** Raw serving is separately scope-, consent-, and PII-gated per call. */
   rawEvidence?: PackRawEvidenceCapability;
+  /** Infer how a person feels from what they say (#909). */
+  affectInference?: PackAffectInference;
+  /** Read a person's words for a risk of suicide or self-harm (#916). */
+  safetyMonitoring?: PackSafetyMonitoring;
+  /** Infer arousal / energy from a person's voice (#916 step 4) — high-risk. */
+  voiceAffectInference?: PackVoiceAffectInference;
 }

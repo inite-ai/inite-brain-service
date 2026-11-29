@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { StringRecordId, type Surreal } from 'surrealdb';
+import { RecordId, StringRecordId, type Surreal } from 'surrealdb';
 import { runTransaction } from '../db/surreal.service';
 import type {
   OutcomeCounter,
@@ -8,6 +8,7 @@ import type {
   OutcomeSubjectKind,
   StatDelta,
 } from './memory-outcome.service';
+import { recordIdOf } from '../db/record-key';
 
 /**
  * OUTCOME_TX_WRITES — the transactional/idempotent write branch of
@@ -33,11 +34,11 @@ import type {
 
 /** In-tx pre-select: which of this batch's deterministic ids already
  *  exist (a replay / the loser of a concurrent race after retry). */
-export const OUTCOME_TX_PRESELECT = `LET $existing = (SELECT VALUE id FROM memory_outcome WHERE id INSIDE $rawIds)`;
+const OUTCOME_TX_PRESELECT = `LET $existing = (SELECT VALUE id FROM memory_outcome WHERE id INSIDE $rawIds)`;
 
 /** Raw append — rows carry explicit deterministic ids; IGNORE no-ops
  *  primary-key collisions (the #92 changefeed idiom). */
-export const OUTCOME_TX_RAW_INSERT = `INSERT IGNORE INTO memory_outcome $rows`;
+const OUTCOME_TX_RAW_INSERT = `INSERT IGNORE INTO memory_outcome $rows`;
 
 /**
  * Delta gating: only deltas whose gating raw row is NEW this dispatch
@@ -46,7 +47,7 @@ export const OUTCOME_TX_RAW_INSERT = `INSERT IGNORE INTO memory_outcome $rows`;
  * today's behavior, documented residual: such deltas are not
  * replay-protected.
  */
-export const OUTCOME_TX_DELTA_GATE = `LET $newDeltas = (SELECT * FROM $deltas WHERE rawId NOTINSIDE $existing OR rawId IS NONE)`;
+const OUTCOME_TX_DELTA_GATE = `LET $newDeltas = (SELECT * FROM $deltas WHERE rawId NOTINSIDE $existing OR rawId IS NONE)`;
 
 /**
  * Per-delta stat fold. Multiple deltas per subject fold naturally
@@ -55,7 +56,7 @@ export const OUTCOME_TX_DELTA_GATE = `LET $newDeltas = (SELECT * FROM $deltas WH
  * `LET $r = $d.row` hop keeps the INSERT source a plain variable (the
  * form verified in prod code) rather than a path expression.
  */
-export const OUTCOME_TX_STAT_FOLD = `FOR $d IN $newDeltas {
+const OUTCOME_TX_STAT_FOLD = `FOR $d IN $newDeltas {
   LET $r = $d.row;
   INSERT INTO memory_outcome_stat $r
     ON DUPLICATE KEY UPDATE
@@ -72,7 +73,7 @@ export const OUTCOME_TX_STAT_FOLD = `FOR $d IN $newDeltas {
 
 /** Observability tail: how many raw ids the batch carried and how many
  *  were already present (replay/race detection in logs, if ever read). */
-export const OUTCOME_TX_RETURN = `RETURN { total: array::len($rawIds), skipped: array::len($existing) }`;
+const OUTCOME_TX_RETURN = `RETURN { total: array::len($rawIds), skipped: array::len($existing) }`;
 
 /**
  * Event → rollup mapping ('auto' statDeltas). `retrieved` is
@@ -126,8 +127,8 @@ export function outcomeEventId(dedupeKey: string, requestScope: string, batchSeq
 
 /** One per-delta stat row: six counters (one signed non-zero), gated by
  *  the raw row that produced it (absent rawId = ungated). */
-export interface OutcomeTxDeltaRow {
-  rawId?: StringRecordId;
+interface OutcomeTxDeltaRow {
+  rawId?: RecordId;
   row: {
     subjectId: StringRecordId;
     subjectKind: OutcomeSubjectKind;
@@ -145,7 +146,7 @@ export interface OutcomeTxDeltaRow {
 
 /** The bound payload of one transactional dispatch. */
 export interface OutcomeTxPayload {
-  rawIds: StringRecordId[];
+  rawIds: RecordId[];
   rows: Array<Record<string, unknown>>;
   deltas: OutcomeTxDeltaRow[];
 }
@@ -183,7 +184,7 @@ function deltaRow(d: StatDelta, now: Date): OutcomeTxDeltaRow['row'] {
 /** One raw memory_outcome row with its explicit deterministic id. */
 function eventRow(
   ev: OutcomeEventInput,
-  rid: StringRecordId,
+  rid: RecordId,
   ctx: { now: Date; requestId: string | undefined },
 ): Record<string, unknown> {
   const { now, requestId } = ctx;
@@ -205,11 +206,7 @@ function eventRow(
 
 /** The 'auto' delta an event maps to, gated on its own raw id (1:1);
  *  null for events with no rollup counter (`retrieved`). */
-function autoDeltaFor(
-  ev: OutcomeEventInput,
-  rid: StringRecordId,
-  now: Date,
-): OutcomeTxDeltaRow | null {
+function autoDeltaFor(ev: OutcomeEventInput, rid: RecordId, now: Date): OutcomeTxDeltaRow | null {
   const spec = AUTO_STAT[ev.event];
   if (!spec) return null;
   return {
@@ -237,13 +234,13 @@ export function buildOutcomeTxPayload(args: {
   requestId?: string | undefined;
 }): OutcomeTxPayload | null {
   const { events, statDeltas, now, requestScope, batchSeq, requestId } = args;
-  const rawIds: StringRecordId[] = [];
+  const rawIds: RecordId[] = [];
   const rows: Array<Record<string, unknown>> = [];
   const deltas: OutcomeTxDeltaRow[] = [];
-  const idBySubject = new Map<string, StringRecordId>();
+  const idBySubject = new Map<string, RecordId>();
   for (const ev of events) {
     const hex = outcomeEventId(outcomeDedupeKey(ev), requestScope, batchSeq);
-    const rid = new StringRecordId(`memory_outcome:${hex}`);
+    const rid = recordIdOf('memory_outcome', hex);
     rawIds.push(rid);
     const subjectKey = `${ev.subjectKind}|${ev.subjectId}`;
     if (!idBySubject.has(subjectKey)) idBySubject.set(subjectKey, rid);

@@ -1,4 +1,5 @@
 import type { RecordEnvelope } from '../connector';
+import type { EntityType } from '../../common/entity-types';
 
 /**
  * The records door's contract (docs/roadmap/crm-sources-2026-09.md
@@ -15,9 +16,8 @@ import type { RecordEnvelope } from '../connector';
  * vendor whose data needs more shapes it in its connector.
  */
 
-/** The entity classes the pipeline knows (extractor-internals/types.ts). */
-export type CoreEntityType =
-  'customer' | 'staff' | 'asset' | 'project' | 'topic' | 'location' | 'other';
+/** The entity classes the pipeline knows (src/common/entity-types.ts). */
+export type CoreEntityType = EntityType;
 
 export interface EntityMapping {
   /** Attribute key → predicate: a pack `localId` (bare), or a core predicate name (`email`). */
@@ -43,25 +43,25 @@ export interface Vocabulary {
   stateModels: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-export interface MappedEntity {
+interface MappedEntity {
   name: string;
   type: CoreEntityType;
   externalId: string;
 }
 
-export interface MappedFact {
+interface MappedFact {
   entityIndex: number;
   predicate: string;
   object: string;
 }
 
-export interface MappedRelation {
+interface MappedRelation {
   fromEntityIndex: number;
   toEntityIndex: number;
   kind: string;
 }
 
-export type DropReason = 'unknown_predicate' | 'unknown_state' | 'unnamed_target';
+type DropReason = 'unknown_predicate' | 'unknown_state' | 'unnamed_target';
 
 export interface MappedRecord {
   /** The grounding document: the deterministic render. */
@@ -120,7 +120,7 @@ export function renderRecord(r: RecordEnvelope): string {
 }
 
 /** The predicate a mapping value names, fully qualified — or null when the vocabulary has no such thing. */
-export function resolvePredicate(named: string, vocab: Vocabulary): string | null {
+function resolvePredicate(named: string, vocab: Vocabulary): string | null {
   const sep = '__';
   if (named.includes(sep)) {
     const [pack, local] = [named.slice(0, named.indexOf(sep)), named.slice(named.indexOf(sep) + 2)];

@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from './embedder.service';
+import { spaceStamp } from './embedder/embedding-space';
 import { PredicateSemanticsJudgeService } from './predicate-semantics-judge.service';
 import { cosineSimilarity } from '../common/vector-math';
 import { LRUCache } from '../common/lru-cache';
@@ -20,6 +21,7 @@ import {
   type PredicateSnapshot,
   type Semantics,
   SNAPSHOT_TTL_MS,
+  withClassScope,
 } from './predicate-registry-internals/types';
 // Core + installed Domain Packs (namespaced predicates), assembled + collision-
 // checked at load. The registry seeds / falls back on the MERGED set so a pack's
@@ -31,7 +33,7 @@ import {
   embeddingTextFor,
   serializeForInsert,
 } from './predicate-registry-internals/db-mapping';
-import { serverModelsRefused } from '../common/extraction-source';
+import { serverModelsRefused } from '../common/model-source';
 
 /**
  * What a writer knows about a predicate it asks the registry about: the
@@ -50,9 +52,7 @@ export {
   type PiiClass,
   type PredicateDefinition,
   type PredicateSnapshot,
-  type PredicateStatus,
   type Semantics,
-  DEFAULT_FALLBACK,
 } from './predicate-registry-internals/types';
 export { CORE_PREDICATES } from './predicate-registry-internals/core-seed';
 
@@ -208,7 +208,7 @@ export class PredicateRegistryService {
           await db.query(`CREATE knowledge_predicate CONTENT $content`, {
             content: {
               ...serializeForInsert(def),
-              ...(embeddings[i] ? { embedding: embeddings[i] } : {}),
+              ...(embeddings[i] ? { embedding: embeddings[i], ...spaceStamp(this.embedder) } : {}),
             },
           });
         }
@@ -241,9 +241,10 @@ export class PredicateRegistryService {
           try {
             await db.query(
               `UPDATE knowledge_predicate
-                 SET embedding = $emb, updatedAt = time::now()
+                 SET embedding = $emb, embeddingSpaceId = $embeddingSpaceId,
+                     updatedAt = time::now()
                WHERE predicateId = $pid`,
-              { emb, pid: def.predicateId },
+              { emb, pid: def.predicateId, ...spaceStamp(this.embedder) },
             );
           } catch (e) {
             this.logger.warn(
@@ -331,7 +332,7 @@ export class PredicateRegistryService {
     // tenant snapshot wasn't preloaded yet (early-boot search path) — the
     // policy reflects the code-side defaults until the cache populates.
     const seed = SEED_PREDICATES.find((p) => p.predicateId === predicate);
-    return seed ?? DEFAULT_FALLBACK;
+    return seed ? withClassScope(seed) : DEFAULT_FALLBACK;
   }
 
   /**
@@ -446,7 +447,7 @@ export class PredicateRegistryService {
       await db.query(`CREATE knowledge_predicate CONTENT $content`, {
         content: {
           ...serializeForInsert(def),
-          ...(embedding ? { embedding } : {}),
+          ...(embedding ? { embedding, ...spaceStamp(this.embedder) } : {}),
         },
       });
     });
@@ -510,7 +511,10 @@ export class PredicateRegistryService {
         addNullableSet('requiresScope', next.requiresScope, 'requiresScope');
       if (patch.status !== undefined) addSet('status', next.status, 'status');
       if (patch.aliasedTo !== undefined) addNullableSet('aliasedTo', next.aliasedTo, 'aliasedTo');
-      if (embedding) addSet('embedding', embedding, 'embedding');
+      if (embedding) {
+        addSet('embedding', embedding, 'embedding');
+        addSet('embeddingSpaceId', spaceStamp(this.embedder).embeddingSpaceId, 'embeddingSpaceId');
+      }
       if (setFields.length === 0) return current;
       setFields.push(`updatedAt = time::now()`);
       setFields.push(`version = version + 1`);
@@ -813,7 +817,7 @@ export class PredicateRegistryService {
                 ? { decayHalfLifeDays: canonical.decayHalfLifeDays }
                 : {}),
               piiClass: canonical.piiClass,
-              ...(queryEmb ? { embedding: queryEmb } : {}),
+              ...(queryEmb ? { embedding: queryEmb, ...spaceStamp(this.embedder) } : {}),
               status: 'aliased',
               aliasedTo: adjudicated.predicateId,
               createdBy: 'llm_auto',
@@ -909,7 +913,7 @@ export class PredicateRegistryService {
               ? { decayHalfLifeDays: DEFAULT_FALLBACK.decayHalfLifeDays }
               : {}),
             piiClass: DEFAULT_FALLBACK.piiClass,
-            ...(queryEmb ? { embedding: queryEmb } : {}),
+            ...(queryEmb ? { embedding: queryEmb, ...spaceStamp(this.embedder) } : {}),
             status: 'proposed',
             createdBy: 'llm_auto',
           },

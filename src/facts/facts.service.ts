@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { assertionOf, type Assertion, type InferredBy } from '../common/assertion';
 import { StringRecordId, Surreal } from 'surrealdb';
 import { SurrealService, dbMerge, queryFirst, queryRows } from '../db/surreal.service';
 import { MetricsService } from '../metrics/metrics.service';
@@ -58,6 +59,19 @@ import {
  */
 export const RETRACT_ADMIN_PREDICATES = new Set<string>(['billing_event', 'human_declared']);
 
+/** The `inferredBy` stamp of an inferred claim, when it is well-formed. */
+function inferredByOf(source: Record<string, unknown>): { inferredBy?: InferredBy } {
+  const by = source.inferredBy as Record<string, unknown> | undefined;
+  if (!by || typeof by.recorder !== 'string') return {};
+  const str = (v: unknown) => (typeof v === 'string' && v.length > 0 ? v : undefined);
+  const inferredBy: InferredBy = { recorder: by.recorder };
+  for (const key of ['version', 'model', 'modality'] as const) {
+    const v = str(by[key]);
+    if (v) inferredBy[key] = v;
+  }
+  return { inferredBy };
+}
+
 function retractRequiresAdmin(fact: { predicate?: unknown; source?: unknown }): boolean {
   const predicate = typeof fact.predicate === 'string' ? fact.predicate : '';
   if (RETRACT_ADMIN_PREDICATES.has(predicate)) return true;
@@ -82,7 +96,7 @@ export interface RetractResult {
   revivedFactIds: string[];
 }
 
-export interface CompetingFactRecord {
+interface CompetingFactRecord {
   factId: string;
   entityId: string;
   predicate: string;
@@ -94,7 +108,7 @@ export interface CompetingFactRecord {
   source?: unknown;
 }
 
-export interface CompetingFactGroup {
+interface CompetingFactGroup {
   /** Composite key — `${entityId}::${predicate}` for callers to merge groups. */
   key: string;
   entityId: string;
@@ -144,6 +158,13 @@ export interface FactReadResult {
    * EVIDENCE_GROUNDING_STAMP writer — never backfilled).
    */
   groundingStatus?: 'grounded' | 'ungrounded';
+  /**
+   * #909: where the claim came from — said by a source, inferred by a
+   * model (with `inferredBy`), a guess put to the person, or one they
+   * confirmed (src/common/assertion.ts).
+   */
+  assertion: Assertion;
+  inferredBy?: InferredBy;
 }
 
 export interface FactProvenanceEpisode {
@@ -179,7 +200,7 @@ export interface FactProvenanceEpisode {
  * (compacted/retracted members still witness — status is reported,
  * never hidden).
  */
-export interface FactProvenanceDerivedFact {
+interface FactProvenanceDerivedFact {
   factId: string;
   predicate: string;
   depth: number;
@@ -187,7 +208,7 @@ export interface FactProvenanceDerivedFact {
 }
 
 /** Closure walk summary (PROVENANCE_RECURSIVE_CLOSURE). */
-export interface FactProvenanceClosure {
+interface FactProvenanceClosure {
   /** Deepest derivedFrom hop reached (root = 0). */
   depth: number;
   /** Supporting facts in the closure (root excluded). */
@@ -250,7 +271,7 @@ export interface FactReadRow extends PolicyFilterableRow {
  * so the closure walk can apply the SAME verdict to every member row
  * without rebuilding the policy filter per depth.
  */
-export interface FactVisibilityGates {
+interface FactVisibilityGates {
   /** The read surface's pinned user (userReadFence); undefined = tenant-global only. */
   scopeUserId: string | undefined;
   /** principalScopeTags() when SCOPE_TAGS_ENABLED; null ⇒ fence inert. */
@@ -279,7 +300,7 @@ function readGates(userId: string | undefined): Omit<FactVisibilityGates, 'rowPo
  * root caller turns `false` into its 404, the closure walk turns it into
  * a silent member drop.
  */
-export function factVisible(fact: FactReadRow, gates: FactVisibilityGates): boolean {
+function factVisible(fact: FactReadRow, gates: FactVisibilityGates): boolean {
   // User scope (0055): another user's fact is invisible, and so is any
   // personal fact to a caller acting for no one — omitting userId reads
   // tenant-global memory only, on this surface as on every other. Before,
@@ -375,6 +396,7 @@ export class FactsService {
    *    scope-fenced predicate is absent to callers without the scope.
    */
   async getFact(opts: FactReadOptions): Promise<FactReadResult> {
+    const declared = await this.predicateRegistry?.rowPolicyLookup(opts.companyId);
     return this.surreal.withScopedCompany(opts.companyId, opts.scopes, async (db) => {
       const fact = await this.loadVisibleFact(db, opts);
       const source = (fact.source ?? {}) as Record<string, unknown>;
@@ -404,6 +426,8 @@ export class FactsService {
         ...(fact.groundingStatus === 'grounded' || fact.groundingStatus === 'ungrounded'
           ? { groundingStatus: fact.groundingStatus }
           : {}),
+        assertion: assertionOf(source, declared?.(fact.predicate).assertion),
+        ...inferredByOf(source),
       };
     });
   }
@@ -1140,7 +1164,7 @@ export class FactsService {
       const params: Record<string, unknown> = { predicate, ...activeParams };
       if (entityIdRaw) {
         const ref = this.normalizeEntityId(entityIdRaw);
-        clauses.push(`entityId = type::record('knowledge_entity:' + $rid)`);
+        clauses.push(`entityId = type::record('knowledge_entity', $rid)`);
         params.rid = ref.id;
       }
       // ×2 headroom so the scope/ABAC row fence doesn't starve the page.

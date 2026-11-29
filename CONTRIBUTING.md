@@ -14,15 +14,15 @@ REST route, migration or extraction lane, and the idea → PR loop. In Claude
 Code, `/contribute` runs that loop; `/spec-idea` files an idea without code.
 [Open in Codespaces](https://codespaces.new/inite-ai/inite-brain-service) for
 a ready environment. Where this file and AGENTS.md disagree on a command,
-AGENTS.md matches CI (the stale test commands below are tracked in #745).
+AGENTS.md matches CI — please fix this one.
 
 ## Before you start
 
 - **New here?** Browse [`good first issue`](https://github.com/inite-ai/inite-brain-service/issues?q=is%3Aopen+label%3A%22good+first+issue%22)
   and skim the [Code of Conduct](CODE_OF_CONDUCT.md). PRs of any size are welcome.
 - **Read the README** — § Why Brain, then the [architecture](docs/architecture.md)
-  and [bitemporal](docs/bitemporal-semantics.md) docs. Brain is a *system of
-  insight, not a system of record*. Understanding that distinction prevents 90%
+  and [bitemporal](docs/bitemporal-semantics.md) docs. Brain is a _system of
+  insight, not a system of record_. Understanding that distinction prevents 90%
   of "why did you reject my PR" exchanges.
 - **Read the operator playbook** in `docs/operator-playbook.md`. The runbook
   is the lens through which prod issues get triaged; new features that
@@ -30,7 +30,7 @@ AGENTS.md matches CI (the stale test commands below are tracked in #745).
 - **Skim the migrations** in `src/db/migrations/`. Numbered, append-only,
   every change to schema lands as a new file. They're a real-time diary of
   what we've shipped.
-- **Look at the recent commit log**. Commit messages explain the *why* —
+- **Look at the recent commit log**. Commit messages explain the _why_ —
   they're the closest thing this repo has to ADRs.
 
 ## Setting up locally
@@ -39,7 +39,7 @@ AGENTS.md matches CI (the stale test commands below are tracked in #745).
 # Clone + install
 git clone git@github.com:inite-ai/inite-brain-service.git
 cd inite-brain-service
-pnpm install
+pnpm install --frozen-lockfile
 
 # Bring up SurrealDB
 docker compose up -d surrealdb
@@ -59,23 +59,32 @@ onboarding docs are wrong. Don't suffer in silence.
 
 ### 1. Tests pass
 
-Local:
+Local (the same checks CI runs; see the Commands table in
+[AGENTS.md](AGENTS.md)):
 
 ```bash
-pnpm test                          # unit suite (~5s, currently 485 cases)
-pnpm test:e2e:real                 # testcontainers Surreal — slower (~30s)
+pnpm lint:ci          # zero warnings (pnpm lint auto-fixes)
+pnpm format:check     # the one people forget (pnpm format fixes it)
+pnpm typecheck
+pnpm build
+pnpm test             # unit suite — no database, no Docker, no API key
+pnpm test:socket      # loopback HTTP — no Docker either
 ```
 
-CI also runs `pnpm test:eval` — the multi-vertical retrieval eval against
-real OpenAI. It enforces hard thresholds (recall@1 ≥ 0.6, MRR ≥ 0.5,
-memory-lifecycle = 1.0, etc.) and diffs against `.eval-baseline/main.json`.
-A retrieval-quality regression beyond per-metric tolerance blocks merge.
-
-If you touched anything in `src/jobs/`, run the real-Surreal jobs e2e:
+The end-to-end suites need Docker: they start their own SurrealDB container
+via testcontainers (set `SURREALDB_URL` to reuse a running one).
 
 ```bash
-pnpm test:e2e:real -- --testPathPattern=jobs.real
+pnpm test:e2e         # stubbed models; CI runs it in 4 shards
+pnpm test:e2e:jobs    # real-Surreal job queue; run it if you touched src/jobs/
 ```
+
+CI also has a real-LLM quality eval (`pnpm test:eval`, the `quality-eval`
+job). It does **not** run on pull requests: it runs nightly against `main`
+and on manual dispatch. It enforces per-metric thresholds (overall and per
+vertical) and diffs the report against the committed golden
+`test/eval/golden-baseline.json`. It spends real money, so don't run it
+locally without a maintainer's OK.
 
 ### 2. Migrations are append-only
 
@@ -107,6 +116,7 @@ Cold-start budget is tight — BGE-M3 already lugs ~150MB of ONNX, and
   glibc / musl assumptions in the runtime image.
 
 Prefer:
+
 - Reimplementing 10-20 lines locally over a new dep that ships 200KB.
 - Extending an existing dep's API surface over a "lighter alternative"
   that doubles the dep count.
@@ -141,15 +151,20 @@ expected — we keep the trail honest.
 
 ## What we don't accept
 
-- **Backward-compatibility for hypothetical callers.** If you remove a
-  field, remove it. Brain's API is versioned (`/v1/...`); we cut a `v2`
-  if we need to evolve incompatibly.
+- **Breaking a contract in one step.** REST and MCP changes are
+  additive. To remove a field, route or tool, deprecate it first (OpenAPI
+  `deprecated: true` or a "Deprecated" note in the description), keep it
+  for at least one minor release, then remove it in a release whose PR
+  title carries `!` (`feat(api)!: …`). Schema changes follow
+  expand → migrate → contract, because a rollback runs the previous
+  release on the new schema. CI enforces both; see AGENTS.md § Evolving
+  data and contracts.
 - **Re-export shims for removed code.** Delete the import, delete the
   call site, delete the implementation. No `// removed in vN` comments.
 - **Feature flags as a way to avoid making a decision.** If the new code
   is right, ship it on. If it's not, don't merge it. (Real A/B operator
   flags for eval-driven rollout are different — those are documented in
-  README § Operations.)
+  [docs/operations.md](docs/operations.md).)
 - **Tests that mock out the part you're testing.** A unit test that
   mocks the conflict resolver to verify the conflict resolver is a
   tautology. Use real internals; the only legitimate mocks are external
@@ -178,7 +193,7 @@ expected — we keep the trail honest.
   capture "I had to figure this out the hard way" knowledge. PRs that
   add a missing troubleshooting section are unconditional yes.
 - **Type-narrowing PRs.** If you find an `as any` or a `Record<string,
-  unknown>` that shouldn't be there, tightening it is welcome.
+unknown>` that shouldn't be there, tightening it is welcome.
 
 ## Building a Domain Pack
 
@@ -218,7 +233,7 @@ through a PR, and the recipe is fixed:
 4. **Tests** — `test/industry-packs.unit-spec.ts` covers every entry in
    `FIRST_PARTY_PACKS` automatically (validity, profile, fixtures,
    not-a-builtin, JSON/TS drift guard), but its `first-party pack
-   library` block hardcodes the expected sorted id list — add your id
+library` block hardcodes the expected sorted id list — add your id
    there. Run `pnpm test -- industry-packs`.
 
 ## Releasing

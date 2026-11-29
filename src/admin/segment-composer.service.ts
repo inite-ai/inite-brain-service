@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { StringRecordId, type Surreal } from 'surrealdb';
 import { SurrealService, runTransaction } from '../db/surreal.service';
+import { retryOnReadConflict } from '../db/surreal-retry';
 import { FactEmbeddingService } from '../ingest/fact-embedding.service';
+import { spaceStamp } from '../ai/embedder/embedding-space';
 import { EpisodeReadStoreService } from '../episodes/episode-read-store.service';
 import { scopeForUser, withSourceScope } from '../auth/scope-tags';
 import { segmentSessions, type EpisodeRow } from './window-deriver.service';
@@ -179,6 +181,7 @@ export class SegmentComposerService {
           w.turns,
         ),
         embedding: vectors[i],
+        ...spaceStamp(this.embedding),
         recorder: SEGMENT_RECORDER,
         generation,
       };
@@ -187,12 +190,16 @@ export class SegmentComposerService {
     // readers see the previous set or the new set, never neither. The
     // delete must precede the insert INSIDE the transaction: (conv, seq)
     // is UNIQUE and the new generation reuses the same seq values.
-    await runTransaction(db as unknown as Surreal, (tx) =>
-      tx
-        .add(`DELETE episode_segment WHERE conversationId = $conv`)
-        .add(`INSERT INTO episode_segment $rows`)
-        .bind('conv', conversationId)
-        .bind('rows', rows),
+    // A commit-time conflict wrote nothing: run the same swap again instead
+    // of skipping the conversation until the next pass (#993).
+    await retryOnReadConflict(() =>
+      runTransaction(db as unknown as Surreal, (tx) =>
+        tx
+          .add(`DELETE episode_segment WHERE conversationId = $conv`)
+          .add(`INSERT INTO episode_segment $rows`)
+          .bind('conv', conversationId)
+          .bind('rows', rows),
+      ),
     );
     result.segments += rows.length;
   }

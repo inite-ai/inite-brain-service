@@ -20,6 +20,29 @@ export const DERIVED_REPRESENTATION_KINDS = [
 ] as const;
 export type DerivedRepresentationKind = (typeof DERIVED_REPRESENTATION_KINDS)[number];
 
+/**
+ * Whether a representation's content is the asset's own words — what the
+ * evidence → document bridge may hand the document pipeline to read
+ * facts from. Words read off a page (`text`), off pixels (`ocr`) or off
+ * speech (`asr`) are; `caption` is not (today it is the image's format,
+ * geometry and EXIF, not what the image says), nor are tracks, graphs
+ * or vectors. Keyed by the kind union, so a new kind must take a side.
+ */
+const KIND_CARRIES_WORDS: Readonly<Record<DerivedRepresentationKind, boolean>> = {
+  caption: false,
+  ocr: true,
+  asr: true,
+  object_track: false,
+  scene_graph: false,
+  embedding: false,
+  text: true,
+};
+
+/** A representation kind read from a row: true only for a known word-bearing kind. */
+export function carriesWords(kind: string): boolean {
+  return (KIND_CARRIES_WORDS as Record<string, boolean | undefined>)[kind] === true;
+}
+
 /** Lifecycle states of a platform-executed processing run (0121). */
 export const PROCESSING_RUN_STATUSES = [
   'pending',
@@ -28,12 +51,10 @@ export const PROCESSING_RUN_STATUSES = [
   'failed',
   'superseded',
 ] as const;
-export type ProcessingRunStatus = (typeof PROCESSING_RUN_STATUSES)[number];
 
 /** External-ingest quarantine states on evidence_asset (0121). Absent =
  *  legacy/off-era row, read as clean (all pre-seam writes were internal). */
 export const QUARANTINE_STATUSES = ['quarantined', 'scanning', 'clean', 'rejected'] as const;
-export type QuarantineStatus = (typeof QUARANTINE_STATUSES)[number];
 
 /**
  * Evidence-capability axis (0113): what KIND of evidence a claim can be

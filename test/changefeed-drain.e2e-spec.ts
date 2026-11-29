@@ -25,12 +25,23 @@ import { ChangefeedDrainService } from '../src/audit/changefeed-drain.service';
 
 describe('changefeed drain: create/update/delete + idempotent re-drain', () => {
   let f: AppFixture;
+  const savedCron = process.env.AUDIT_CHANGEFEED_ENABLED;
 
   beforeAll(async () => {
+    // The cases below count what ONE explicit drain consumes. The
+    // `changefeed_consumer` cron drains every roster tenant each minute,
+    // this one included, and a tick landing between the seed and the
+    // drain took part of the window first (#993: consumed 1 or 2, not 3).
+    // The flag gates only that cron (read at construction), never
+    // consumeForTenant(), so switching it off leaves the code under test as
+    // it is and removes the second drainer.
+    process.env.AUDIT_CHANGEFEED_ENABLED = '0';
     f = await createApp({ companyId: 'co_changefeed_drain_e2e' });
   });
 
   afterAll(async () => {
+    if (savedCron === undefined) delete process.env.AUDIT_CHANGEFEED_ENABLED;
+    else process.env.AUDIT_CHANGEFEED_ENABLED = savedCron;
     if (f) await f.close();
   });
 

@@ -16,11 +16,16 @@ export interface HarnessWork {
   schema: Record<string, unknown>;
   /** How many documents, pairs or scenes the batch covers. */
   items: number;
+  /**
+   * Images the work reads, in item order, sent as MCP image blocks after
+   * the text of the tool result (not inside its JSON).
+   */
+  images?: Array<{ data: string; mimeType: string }> | undefined;
   expiresAt: string;
 }
 
 /** A judging or summarising batch claims nothing; its token lives this long. */
-export const BATCH_WORK_TTL_MS = 30 * 60_000;
+const BATCH_WORK_TTL_MS = 30 * 60_000;
 
 export function workNonce(): string {
   return randomBytes(12).toString('base64url');

@@ -410,12 +410,14 @@ export class EvidenceCollectorService {
     companyId,
     query,
     userId,
+    callerScopes,
   }: {
     beliefLane?: boolean | undefined;
     beliefDateDisambiguation?: boolean | undefined;
     companyId: string;
     query: string;
     userId?: string | undefined;
+    callerScopes: string[];
   }): Promise<{ lines: string[]; byId: ReadonlyMap<string, CitableBelief> }> {
     const empty = { lines: [], byId: new Map<string, CitableBelief>() };
     if (beliefLane !== true || !this.beliefLane) return empty;
@@ -424,6 +426,7 @@ export class EvidenceCollectorService {
       companyId,
       query,
       userId,
+      callerScopes,
       // D4 date-token disambiguation — caller-resolved with the lane flag.
       dateDisambiguation: beliefDateDisambiguation,
     });
@@ -564,6 +567,7 @@ export class EvidenceCollectorService {
     lane: LaneId | null;
     companyId: string;
     userId?: string | undefined;
+    callerScopes: string[];
   }): Promise<string[]> {
     if (!opts.profile.digestEvidence || !this.digestLane) return [];
     if (
@@ -579,7 +583,11 @@ export class EvidenceCollectorService {
     // in SQL, so a user-scoped request reads only purely tenant-global
     // digests and its own single-user digests.
     return this.digestLane
-      .digestLines({ companyId: opts.companyId, userId: opts.userId })
+      .digestLines({
+        companyId: opts.companyId,
+        userId: opts.userId,
+        includePii: opts.callerScopes.includes('brain:read_pii'),
+      })
       .then((v) => v ?? []);
   }
 

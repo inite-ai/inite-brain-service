@@ -55,7 +55,16 @@ import { PackToolProxyService } from './pack-tool-proxy.service';
 import { registerPackTools } from './pack-tools';
 import { ToolObservationService } from '../outcomes/tool-observation.service';
 import { toolObservationsEnabled } from '../common/tool-observation-flags';
+import { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import { registerHarnessWorkTools } from './harness-work-tools';
+import { MediaReadingWorkService } from '../evidence/media-reading-work.service';
+import { registerMediaReadTools, registerMediaWriteTools, type MediaToolDeps } from './media-tools';
+import { EvidenceUploadService } from '../evidence/evidence-upload.service';
+import { EvidenceReadService } from '../evidence/evidence-read.service';
+import {
+  EVIDENCE_STORAGE_ADAPTERS,
+  type EvidenceStorageRegistry,
+} from '../evidence/storage/storage-adapter';
 import { ExtractionWorkService } from '../documents/extraction-work.service';
 import { DreamsWorkService } from '../dreams/dreams-work.service';
 import { FactSourceTurnsService } from '../facts/fact-source-turns.service';
@@ -67,7 +76,15 @@ import { CrossEncoderService } from '../ai/cross-encoder.service';
 import { BeliefStatementWorkService } from '../admin/belief-statement-work.service';
 import { PredicateSemanticsWorkService } from '../ai/predicate-semantics-work.service';
 
-const MCP_SERVER_VERSION = '0.3.0';
+/**
+ * What `initialize` reports as serverInfo.version: the release itself.
+ * It was a hand-kept '0.3.0' that nobody bumped while the product went
+ * to 2.x, so a client logging serverInfo could not tell one deployed
+ * brain from another. The tool surface is versioned with the release
+ * (breaking changes ride a major, see AGENTS.md "Evolving data and
+ * contracts"), so the release number is the honest one.
+ */
+export const MCP_SERVER_VERSION = SERVICE_VERSION;
 
 /**
  * Registration methods whose surface the resource/prompt gates patch.
@@ -217,6 +234,23 @@ export class McpService {
   }
 
   /** A harness work service of AdminModule (which imports McpModule), resolved per call. */
+  /** The evidence services the media tools read and write with, resolved per call. */
+  private mediaDeps(): MediaToolDeps {
+    return {
+      uploads: () => this.adminWork(EvidenceUploadService),
+      reads: () => this.adminWork(EvidenceReadService),
+      storage: () => {
+        try {
+          return this.moduleRef?.get<symbol, EvidenceStorageRegistry>(EVIDENCE_STORAGE_ADAPTERS, {
+            strict: false,
+          });
+        } catch {
+          return undefined;
+        }
+      },
+    };
+  }
+
   private adminWork<T>(token: new (...args: never[]) => T): T | undefined {
     try {
       return this.moduleRef?.get(token, { strict: false });
@@ -600,10 +634,10 @@ export class McpService {
    * Write- and admin-scoped tools are NOT listed; callers verify those
    * exist by hitting the authenticated endpoint with the right scope.
    *
-   * Two version numbers, because there are two: `version` is the MCP
-   * server's own (what `initialize` reports to a client), while
-   * `serviceVersion` is the deployed brain release that /health names.
-   * They differ, and reading one as the other has cost debugging time.
+   * `version` is what `initialize` reports to a client and
+   * `serviceVersion` the release /health names. They are the same number
+   * now (MCP_SERVER_VERSION is the release); both fields stay because
+   * setup scripts read either.
    */
   health(profile?: ToolProfile): {
     ok: boolean;
@@ -715,7 +749,7 @@ export class McpService {
       toolProfile?: ToolProfile | undefined;
     },
   ): Promise<McpServer> {
-    const actorKeyHash = caller?.actorKeyHash;
+    const actorKeyHash = caller?.actorKeyHash ?? `mcp:${companyId}`;
     const policy = caller?.policy;
     const profile = caller?.toolProfile ?? resolveToolProfile();
     // Bindings are fetched BEFORE the wrappers so the ABAC gate knows
@@ -803,6 +837,13 @@ export class McpService {
       communities: this.communities,
       scopes,
     });
+    registerMediaReadTools({
+      server,
+      companyId,
+      scopes,
+      actorKeyHash,
+      deps: this.mediaDeps(),
+    });
     registerCodeMemoryReadTools({
       server,
       companyId,
@@ -841,7 +882,7 @@ export class McpService {
         server,
         companyId,
         scopes,
-        actorKeyHash: actorKeyHash ?? `mcp:${companyId}`,
+        actorKeyHash,
         actorId: caller?.actorId,
         deps: {
           ingest: this.ingest,
@@ -857,6 +898,7 @@ export class McpService {
         companyId,
         deps: { ingest: this.ingest },
       });
+      registerMediaWriteTools({ server, companyId, deps: this.mediaDeps() });
       registerHarnessWorkTools({
         server,
         companyId,
@@ -867,13 +909,15 @@ export class McpService {
           dreams: this.dreamsWork,
           scenes: () => this.adminWork(SceneSummaryWorkService),
           beliefs: () => this.adminWork(BeliefStatementWorkService),
+          media: () => this.adminWork(MediaReadingWorkService),
+          affect: () => this.adminWork(AffectReadingWorkService),
         },
       });
     }
     if (scopes.includes('brain:admin')) {
       registerAdminTools(server, companyId, {
         entities: this.entities,
-        actorKeyHash: actorKeyHash ?? `mcp:${companyId}`,
+        actorKeyHash,
       });
     }
     registerPackTools({

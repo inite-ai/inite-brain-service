@@ -371,8 +371,8 @@ export const KNOWN_BOOLEAN_FLAGS = [
   // `gistEmbedding` column never had. A post-swap encoder pass (+ POST
   // /v1/admin/maintenance/scenes/embed-gists) embeds the CANONICAL `gist`
   // text of vector-less scenes in the current world, one bounded batch per
-  // run, writing the vector by primary-key UPDATE plus the fact-side
-  // `embeddingSpaceId` stamp under EMBEDDING_SPACE_TRACKING. Unblocks both
+  // run, writing the vector by primary-key UPDATE plus its
+  // `embeddingSpaceId` stamp. Unblocks both
   // waiting consumers: the reindex sweep (which only MOVES existing
   // vectors between spaces) and the scene lane's dense leg. Default off ⇒
   // the embedder is never called, no scene row is touched and the route
@@ -625,6 +625,12 @@ export const KNOWN_BOOLEAN_FLAGS = [
   // int, not booleans (validateEvidenceOcrEnv). EVIDENCE_ family sits off
   // the ENGINE flag budget by design (see above).
   'EVIDENCE_OCR_ENABLED',
+  // Local speech-to-text (#900): AsrAdapter offers 'asr' for audio and the
+  // sound of video (ffmpeg-static decode, Whisper via transformers.js, no
+  // network once the model is cached). Default off for the same reason as
+  // OCR: a resident model and CPU per minute of audio. The model id
+  // (EVIDENCE_ASR_MODEL) is a string, not a boolean.
+  'EVIDENCE_ASR_ENABLED',
   // Representation embeddings: the write-side producer for
   // derived_representation.embedding (WRITE-DEAD since 0109), which is
   // what the fragment lane's dense leg reads. Off (default) = the
@@ -859,15 +865,13 @@ export const KNOWN_BOOLEAN_FLAGS = [
   // (multilingualConflict). Default off ⇒ byte-identical string-equality.
   // MULTILINGUAL_ family, off the ENGINE flag budget.
   'MULTILINGUAL_CONFLICT',
-  // Multilingual Tier 2 (migration 0101). The embedding-space family stamps
-  // + guards the (model, dim, norm) space a vector lives in so flipping the
-  // embedder can't silently mix vector spaces. All default off; each is a
-  // cross-cutting embedding concern (EMBEDDING_ prefix), so — like the
-  // MULTILINGUAL_ / FOVEA_ families — it sits OFF the ENGINE flag budget.
+  // Multilingual Tier 2 (migration 0101). The embedding-space family
+  // guards the (model, dim, norm) space a vector lives in so flipping the
+  // embedder can't silently mix vector spaces. Each is a cross-cutting
+  // embedding concern (EMBEDDING_ prefix), so — like the MULTILINGUAL_ /
+  // FOVEA_ families — it sits OFF the ENGINE flag budget. (The stamp
+  // itself, once EMBEDDING_SPACE_TRACKING, is unconditional now.)
   //
-  // Stamp `embeddingSpaceId` on rewrite (reindex sweep). Off ⇒ no column
-  // written, serving byte-identical.
-  'EMBEDDING_SPACE_TRACKING',
   // Default-ON strict-space serving guard: refuse a query embedded in a space
   // incompatible with the target rows (no cross-space cosine, no warmup
   // failover across incompatible dims). Explicit 0/false opts into unsafe

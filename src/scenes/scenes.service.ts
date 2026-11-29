@@ -37,7 +37,7 @@ import { scopeFenceSql } from '../auth/scope-visibility';
 export const SCENES_LIST_MAX = 100;
 export const SCENES_LIST_DEFAULT = 25;
 
-export interface SceneMemoryValue {
+interface SceneMemoryValue {
   novelty?: number;
   contradiction?: number;
   stateChange?: number;
@@ -47,7 +47,7 @@ export interface SceneMemoryValue {
   scorerVersion?: string;
 }
 
-export interface SceneStateDelta {
+interface SceneStateDelta {
   subject: string;
   field: string;
   from?: string;
@@ -122,7 +122,7 @@ const SELECT_COLUMNS = `id, userId, userIds, sceneLabel, gist, enrichedGist,
  * unstamped row is out of contract and hidden from everyone
  * (sceneVisibleToUser's fail-closed leg).
  */
-export function sceneVisible(
+function sceneVisible(
   row: { userId?: unknown; userIds?: unknown },
   scopeUserId: string | undefined,
 ): boolean {
@@ -154,14 +154,20 @@ export class ScenesService {
     scopes: readonly BrainScope[];
   }): Promise<SceneReadResult> {
     const scopeUserId = pinUserScope(undefined);
+    // The scope-tag fence the list applies (a circle's or a group's scene
+    // only for that circle or group); before, a scene id read past it.
+    const scope = scopeFenceSql(scopeUserId);
+    const where = [piiFence(opts.scopes), scope.clause.replace(/^AND /u, '')].filter(
+      (c): c is string => c !== null && c !== '',
+    );
     return this.surreal.withScopedCompany(opts.companyId, opts.scopes, async (db) => {
       const rows = await queryRows<SceneReadRow>(
         db,
         `SELECT ${SELECT_COLUMNS}
            FROM type::record('memory_episode', $rid)
-          WHERE ${piiFence(opts.scopes) ?? 'true'}
+          WHERE ${where.length > 0 ? where.join(' AND ') : 'true'}
           LIMIT 1`,
-        { rid: tailOf(opts.sceneId, 'memory_episode') },
+        { rid: tailOf(opts.sceneId, 'memory_episode'), ...scope.params },
       );
       const scene = rows[0];
       if (!scene || !sceneVisible(scene, scopeUserId)) {
@@ -283,7 +289,7 @@ function piiFence(scopes: readonly BrainScope[]): string | null {
  * registry marks `live`, else the newest `built` one (the composer
  * promotes to `live` only when the scene lane is on at build time).
  */
-export async function currentSceneWorld(db: {
+async function currentSceneWorld(db: {
   query: <T>(sql: string, params?: Record<string, unknown>) => Promise<T>;
 }): Promise<string> {
   // `finishedAt` rides the projection: SurrealDB 3.x orders only by a

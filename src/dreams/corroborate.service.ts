@@ -15,7 +15,7 @@ import { withSpan } from '../common/tracing';
 import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
-import { serverModelsRefused } from '../common/extraction-source';
+import { serverModelsRefused } from '../common/model-source';
 
 /**
  * DreamsCorroborateService — fuzzy cross-source corroboration.
@@ -54,7 +54,7 @@ import { serverModelsRefused } from '../common/extraction-source';
  * Bounded by DREAMS_CORROBORATE_MAX_PAIRS per run. Default off
  * (DREAMS_CORROBORATE_ENABLED).
  */
-export interface CorroborationApplied {
+interface CorroborationApplied {
   incumbentFactId: string;
   corroboratingFactId: string;
   predicate: string;
@@ -240,7 +240,8 @@ export class DreamsCorroborateService {
         if (verdict === 'unsure') {
           result.unsurePairs++;
           this.logger.warn(
-            `[dreams.corroborate] unsure: entity=${String(pair.incumbent.entityId)} predicate=${pair.incumbent.predicate} a='${pair.incumbent.object}' vs b='${pair.younger.object}'`,
+            // Ids only: the two values are memory content.
+            `[dreams.corroborate] unsure: entity=${String(pair.incumbent.entityId)} predicate=${pair.incumbent.predicate} a=${String(pair.incumbent.id)} b=${String(pair.younger.id)}`,
           );
           continue;
         }

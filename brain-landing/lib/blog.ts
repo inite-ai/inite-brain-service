@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import matter from 'gray-matter'
 import readingTime from 'reading-time'
-import { LANGS, DEFAULT_LANG, type Lang } from './i18n'
+import { DEFAULT_LANG, type Lang } from './i18n'
 
 /**
  * File-system blog collection. Posts live at
@@ -17,7 +17,7 @@ import { LANGS, DEFAULT_LANG, type Lang } from './i18n'
 
 const BLOG_DIR = path.join(process.cwd(), 'content', 'blog')
 
-export interface BlogFaq {
+interface BlogFaq {
   question: string
   answer: string
 }
@@ -126,4 +126,4 @@ export function getRelatedPosts(slug: string, lang: Lang, n = 3): BlogMeta[] {
   return scored.slice(0, n).map((s) => s.p)
 }
 
-export { LANGS, DEFAULT_LANG }
+

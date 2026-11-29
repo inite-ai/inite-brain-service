@@ -71,6 +71,9 @@ export const ACTIONS: Record<string, ActionSpec> = {
   // Harness extraction (#819): the connected agent reads pending documents.
   take_memory_work: { kind: 'write', family: 'mcp_write', title: 'Take memory work' },
   submit_memory_work: { kind: 'write', family: 'mcp_write', title: 'Submit memory work' },
+  // Media (#900): the evidence blob door and the raw-evidence read, over MCP.
+  upload_media: { kind: 'write', family: 'mcp_write', title: 'Upload media' },
+  read_media: { kind: 'read', family: 'mcp_read', title: 'Read media' },
 
   // Communities / graph neighbourhood
   list_communities: { kind: 'read', family: 'mcp_community', title: 'List communities' },
@@ -103,6 +106,49 @@ export const ACTIONS: Record<string, ActionSpec> = {
 
   // REST-only actions
   'rest.users.forget': { kind: 'write', family: 'rest', title: 'GDPR user forget' },
+  // #909: a person's emotional data as a category, and their consents.
+  'rest.users.affect.export': { kind: 'read', family: 'rest', title: 'Export emotional data' },
+  'rest.users.affect.erase': { kind: 'write', family: 'rest', title: 'Erase emotional data' },
+  'rest.users.affect.contest': { kind: 'write', family: 'rest', title: 'Contest an inference' },
+  'rest.users.consents.list': { kind: 'read', family: 'rest', title: 'List consents' },
+  'rest.users.consents.record': { kind: 'write', family: 'rest', title: 'Record consent' },
+  'rest.users.consents.revoke': { kind: 'write', family: 'rest', title: 'Withdraw consent' },
+  // #916: age assurance and guardians (operator-attested).
+  'rest.users.age.get': { kind: 'read', family: 'rest', title: 'Get age assurance' },
+  'rest.users.age.set': { kind: 'write', family: 'rest', title: 'Record age assurance' },
+  'rest.users.guardian.set': { kind: 'write', family: 'rest', title: 'Record guardian' },
+  'rest.users.guardian.remove': { kind: 'write', family: 'rest', title: 'Remove guardian' },
+  // #916: the operator's safety protocol record.
+  'rest.users.safety_events.record': {
+    kind: 'write',
+    family: 'rest',
+    title: 'Record a safety event',
+  },
+  'rest.users.safety_events.list': { kind: 'read', family: 'rest', title: 'List safety events' },
+  // #916: data residency directory.
+  'rest.admin.residency.get': { kind: 'read', family: 'rest', title: 'Get tenant residency' },
+  'rest.admin.residency.pin': { kind: 'write', family: 'rest', title: 'Pin tenant residency' },
+  // ADR 0001: a product drops one of its child tenants (company offboarding).
+  'rest.tenants.child.erase': {
+    kind: 'write',
+    family: 'rest',
+    title: 'Erase a child tenant',
+  },
+  // Per-tenant retention: erase a person after a stretch without contact.
+  'rest.admin.retention.get': { kind: 'read', family: 'rest', title: 'Get tenant retention' },
+  'rest.admin.retention.set': { kind: 'write', family: 'rest', title: 'Set tenant retention' },
+  // #945 phase 2: who pays for a tenant's server-side chat calls.
+  'rest.admin.model_source.get': { kind: 'read', family: 'rest', title: 'Get tenant model source' },
+  'rest.admin.model_source.set': {
+    kind: 'write',
+    family: 'rest',
+    title: 'Set tenant model source',
+  },
+  'rest.admin.safety_report': {
+    kind: 'read',
+    family: 'rest',
+    title: 'Safety report (no identifiers)',
+  },
   'rest.ingest.mention': { kind: 'write', family: 'rest', title: 'Ingest mention' },
   'rest.ingest.evidence_asset': {
     kind: 'write',

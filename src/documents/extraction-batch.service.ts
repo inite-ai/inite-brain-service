@@ -1,4 +1,7 @@
 import { runInCircle } from '../auth/circle-scope';
+import { AffectReaderService } from '../affect/affect-reader.service';
+import { SafetyReaderService } from '../affect/safety-reader.service';
+import { VoiceAffectReaderService } from '../affect/voice-affect-reader.service';
 import { ModuleRef } from '@nestjs/core';
 import { FactResolutionService } from '../dreams/fact-resolution.service';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
@@ -26,10 +29,11 @@ import {
 import { ExtractionMetrics } from './extraction.metrics';
 import { LeaderLeaseService } from '../jobs/leader-lease.service';
 import { Semaphore } from '../common/semaphore';
+import { tenantLeaseName } from '../common/lease-name';
 import { retryOnReadConflict } from '../db/surreal-retry';
 import { IndexerRunService, groupDocOf } from './indexer-run.service';
 import { halvingCanHelp } from './read-failure';
-import { extractionSource } from '../common/extraction-source';
+import { harnessServesTenant } from '../common/model-source';
 
 /**
  * Extraction off the write path. A document is remembered when it
@@ -157,7 +161,7 @@ export class ExtractionBatchService implements OnModuleInit {
       force?: boolean;
     } = {},
   ): Promise<PassOutcome> {
-    if (extractionSource() === 'harness') return this.leaveForHarness(companyId);
+    if (harnessServesTenant(companyId)) return this.leaveForHarness(companyId);
     return this.exclusive(companyId, opts.force === true, () => this.pass(companyId, opts));
   }
 
@@ -180,6 +184,36 @@ export class ExtractionBatchService implements OnModuleInit {
   }
 
   /**
+   * Ask for the affect (#909) and safety (#916) passes: each a no-op for a
+   * tenant whose operator accepted no such declaration, and in harness
+   * mode only their retention sweeps run (the connected agent reads). Off the pass's
+   * own path: a failure is logged, never thrown.
+   */
+  private readAffect(companyId: string): void {
+    // #909 affect and #916 safety: each a no-op for a tenant whose operator
+    // accepted no such declaration.
+    for (const token of [
+      AffectReaderService,
+      SafetyReaderService,
+      VoiceAffectReaderService,
+    ] as const) {
+      let reader: { schedule(companyId: string): Promise<void> } | undefined;
+      try {
+        reader = this.moduleRef?.get<{ schedule(c: string): Promise<void> }>(token, {
+          strict: false,
+        });
+      } catch {
+        reader = undefined;
+      }
+      void reader
+        ?.schedule(companyId)
+        .catch((e: unknown) =>
+          this.logger.warn(`${token.name} schedule ${companyId} failed: ${(e as Error).message}`),
+        );
+    }
+  }
+
+  /**
    * Harness mode (EXTRACTION_SOURCE=harness, #819): no triage, no read, no
    * model call — the waiting documents stay pending for the connected
    * agent (take_memory_work). One line with the count, never content.
@@ -195,6 +229,8 @@ export class ExtractionBatchService implements OnModuleInit {
     this.logger.log(
       `extract_documents ${companyId}: harness mode, ${waiting.length}${waiting.length === PASS_DOCS ? '+' : ''} document(s) left for the connected agent`,
     );
+    // The affect pass still sweeps retention in harness mode.
+    this.readAffect(companyId);
     return { read: 0, failed: 0, committed: 0, retry: 0 };
   }
 
@@ -217,7 +253,7 @@ export class ExtractionBatchService implements OnModuleInit {
     const chained = previous.then(() => mine);
     this.running.set(companyId, chained);
     await previous;
-    const name = `extract_documents:${companyId}`;
+    const name = tenantLeaseName('extract_documents_', companyId);
     try {
       const deadline = Date.now() + LEASE_WAIT_MS;
       while (this.lease && !(await this.lease.tryAcquire(name, LEASE_TTL_SECONDS))) {
@@ -243,7 +279,7 @@ export class ExtractionBatchService implements OnModuleInit {
     // A drain reads until nothing is left; a scheduled pass stops within
     // its job lease and a fresh pass continues.
     const deadline = opts.force ? Number.POSITIVE_INFINITY : Date.now() + PASS_BUDGET_MS;
-    const name = `extract_documents:${companyId}`;
+    const name = tenantLeaseName('extract_documents_', companyId);
     const ctx = {
       companyId,
       abortSignal: opts.abortSignal,
@@ -298,6 +334,9 @@ export class ExtractionBatchService implements OnModuleInit {
       );
     }
     if (committed > 0) this.resolveNewFacts(ctx.companyId);
+    // A conversation read for facts has gone quiet: read how its consenting
+    // people felt (#909), once its turns are settled.
+    if (read > 0) this.readAffect(ctx.companyId);
     return { read, failed, committed, retry };
   }
 

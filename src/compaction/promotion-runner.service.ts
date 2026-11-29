@@ -1,8 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { inferredStamp } from '../common/assertion';
 import { ConfigService } from '@nestjs/config';
 import { StringRecordId, Surreal } from 'surrealdb';
 import { SurrealService, runTransaction } from '../db/surreal.service';
+import { retryOnReadConflict } from '../db/surreal-retry';
 import { EmbedderService } from '../ai/embedder.service';
+import { spaceStamp } from '../ai/embedder/embedding-space';
 import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
 import { ConcatSummaryGenerator, FactToSummarize, SummaryGenerator } from './summary-generator';
 import { SUMMARY_GENERATOR } from './compaction.types';
@@ -372,11 +375,13 @@ export class PromotionRunnerService {
         // what made every summary of open-ended history expire at birth.
         eventRange: validity.eventRange,
         ...(episodeIds.length ? { episodeIds } : {}),
+        // #909: a summary is the model's condensation, not a source's words.
+        ...inferredStamp({ recorder: 'compaction-promotion' }),
       },
       derivedFrom: members.map((m) => m.id),
       status: 'active',
       ...(group.userId ? { userId: group.userId } : {}),
-      ...(embedding ? { embedding } : {}),
+      ...(embedding ? { embedding, ...spaceStamp(this.embedder) } : {}),
     };
 
     // One transaction: the replacement lands and the originals close
@@ -394,22 +399,34 @@ export class PromotionRunnerService {
     // window (a second pass over the same group) makes the counts differ
     // and THROWS — the group is skipped, not promoted over content that
     // moved. Nothing is written, the CREATE included.
+    //
+    // The close addresses the member records themselves (`UPDATE $ids …
+    // WHERE`), not the table through a planned `WHERE id INSIDE`: the
+    // filter is evaluated on each record, with no index plan between the
+    // statement and the rows (the 3.x trap 0164/0182 hit).
+    //
+    // A commit-time conflict ("Transaction conflict: Resource busy … can be
+    // retried") wrote nothing, so the same transaction runs again; on a busy
+    // tenant (the e2e container measured ~6% of knowledge_fact writes) a
+    // single attempt skipped the group until the next nightly pass (#993).
     const ids = members.map((m) => new StringRecordId(String(m.id)));
-    const createdRows = await runTransaction<Array<{ id: unknown }> | undefined>(db, (tx) => {
-      tx.bind('doc', doc).bind('ids', ids).bind('expected', ids.length);
-      tx.add(
-        `LET $closed = (UPDATE knowledge_fact
-           SET status = 'compacted', embedding = NONE
-           WHERE id INSIDE $ids AND status = 'active' AND retractedAt IS NONE
-           RETURN AFTER)`,
-      );
-      tx.add(
-        `IF array::len($closed) != $expected ` +
-          `{ THROW 'promotion members moved under the summary' }`,
-      );
-      tx.add(`LET $created = (CREATE knowledge_fact CONTENT $doc RETURN AFTER)`);
-      tx.add(`RETURN $created`);
-    });
+    const createdRows = await retryOnReadConflict(() =>
+      runTransaction<Array<{ id: unknown }> | undefined>(db, (tx) => {
+        tx.bind('doc', doc).bind('ids', ids).bind('expected', ids.length);
+        tx.add(
+          `LET $closed = (UPDATE $ids
+             SET status = 'compacted', embedding = NONE
+             WHERE status = 'active' AND retractedAt IS NONE
+             RETURN AFTER)`,
+        );
+        tx.add(
+          `IF array::len($closed) != $expected ` +
+            `{ THROW 'promotion members moved under the summary' }`,
+        );
+        tx.add(`LET $created = (CREATE knowledge_fact CONTENT $doc RETURN AFTER)`);
+        tx.add(`RETURN $created`);
+      }),
+    );
     const summary = createdRows?.[0];
     if (!summary?.id) {
       throw new Error(`promotion transaction returned no summary row for ${group.predicate}`);

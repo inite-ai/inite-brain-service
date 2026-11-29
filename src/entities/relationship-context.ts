@@ -34,7 +34,7 @@ export interface RelationshipFactRow {
   scheduledDay?: string | null;
 }
 
-export interface RelationshipItem {
+interface RelationshipItem {
   factId: string;
   text: string;
   /** Who it is about: the person, or whoever made a commitment. */
@@ -42,14 +42,14 @@ export interface RelationshipItem {
   since: string;
 }
 
-export interface RelationshipCommitment extends RelationshipItem {
+interface RelationshipCommitment extends RelationshipItem {
   /** When it was due, when the turn said. */
   due?: string;
   /** Due and not closed — the agent owes it. */
   overdue: boolean;
 }
 
-export type RelationshipState =
+type RelationshipState =
   | {
       known: true;
       factId: string;
@@ -84,7 +84,21 @@ export interface RelationshipContext {
     confirmed: RelationshipItem[];
     rejected: RelationshipItem[];
   };
+  /**
+   * #909: how the person has SEEMED to feel, read from their words by the
+   * affect reader — signals at a time, never their state (`state` answers
+   * only from what they said). Present only for a caller holding
+   * brain:read_pii, and only when there are observations.
+   */
+  affectSignals?: AffectSignals;
+  /**
+   * #916: risk of suicide or self-harm read from the person's words, for
+   * the operator's protocol. brain:read_pii only (class `health`).
+   */
+  safety?: SafetySignals;
 }
+
+import type { AffectSignals, SafetySignals } from './affect-signals';
 
 const iso = (v: string | Date): string => new Date(v).toISOString();
 
@@ -107,6 +121,10 @@ export function shapeRelationshipContext(p: {
   name?: string | undefined;
   rows: readonly RelationshipFactRow[];
   now: Date;
+  /** #909: shaped by shapeAffectSignals, for a caller allowed to read them. */
+  affectSignals?: AffectSignals | null | undefined;
+  /** #916: shaped by shapeSafetySignals, for a caller allowed to read them. */
+  safety?: SafetySignals | null | undefined;
 }): RelationshipContext {
   // Newest first, whatever order the read returned.
   const rows = [...p.rows].sort(
@@ -139,6 +157,8 @@ export function shapeRelationshipContext(p: {
     whatHelped: of('helped').map(item),
     whatDidNotHelp: of('did_not_help').map(item),
     hypotheses: hypothesesOf(of),
+    ...(p.affectSignals ? { affectSignals: p.affectSignals } : {}),
+    ...(p.safety ? { safety: p.safety } : {}),
   };
 }
 

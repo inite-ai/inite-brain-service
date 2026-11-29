@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { AdminResidencyController } from './admin-residency.controller';
+import { ResidencyAdminService } from './residency-admin.service';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { AuthModule } from '../auth/auth.module';
 import { DreamsModule } from '../dreams/dreams.module';
@@ -36,6 +38,7 @@ import { AdminPolicyDecisionsController } from './admin-policy-decisions.control
 import { AdminMemoryDecisionsController } from './admin-memory-decisions.controller';
 import { MemoryDecisionsReadService } from '../outcomes/memory-decisions-read.service';
 import { AdminKeysController } from './admin-keys.controller';
+import { AdminModelSourceController } from './admin-model-source.controller';
 import { AdminCodeMemoryController } from './admin-code-memory.controller';
 import { AdminHnswController } from './admin-hnsw.controller';
 import { AdminEmbeddingSpaceController } from './admin-embedding-space.controller';
@@ -50,6 +53,7 @@ import { AdminNameKeysController } from './admin-name-keys.controller';
 import { SegmentComposerService } from './segment-composer.service';
 import { SegmentBackfillService } from './segment-backfill.service';
 import { NameKeyBackfillService } from './name-key-backfill.service';
+import { StemBackfillService } from './stem-backfill.service';
 import { AdminScenesController } from './admin-scenes.controller';
 import { SceneComposerService } from './scene-composer.service';
 import { SceneMaintenanceService } from './scene-maintenance.service';
@@ -114,6 +118,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     McpModule,
   ],
   controllers: [
+    AdminResidencyController,
     AdminEntityConsolidationController,
     AdminController,
     AdminDemoController,
@@ -129,6 +134,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     AdminPolicyDecisionsController,
     AdminMemoryDecisionsController,
     AdminKeysController,
+    AdminModelSourceController,
     AdminCodeMemoryController,
     AdminHnswController,
     AdminEmbeddingSpaceController,
@@ -140,6 +146,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     ProjectionsController,
   ],
   providers: [
+    ResidencyAdminService,
     AdminService,
     PredicateConsolidationService,
     MemoryDecisionsReadService,
@@ -152,6 +159,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     SegmentComposerService,
     SegmentBackfillService,
     NameKeyBackfillService,
+    StemBackfillService,
     SceneComposerService,
     SceneMaintenanceService,
     SceneEnricherService,

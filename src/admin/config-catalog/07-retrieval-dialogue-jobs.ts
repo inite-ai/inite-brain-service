@@ -351,7 +351,7 @@ export const CATALOG_PART_07: ConfigCatalogSpec[] = [
     runtimeMutable: false,
     isBooleanFlag: true,
     description:
-      "Realtime fact subscriptions (SSE at /v1/live/facts). A dedicated per-tenant connection OUTSIDE both pools holds a LIVE SELECT on knowledge_fact, with the 30-day changefeed as the gap-replay bridge on reconnect and the per-row ABAC/scope gate applied to every pushed event using the SUBSCRIBER's scopes. Single-pod prototype: multi-pod fan-out needs per-tenant leader election, not yet built. Off → no socket is opened and the endpoint answers 503.",
+      "Realtime fact subscriptions (SSE at /v1/live/facts). A dedicated per-tenant connection OUTSIDE both pools holds a LIVE SELECT on knowledge_fact, with the 30-day changefeed as the gap-replay bridge on reconnect and every pushed event fenced with the SUBSCRIBER's identity captured at subscribe time — the per-user fence (global rows plus its own user's; an M2M key names one with ?userId=), the scope-tag/circle fence and the row policy (predicate scope gate + its ABAC context). Single-pod prototype: multi-pod fan-out needs per-tenant leader election, not yet built. Off → no socket is opened and the endpoint answers 503.",
   },
   {
     key: 'INGEST_BATCH_EDGES',
@@ -590,6 +590,16 @@ export const CATALOG_PART_07: ConfigCatalogSpec[] = [
     isBooleanFlag: false,
     description:
       'Max concurrent predicate-identity judge calls. These run inside the consolidation PASS (POST /v1/admin/predicates/consolidate), never on the ingest write path \u2014 one call per coined predicate whose blocking set is non-empty.',
+  },
+  // ── First-party packs in the registry ────────────────────
+  {
+    key: 'REGISTRY_SEED_FIRST_PARTY',
+    category: 'registry',
+    defaultValue: '1',
+    runtimeMutable: false,
+    isBooleanFlag: true,
+    description:
+      "Publish the image's first-party packs (packs/*.pack.json) into the global registry at boot, off the request path, through the normal publish path (idempotent; an already-published version is left as it is). On by default so a deploy carries its packs; 0 = off (the e2e fixture).",
   },
   // ── Registry mirroring (pull-only, migration 0064) ───────
   {

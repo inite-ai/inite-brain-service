@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { StringRecordId, Surreal } from 'surrealdb';
+import { Surreal } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { actingCircleTags, runInCircle, runOutsideCircle } from '../auth/circle-scope';
 import { runWithWriteScope } from '../auth/write-scope';
@@ -25,6 +25,8 @@ import { incomingFactsFor, MergedFact, MergedRelation, MergeResult } from './can
 import { EpisodeStoreService } from '../ingest/episode-store.service';
 import { splitDocumentTurns, turnOfSpan, type DocumentTurn } from './document-turns';
 import { idTailOf } from '../ingest/ingest-utils';
+import { recordIdOf } from '../db/record-key';
+import { acceptedAt, acceptedBeforeForget, earliest, runAccepted } from '../common/user-tombstone';
 
 export interface FactWriteOutcome {
   fact: MergedFact;
@@ -93,6 +95,19 @@ export class CommitWriterService {
   private writeMergedInCircle(p: Parameters<CommitWriterService['writeMerged']>[0]) {
     return runInCircle(p.doc.circles ?? [], () =>
       this.surreal.withCompany(p.companyId, async (db) => {
+        // A document stored, or a commit started, before its user was
+        // forgotten writes nothing after it: the background extraction is
+        // exactly the work that outlives a forget (user-tombstone.ts).
+        const accepted = earliest(p.doc.createdAt, acceptedAt());
+        const dropped =
+          accepted !== undefined &&
+          (await runAccepted(accepted, () => acceptedBeforeForget(db, p.companyId, p.doc.userId)));
+        if (dropped) {
+          this.logger.warn(
+            `commit for a forgotten user dropped (${p.factsToWrite.length} facts, ${p.doc.id})`,
+          );
+          return { entityIds: new Map<string, string>(), facts: [], relations: [] };
+        }
         const entityIds = await this.resolveEntities(db, p);
         const turns = await this.commitTurns(db, p.companyId, p.doc);
         const facts = await this.writeFacts(db, {
@@ -176,7 +191,13 @@ export class CommitWriterService {
         () =>
           this.entities.resolveOrCreateNamedEntity({
             db,
-            e: { name: me.name, type: me.type, canonical: me.canonical, known: me.known },
+            e: {
+              name: me.name,
+              type: me.type,
+              typeRaw: me.typeRaw,
+              canonical: me.canonical,
+              known: me.known,
+            },
             // Two anchors, most specific first. A system-of-record id names
             // WHICH entity this is (a CRM contact by its id, whatever it is
             // called today) and cannot be guessed from prose, so it wins when
@@ -373,7 +394,7 @@ export class CommitWriterService {
     if (!this.episodes?.isEnabled() || !doc.hasContent) return null;
     if (internalMetaString(doc.meta, 'episodeId')) return null;
     try {
-      const docRef = new StringRecordId(`source_document:${idTailOf(doc.id)}`);
+      const docRef = recordIdOf('source_document', doc.id);
       const [chunks, header] = await db.query<
         [Array<{ seq: number; text: string }>, Array<{ title?: string }>]
       >(

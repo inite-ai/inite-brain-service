@@ -90,8 +90,20 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          if [ "$EVENT" = "schedule" ]; then
+            # The nightly run exists for two jobs: the real-LLM quality eval
+            # and the supply-chain CVE gate (see the schedule comment at the
+            # top). It used to re-run the whole engine suite as well, on a
+            # main every push to which had already been through it: 68
+            # minutes a night, 11 nights to 11.11.2026, for a verdict nothing
+            # read. Every engine gate stays on every PR and every push to main.
+            echo "[ci] event=schedule — eval and supply-chain only"
+            echo "engine=false" >> "$GITHUB_OUTPUT"
+            echo "web=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ "$EVENT" != "pull_request" ]; then
-            # push to main, schedule and manual dispatch always run the full
+            # push to main and manual dispatch always run the full
             # pipeline: main is what the deploy and the release ride on, and
             # a partial verdict there is not a verdict.
             echo "[ci] event=$EVENT — running every gate"
@@ -123,7 +135,7 @@ jobs:
     if: needs.changes.outputs.engine == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -162,6 +174,26 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Contract gate: would a client written against the base branch break
+      # against this PR? Compares the base's docs/openapi.json and MCP
+      # schema golden with the PR's (scripts/ci/openapi-breaking.ts). A
+      # deliberate break passes when the PR title carries `!:`; the title
+      # reaches the script through env only, never the shell text.
+      - name: Contract breaking-change check (REST + MCP)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git fetch --no-tags --depth=1 origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          git show "origin/${BASE_REF}:docs/openapi.json" > "$RUNNER_TEMP/openapi.base.json"
+          pnpm exec ts-node -T scripts/ci/openapi-breaking.ts "$RUNNER_TEMP/openapi.base.json" docs/openapi.json
+          if git show "origin/${BASE_REF}:test/golden/mcp-tool-schemas.json" > "$RUNNER_TEMP/mcp.base.json" 2>/dev/null; then
+            pnpm exec ts-node -T scripts/ci/openapi-breaking.ts --mcp "$RUNNER_TEMP/mcp.base.json" test/golden/mcp-tool-schemas.json
+          else
+            echo "No MCP schema golden on ${BASE_REF} yet; skipping the MCP comparison."
+          fi
+
   # ---------------------------------------------------------------------
   # Unit suite + coverage ratchet.
   # ---------------------------------------------------------------------
@@ -172,7 +204,7 @@ jobs:
     if: needs.changes.outputs.engine == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -225,7 +257,7 @@ jobs:
     if: needs.changes.outputs.engine == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -287,7 +319,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -330,7 +362,7 @@ jobs:
     if: needs.changes.outputs.engine == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -363,7 +395,7 @@ jobs:
         working-directory: brain-landing
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '22'
@@ -414,7 +446,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
           node-version: '24'
@@ -426,15 +458,18 @@ jobs:
       # Blocks the PR on any high/critical advisory in the resolved
       # dependency tree. Dependabot (4 ecosystems) still opens the fix PRs;
       # this is the gate that stops a known-vulnerable tree from merging.
+      # The one way past it is an entry in .inite/audit-allow.json with a
+      # reason and an expiry at most 90 days out, for an advisory no
+      # release fixes yet (scripts/ci/audit.mjs; an expired entry fails).
       - name: pnpm audit (high+ blocks)
-        run: pnpm audit --audit-level=high --ignore-workspace
+        run: pnpm audit --json --ignore-workspace | node scripts/ci/audit.mjs
 
       # The landing app has its own lockfile, so the root audit never saw
       # it: on 2026-10-27 it carried 6 high advisories nobody was gated on.
       # `pnpm audit` reads the lockfile, no install needed.
       - name: pnpm audit brain-landing (high+ blocks)
         working-directory: brain-landing
-        run: pnpm audit --audit-level=high
+        run: pnpm audit --json | node ../scripts/ci/audit.mjs
 
   # ---------------------------------------------------------------------
   # Image build + smoke, and on main the PUBLISH.
@@ -487,7 +522,7 @@ jobs:
 
       - name: Login to Docker Hub
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -515,7 +550,7 @@ jobs:
       # so an image pushed any other way is refused.
       - name: Install cosign
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
       - name: Sign the published digest
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
@@ -548,7 +583,7 @@ jobs:
         run: |
           docker network create brain-ci
           docker run -d --name surreal --network brain-ci \
-            surrealdb/surrealdb:v3.2.4 \
+            surrealdb/surrealdb:v3.3.5 \
             start --user=root --pass=root --bind=0.0.0.0:8000 memory
           sleep 5
           docker run -d --name brain --network brain-ci -p 3030:3000 \
@@ -671,7 +706,7 @@ jobs:
       - name: Symlink inite-shared as sibling
         run: ln -sf "$GITHUB_WORKSPACE/inite-shared-checkout" "$GITHUB_WORKSPACE/../inite-shared"
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
@@ -713,9 +748,14 @@ jobs:
     # Schedule and manual dispatch only. PR/push events skip this job.
     # (For dispatch the run_eval input still has to be true so an ad-
     # hoc dispatch of CI doesn't spend tokens unexpectedly.)
+    # `always()` + an explicit build-test check: on schedule the engine-*
+    # jobs are skipped (#928), and a bare `if:` carries GitHub's implicit
+    # success(), which a skipped upstream fails — so from 2026-11-12 the
+    # eval was skipped every night while the run reported green (#791).
     if: |
-      github.event_name == 'schedule' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_eval == 'true')
+      always() && needs.build-test.result == 'success' && (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.run_eval == 'true'))
     needs: build-test
 
     steps:
@@ -728,7 +768,7 @@ jobs:
       # deliberately stay self-contained so quality-eval doesn't
       # depend on cross-repo PAT secrets.
 
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:
@@ -775,7 +815,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [quality-eval, supply-chain]
-    if: always() && github.event_name == 'schedule' && (needs.quality-eval.result == 'failure' || needs.supply-chain.result == 'failure')
+    # Anything but success alarms: a SKIPPED eval is a silent hole, not a pass (#791).
+    if: always() && github.event_name == 'schedule' && (needs.quality-eval.result != 'success' || needs.supply-chain.result != 'success')
     permissions:
       issues: write
     steps:
