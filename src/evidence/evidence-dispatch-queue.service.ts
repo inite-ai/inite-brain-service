@@ -24,6 +24,8 @@ export interface EvidenceDispatchRef {
  * Routing needs no switch of its own: it follows JOBS_QUEUE_MODE, the same
  * rule compaction and the refits follow. `inline` (the operator kill
  * switch) and a queue-less boot keep the old in-process fire-and-forget.
+ * Both paths live here (startDispatch), so the upload service has one
+ * dispatch collaborator, not the broker plus its queue door.
  *
  * No dedupKey, deliberately. Every upload used to dispatch once; the runs
  * underneath are keyed and INSERT IGNORE'd, so a second dispatch replays
@@ -54,6 +56,36 @@ export class EvidenceDispatchQueueService implements OnModuleInit {
       ttlSeconds: 300,
       maxAttempts: 3,
     });
+  }
+
+  /**
+   * Fire-and-forget: enqueue the dispatch (queue mode) or run the broker
+   * in this process (inline / queue-less). Never throws and is never
+   * awaited by the upload; a failure is logged, and the operator sweep
+   * reaches the asset later.
+   */
+  startDispatch(companyId: string, ref: EvidenceDispatchRef): void {
+    const { assetId, packId } = ref;
+    if (this.routesThroughQueue()) {
+      void this.enqueue(companyId, ref).catch((e: unknown) => {
+        this.logger.warn(
+          `post-upload dispatch enqueue for ${assetId} (pack ${packId}) failed: ${(e as Error).message}`,
+        );
+      });
+      return;
+    }
+    void this.broker
+      .dispatchForPack(companyId, { packId, assetId })
+      .then((res) => {
+        for (const denial of res.denied) {
+          this.logger.debug(`dispatch ${assetId}/${denial.capability} denied: ${denial.reason}`);
+        }
+      })
+      .catch((e: unknown) => {
+        this.logger.warn(
+          `post-upload dispatch for ${assetId} (pack ${packId}) failed: ${(e as Error).message}`,
+        );
+      });
   }
 
   /** True when a dispatch should be enqueued rather than run here. */
