@@ -116,12 +116,30 @@ export function numberClash(premise: string, value: string): boolean {
 export type ValueCheck = 'reject' | 'not_contradicted' | 'entailed';
 
 export function valueCheck(premise: string, value: string): ValueCheck {
-  // A resolved date is computed from the text ("next Tuesday"), so its
-  // digits need not be the text's.
-  if (RESOLVED_DATE.test(value.trim())) return 'not_contradicted';
-  const rest = withoutStatedDates(premise, value);
-  if (numberClash(premise, rest)) return 'reject';
-  return isValueWordGrounded(premise, rest) ? 'not_contradicted' : 'entailed';
+  return valueChecker(premise)(value);
+}
+
+/**
+ * `valueCheck` bound to one premise, for checking every fact of one
+ * extraction. The premise's stated dates are parsed at most once, and only
+ * when a value embeds a date: `statedDates` runs every chrono locale over
+ * the whole premise (up to ~16k chars, ~23 ms), and once per fact that was
+ * the extraction's hottest CPU. `datesOf` is the parser, a seam for tests.
+ */
+export function valueChecker(
+  premise: string,
+  datesOf: (text: string) => Set<string> = statedDates,
+): (value: string) => ValueCheck {
+  let stated: Set<string> | undefined;
+  const dates = () => (stated ??= datesOf(premise));
+  return (value) => {
+    // A resolved date is computed from the text ("next Tuesday"), so its
+    // digits need not be the text's.
+    if (RESOLVED_DATE.test(value.trim())) return 'not_contradicted';
+    const rest = withoutStatedDates(premise, value, dates);
+    if (numberClash(premise, rest)) return 'reject';
+    return isValueWordGrounded(premise, rest) ? 'not_contradicted' : 'entailed';
+  };
 }
 
 /** An ISO calendar day or month inside a longer value ("…, introduced 2026-04-10"). */
@@ -162,9 +180,13 @@ export function statedDates(text: string): Set<string> {
  * text's own. A date the text does not name stays in, digits and all, so
  * a misread one ("2026-05-10" for April 10) is still a number clash.
  */
-export function withoutStatedDates(premise: string, value: string): string {
+export function withoutStatedDates(
+  premise: string,
+  value: string,
+  dates: () => Set<string> = () => statedDates(premise),
+): string {
   if (!EMBEDDED_DATE.test(value)) return value;
-  const stated = statedDates(premise);
+  const stated = dates();
   return value.replace(EMBEDDED_DATE, (iso: string, y: string, m: string) =>
     stated.has(iso) || (iso.length === 7 && stated.has(`${y}-${m}`)) ? ' ' : iso,
   );

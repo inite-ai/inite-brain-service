@@ -38,6 +38,9 @@ function dbWith(perMarker: Record<string, unknown[] | Error>): Surreal {
       for (const [marker, answer] of Object.entries(perMarker)) {
         if (!sql.includes(marker)) continue;
         if (answer instanceof Error) throw answer;
+        // The exact vector scan is LET + hydrate + ranked ids (legs.ts
+        // exactScanSql): the same rows answer both of its result slots.
+        if (sql.includes('LET $top')) return [null, answer, answer];
         return [answer];
       }
       return [[]];
