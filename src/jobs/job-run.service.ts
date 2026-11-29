@@ -24,6 +24,7 @@ export type JobType =
   | 'scenarios_batch'
   | 'registry_mirror'
   | 'evidence_document_bridge'
+  | 'evidence_dispatch'
   | 'source_sync'
   | 'read_affect'
   | 'read_safety'

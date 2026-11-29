@@ -1,9 +1,9 @@
-import { Injectable } from '@nestjs/common';
-import PDFParser, { type Output, type Page, type Text } from 'pdf2json';
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { evidenceDerivedMaxBytes, evidenceMaxBytes } from '../../../common/evidence-flags';
 import type { EvidenceModality } from '../../../common/evidence-taxonomy';
 import type { ProcessorAdapter, ProcessorInput, ProcessorOutput } from '../processor-adapter';
-import { openAssetBytes, withDeadline } from './adapter-io';
+import { openAssetBytes } from './adapter-io';
+import { ParseThread, resolveModule, transferOf } from './parse-thread';
 
 /**
  * DocumentTextAdapter — real per-page text extraction from PDFs, the
@@ -39,11 +39,25 @@ import { openAssetBytes, withDeadline } from './adapter-io';
  * A PDF with no text layer (a pure scan) FAILS the run with a message
  * that names the missing capability rather than writing an empty
  * representation — silence would look like "this document says nothing".
+ *
+ * OFF THE EVENT LOOP (#1005). The parse runs in this adapter's own worker
+ * thread (pdf-text.worker-job.ts via ParseThread): pdf2json never yields
+ * while it steps pages, so the deadline is the parent terminating the
+ * thread, not a timer that the parse itself would starve.
  */
 @Injectable()
-export class DocumentTextAdapter implements ProcessorAdapter {
+export class DocumentTextAdapter implements ProcessorAdapter, OnApplicationShutdown {
   readonly capability = 'text' as const;
   readonly version = 'document-pdf-text-v1';
+
+  private readonly thread = new ParseThread({
+    modulePath: resolveModule(__dirname, 'pdf-text.worker-job'),
+    label: 'PDF parse',
+  });
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.thread.close();
+  }
 
   /**
    * The page-marker + line-assembly contract is the knob that moves
@@ -64,7 +78,11 @@ export class DocumentTextAdapter implements ProcessorAdapter {
 
   async process(input: ProcessorInput): Promise<ProcessorOutput[]> {
     const bytes = await openAssetBytes(input, evidenceMaxBytes());
-    const pages = await extractPages(bytes);
+    const owned = detachFromPool(bytes);
+    const { pages } = await this.thread.run<{ pages: string[] }>(
+      { bytes: owned },
+      { deadlineMs: PDF_PARSE_DEADLINE_MS, transfer: transferOf(owned) },
+    );
     if (pages.every((page) => page === '')) {
       throw new Error(
         `PDF carries no extractable text layer (${String(pages.length)} pages) — ` +
@@ -88,62 +106,21 @@ export class DocumentTextAdapter implements ProcessorAdapter {
 
 /**
  * Identifier of the rendering contract (page markers + line assembly).
- * Bump it whenever the geometry constants or the marker shape below
- * change — that is what forks the idempotency key.
+ * Bump it whenever the geometry constants (pdf-text.worker-job.ts) or the
+ * marker shape below change — that is what forks the idempotency key.
  */
 const PAGE_RENDER_CONTRACT = 'page-marked-v1';
 
-/** Wall-clock bound on one parse; a crafted PDF must not hang a worker. */
+/** Wall-clock bound on one parse; a crafted PDF must not hang a worker.
+ *  On expiry the parse thread is terminated. */
 const PDF_PARSE_DEADLINE_MS = 30_000;
 
-/** pdf2json verbosity: -1 silences even its error dump (we surface the
- *  error ourselves, PII-redacted, through the run row). */
-const PDF_VERBOSITY_SILENT = -1;
-
 const PDF_MEDIA_TYPES = new Set(['application/pdf', 'application/x-pdf']);
-
-/**
- * pdf2json reports text positions in page units of 16 PDF points (a
- * 612pt-wide page comes back as 38.25 units) while `Text.w` stays in raw
- * points — so a width must be divided by this before it can be compared
- * with an x coordinate.
- */
-const POINTS_PER_UNIT = 16;
-
-/** Rows whose y differs by less than this are one visual line (0.2 units
- *  = 3.2pt, comfortably under the leading of even a 6pt font). */
-const LINE_TOLERANCE_UNITS = 0.2;
-
-/**
- * White space between two runs that earns a space character (~0.8pt).
- * The rule is "runs that do not touch are separate words": a gap at or
- * below this is kerning or a mid-word style change and must NOT be split
- * (a split word is an out-of-vocabulary token for the BM25 lane, which is
- * worse than a missing space).
- */
-const SPACE_GAP_UNITS = 0.05;
 
 /** `application/PDF; version=1.7` → `application/pdf`. */
 function normaliseMediaType(mediaType: string): string {
   const semicolon = mediaType.indexOf(';');
   return (semicolon === -1 ? mediaType : mediaType.slice(0, semicolon)).trim().toLowerCase();
-}
-
-/** One assembled string per page, in page order. */
-async function extractPages(bytes: Buffer): Promise<string[]> {
-  const parser = new PDFParser(null, false);
-  try {
-    const parsed = await withDeadline(parseBuffer(parser, detachFromPool(bytes)), {
-      ms: PDF_PARSE_DEADLINE_MS,
-      label: 'PDF parse',
-      onTimeout: () => {
-        parser.destroy();
-      },
-    });
-    return parsed.Pages.map(assemblePage);
-  } finally {
-    parser.destroy();
-  }
 }
 
 /**
@@ -164,84 +141,17 @@ async function extractPages(bytes: Buffer): Promise<string[]> {
  * `Buffer.alloc` never draws from the pool, so the copy owns its whole
  * ArrayBuffer and pdf2json's rebuild becomes a no-op. Buffers that
  * already own theirs are passed through untouched.
+ *
+ * It is also what makes the hand-off to the parse thread safe: the bytes
+ * are TRANSFERRED, not copied, and transferring a pooled Buffer's
+ * ArrayBuffer would detach Node's shared allocation pool under every
+ * other Buffer drawn from it. An owned buffer is ours alone to give away.
  */
 function detachFromPool(bytes: Buffer): Buffer {
   if (bytes.byteOffset === 0 && bytes.buffer.byteLength === bytes.byteLength) return bytes;
   const owned = Buffer.alloc(bytes.byteLength);
   bytes.copy(owned);
   return owned;
-}
-
-/** Promisify pdf2json's event pair; a parse error becomes a real Error. */
-function parseBuffer(parser: PDFParser, bytes: Buffer): Promise<Output> {
-  return new Promise<Output>((resolve, reject) => {
-    parser.on('pdfParser_dataReady', resolve);
-    parser.on('pdfParser_dataError', (raw) => {
-      const err = raw instanceof Error ? raw : raw.parserError;
-      reject(err instanceof Error ? err : new Error(`PDF parse failed: ${String(err)}`));
-    });
-    try {
-      parser.parseBuffer(bytes, PDF_VERBOSITY_SILENT);
-    } catch (e) {
-      reject(e instanceof Error ? e : new Error(String(e)));
-    }
-  });
-}
-
-/**
- * Rebuild reading order from positioned runs. pdf2json emits y growing
- * DOWNWARD, so sorting by (y, x) is reading order; runs are then grouped
- * into visual lines and joined by the touch rule above. Content-stream
- * order is deliberately not trusted — it is emission order, which for the
- * same document can put the footer first.
- */
-function assemblePage(page: Page): string {
-  const runs = (page.Texts ?? [])
-    .map(toRun)
-    .filter((run): run is PositionedRun => run !== null)
-    .sort((a, b) => a.y - b.y || a.x - b.x);
-  const lines: string[] = [];
-  let line = '';
-  let lineY: number | null = null;
-  let previousEnd = 0;
-  for (const run of runs) {
-    if (lineY === null || run.y - lineY > LINE_TOLERANCE_UNITS) {
-      if (line !== '') lines.push(line);
-      line = run.text;
-      lineY = run.y;
-    } else {
-      line += (run.x - previousEnd > SPACE_GAP_UNITS ? ' ' : '') + run.text;
-    }
-    previousEnd = run.x + run.w / POINTS_PER_UNIT;
-  }
-  if (line !== '') lines.push(line);
-  return lines.join('\n').trim();
-}
-
-interface PositionedRun {
-  x: number;
-  y: number;
-  w: number;
-  text: string;
-}
-
-/** Decode one pdf2json text item; null when it carries no characters. */
-function toRun(item: Text): PositionedRun | null {
-  const text = (item.R ?? [])
-    .map((run) => decodeRunText(run.T))
-    .join('')
-    .replace(/\s+/g, ' ');
-  if (text.trim() === '') return null;
-  return { x: item.x, y: item.y, w: item.w, text };
-}
-
-/** pdf2json percent-encodes run text; a malformed escape must not throw. */
-function decodeRunText(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
 }
 
 /** Deterministic page markers — `[page i of n]`, the house `[...]` header

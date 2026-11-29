@@ -15,7 +15,8 @@
  *    'external_ingest');
  *  - scan-before-serve: clean, rejected (422 + blob removal), and a
  *    throwing hook leaving 'scanning' rather than failing open;
- *  - dispatch fire-and-forget: a rejecting broker never fails the upload.
+ *  - dispatch fire-and-forget: a rejecting broker never fails the upload;
+ *    in queue mode it is an `evidence_dispatch` job instead (#1005).
  */
 import { NotFoundException } from '@nestjs/common';
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
@@ -26,6 +27,8 @@ import {
   type UploadEvidenceBlobInput,
 } from '../src/evidence/evidence-upload.service';
 import type { UploadedEvidenceBlob } from '../src/evidence/blob-upload.interceptor';
+import { EvidenceDispatchQueueService } from '../src/evidence/evidence-dispatch-queue.service';
+import type { JobClaimService } from '../src/jobs/job-claim.service';
 import {
   EVIDENCE_UPLOAD_MEDIA_TYPES,
   normalizeUploadMediaType,
@@ -83,6 +86,8 @@ function harness(
     deduped?: boolean;
     registerThrows?: Error;
     adapters?: Map<string, EvidenceStorageAdapter>;
+    /** A queue makes the dispatch an `evidence_dispatch` job (queue mode). */
+    claim?: JobClaimService;
   } = {},
 ): Harness {
   const registered: RegisterAssetInput[] = [];
@@ -130,7 +135,12 @@ function harness(
   } as unknown as EvidenceProcessorBrokerService;
   const adapters = opts.adapters ?? new Map([[UPLOAD_SCHEME, adapter]]);
   return {
-    service: new EvidenceUploadService(store, adapters, quarantine, broker),
+    service: new EvidenceUploadService(
+      store,
+      adapters,
+      quarantine,
+      new EvidenceDispatchQueueService(broker, undefined, opts.claim),
+    ),
     registered,
     deleted,
     dispatches,
@@ -395,5 +405,83 @@ describe('dispatch is fire-and-forget', () => {
     const noPack = harness();
     expect((await noPack.service.upload(COMPANY, blob(), input())).dispatched).toBe(false);
     expect(noPack.dispatches).toHaveLength(0);
+  });
+});
+
+describe('dispatch in queue mode (#1005)', () => {
+  const saved = {
+    broker: process.env.EVIDENCE_PROCESSOR_BROKER,
+    mode: process.env.JOBS_QUEUE_MODE,
+  };
+  afterEach(() => {
+    if (saved.broker === undefined) process.env.EVIDENCE_PROCESSOR_BROKER = '0';
+    else process.env.EVIDENCE_PROCESSOR_BROKER = saved.broker;
+    if (saved.mode === undefined) delete process.env.JOBS_QUEUE_MODE;
+    else process.env.JOBS_QUEUE_MODE = saved.mode;
+  });
+
+  function fakeClaim(fail = false) {
+    const enqueued: unknown[] = [];
+    const claim = {
+      enqueue: (row: unknown) => {
+        enqueued.push(row);
+        return fail
+          ? Promise.reject(new Error('queue down'))
+          : Promise.resolve({ runId: 'r1', created: true });
+      },
+    } as unknown as JobClaimService;
+    return { claim, enqueued };
+  }
+
+  it('enqueues the dispatch instead of running the broker in this process', async () => {
+    process.env.EVIDENCE_PROCESSOR_BROKER = '1';
+    delete process.env.JOBS_QUEUE_MODE;
+    const q = fakeClaim();
+    const h = harness({ claim: q.claim });
+    const res = await h.service.upload(COMPANY, blob(), input({ packId: 'p1' }));
+    expect(res.dispatched).toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(q.enqueued).toEqual([
+      {
+        jobType: 'evidence_dispatch',
+        companyId: COMPANY,
+        triggeredBy: 'manual',
+        payload: { assetId: 'evidence_asset:up1', packId: 'p1' },
+      },
+    ]);
+    expect(h.dispatches).toHaveLength(0);
+  });
+
+  it('inline mode keeps the in-process dispatch', async () => {
+    process.env.EVIDENCE_PROCESSOR_BROKER = '1';
+    process.env.JOBS_QUEUE_MODE = 'inline';
+    const q = fakeClaim();
+    const h = harness({ claim: q.claim });
+    await h.service.upload(COMPANY, blob(), input({ packId: 'p1' }));
+    expect(q.enqueued).toHaveLength(0);
+    expect(h.dispatches).toEqual([{ packId: 'p1', assetId: 'evidence_asset:up1' }]);
+  });
+
+  it('a failed enqueue does not fail the upload', async () => {
+    process.env.EVIDENCE_PROCESSOR_BROKER = '1';
+    delete process.env.JOBS_QUEUE_MODE;
+    const h = harness({ claim: fakeClaim(true).claim });
+    const res = await h.service.upload(COMPANY, blob(), input({ packId: 'p1' }));
+    expect(res.dispatched).toBe(true);
+    expect(res.assetId).toBe('evidence_asset:up1');
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+
+  it('broker off or no packId: nothing is enqueued', async () => {
+    process.env.EVIDENCE_PROCESSOR_BROKER = '0';
+    delete process.env.JOBS_QUEUE_MODE;
+    const q = fakeClaim();
+    const h = harness({ claim: q.claim });
+    expect((await h.service.upload(COMPANY, blob(), input({ packId: 'p1' }))).dispatched).toBe(
+      false,
+    );
+    process.env.EVIDENCE_PROCESSOR_BROKER = '1';
+    expect((await h.service.upload(COMPANY, blob(), input())).dispatched).toBe(false);
+    expect(q.enqueued).toHaveLength(0);
   });
 });

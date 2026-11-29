@@ -19,6 +19,7 @@ import {
   decodeToPcm,
   ffmpegPath,
 } from '../src/evidence/processing/adapters/audio-decode';
+import { ParseThread } from '../src/evidence/processing/adapters/parse-thread';
 import { processorConfigFingerprint } from '../src/evidence/processing/processor-fingerprint';
 import type { ProcessorInput } from '../src/evidence/processing/processor-adapter';
 
@@ -124,5 +125,21 @@ describe('transcript windows', () => {
       { startMs: 0, endMs: 59_000, text: 'a b' },
       { startMs: 61_000, endMs: 130_000, text: 'c d' },
     ]);
+  });
+});
+
+describe('the transcription thread module (#1005)', () => {
+  it('loads in a real worker thread and refuses malformed input without loading a model', async () => {
+    const thread = new ParseThread({
+      modulePath: join(__dirname, '../src/evidence/processing/adapters/asr.worker-job.ts'),
+      label: 'speech recognition',
+    });
+    try {
+      await expect(thread.run({ samples: [0, 1] }, { deadlineMs: 10_000 })).rejects.toThrow(
+        /needs \{ samples, model, chunkS, strideS \}/,
+      );
+    } finally {
+      await thread.close();
+    }
   });
 });

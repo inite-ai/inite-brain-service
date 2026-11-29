@@ -452,6 +452,22 @@ The worker pod runs everything: queue loop (it should win the
 `worker_loop` lease since the api pod no longer competes), all crons,
 and the cpuBound `worker_threads` pool.
 
+Evidence processing follows the queue as well. In queue mode an evidence
+blob upload with a `packId` does not run the processor broker in the api
+pod that took the bytes. It enqueues an `evidence_dispatch` job (no
+dedupKey: each upload dispatches once, and the keyed processing runs
+underneath make a repeat idempotent). The worker pod claims that job, and
+the PDF text and speech-recognition adapters decode in their own dedicated
+`worker_threads` thread, one per adapter. That thread is separate from the
+pool. The decode deadline (30 s for a PDF parse; 2 min plus 4× the
+duration for a recording) terminates the thread, which a timer on the
+main thread could not do. `JOBS_QUEUE_MODE=inline` keeps the old
+in-process fire-and-forget dispatch. After a rollback to a release that
+predates `evidence_dispatch`, its rows stay pending, neither failed nor
+lost. A release that knows the type runs them, and
+`POST /v1/admin/maintenance/evidence/dispatch` reaches the same assets
+idempotently.
+
 ### Production
 
 Production runs the split. `deploy-brain.yml` writes two services into the
