@@ -101,7 +101,24 @@ describe('the generated compose runs a model host', () => {
   it('has its own budget and depends on nothing (the api’s dependency on it is not merged in)', () => {
     expect(models()).toMatch(/mem_limit: \$\{MODELS_MEM_LIMIT\}/);
     expect(models()).toMatch(/depends_on: \[\]/);
-    expect(DEPLOY).toMatch(/MODELS_MEM_LIMIT=2560m/);
+  });
+
+  it('gives the model host at least 4g: the floor is a measurement, not an estimate', () => {
+    // 2026-11-29: a process warming these four models was OOM-killed at 3g
+    // every ~35 s before /ready, while the api warming the same four became
+    // ready under 4g. Weight-size arithmetic (~1.3 GB of int8 on disk)
+    // misses one ORT arena per worker_thread. Lower this only with a
+    // memory_report showing the warm host's peak well under the new limit.
+    const limit = /^MODELS_MEM_LIMIT=(\d+)([mg])$/m.exec(DEPLOY);
+    expect(limit).not.toBeNull();
+    const mib = Number(limit![1]) * (limit![2] === 'g' ? 1024 : 1);
+    expect(mib).toBeGreaterThanOrEqual(4096);
+  });
+
+  it('memory_report prints what the budgets are tuned from', () => {
+    expect(DEPLOY).toMatch(/\{\{\.MemUsage\}\} \(\{\{\.MemPerc\}\}\)/);
+    expect(DEPLOY).toMatch(/\/sys\/fs\/cgroup\/memory\.peak/);
+    expect(DEPLOY).toMatch(/oom_killed=\{\{\.State\.OOMKilled\}\}/);
   });
 
   it('starts first: the api (and through the anchor, the worker) waits for it to be healthy', () => {

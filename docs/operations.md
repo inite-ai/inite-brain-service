@@ -480,7 +480,7 @@ generated compose, all on the same digest:
 | ---------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------- |
 | `inite-brain-service`        | `api` (`role-api.env`), behind Traefik                                                         | `BRAIN_REPLICAS`                    | 1g / 384m                  |
 | `inite-brain-service-worker` | `worker` (`role-worker.env`), no edge route, `cpu_shares: 512` so requests win contended cores | `BRAIN_WORKER_REPLICAS` (default 1) | 1280m / 512m               |
-| `inite-brain-service-models` | `models` (`role-models.env`), no edge route                                                    | 1 with workers, else 0              | 2560m / 1792m              |
+| `inite-brain-service-models` | `models` (`role-models.env`), no edge route                                                    | 1 with workers, else 0              | 4g / 2560m                 |
 
 The api and worker role files carry `MODEL_SERVICE_URL` and
 `MODEL_SERVICE_TOKEN`, so neither process loads a model. The token is
@@ -493,16 +493,26 @@ services. The model host's `/ready` is green only once every enabled model
 is warm. After the readiness gate, `memory_report` prints each container's
 usage against its limit.
 
-The budget comes from the host. It has 4 vCPU and 16 GB, shared with
-SurrealDB and other projects, and on 2026-11-29 it had 3.9 GB available
-while the old 4g api ran. So the three limits together (4.75g) sit clearly
-inside what the single 4g api plus a worker used before:
+The budget comes from the host and from one measurement. The host has
+4 vCPU and 16 GB, shared with SurrealDB and other projects, and on
+2026-11-29 it had 3.9 GB available while the old 4g api ran. The three
+limits together (6.25g) stay below the 4g + 4g that api and worker were
+given before:
 
-- **Model host (2560m).** About 1.3 GB of int8 weights: BGE-M3 ~570 MB, NLI
-  ~340 MB, reranker ~280 MB, NER ~135 MB. ORT arenas and the per-thread V8
-  heaps add roughly 0.6-0.8 GB, plus Node.
+- **Model host (4g).** This is measured, not estimated. On 2026-11-29 a
+  process warming these same four models was OOM-killed at 3g every ~35 s
+  before `/ready`; its log ends right after the cross-encoder warmed, with
+  BGE-M3 still loading. The api warming the same four became ready under
+  4g. The ~1.3 GB of int8 weights on disk badly underestimate one ORT
+  session arena per worker_thread. `test/deploy-model-host-truth.unit-spec.ts`
+  pins the limit at 4g or more.
 - **api (1g) and worker (1280m).** Node only. The worker also runs the
   per-job speech/PDF decode thread.
+
+Tune any of these from `memory_report` after a deploy, never from
+weight-size arithmetic. It prints, per container, the usage and percentage
+of the limit, the cgroup's peak since start (the warmup high-water mark),
+and the restart and OOM-kill counts.
 
 `BRAIN_WORKER_REPLICAS=0` is the escape hatch. There is then no model host,
 the HTTP replicas go back to `PROCESS_ROLE=all` with their own models, and

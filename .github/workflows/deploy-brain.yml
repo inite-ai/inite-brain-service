@@ -481,14 +481,20 @@ jobs:
           #
           # Budgets. The host (4 vCPU, 16 GB, shared with SurrealDB and other
           # projects) had 3.9 GB available on 2026-11-29 while the old 4g api
-          # ran and the 3g worker crash-looped, so the three together must fit
-          # clearly inside what api + worker used before: 4.75g of limits
-          # against the 4g single api plus a worker. memory_report prints the
-          # actual usage against each limit after every deploy.
-          #   models 2560m / 1792m: four int8 ONNX sessions, one worker_thread
-          #     each. Weights on disk: BGE-M3 ~570 MB, mDeBERTa NLI ~340 MB,
-          #     reranker ~280 MB, NER ~135 MB, about 1.3 GB. ORT arenas and the
-          #     per-thread V8 heaps add ~0.6-0.8 GB under load, Node ~0.2 GB.
+          # ran and the 3g worker crash-looped, so the three together (6.25g
+          # of limits) stay below what api + worker were given before
+          # (4g + 4g). memory_report prints each container's measured usage
+          # against its limit after every deploy, and those measurements are
+          # what these numbers get tuned from, never weight-size arithmetic.
+          #   models 4g / 2560m. Measured, not estimated: on 2026-11-29 a
+          #     process warming these same four models was OOM-killed at 3g
+          #     every ~35 s before /ready (its log ends right after the
+          #     cross-encoder warmed, with BGE-M3 still loading), while the
+          #     api warming the same four became ready under 4g. Int8 weights
+          #     (~1.3 GB on disk) badly underestimate one ORT session arena
+          #     per worker_thread. Do not lower this without a memory_report
+          #     showing the warm host well under it
+          #     (test/deploy-model-host-truth.unit-spec.ts pins >= 4g).
           #   api 1g / 384m: Node + Nest (~250-300 MB baseline), one pool
           #     thread for search shaping, the embed LRU (~20 MB) and request
           #     fan-out; no model.
@@ -499,8 +505,8 @@ jobs:
           #     4g / 1536m each, the budget from before the model host.
           INPROC_MEM_LIMIT=4g
           INPROC_MEM_RESERVATION=1536m
-          MODELS_MEM_LIMIT=2560m
-          MODELS_MEM_RESERVATION=1792m
+          MODELS_MEM_LIMIT=4g
+          MODELS_MEM_RESERVATION=2560m
           if [ "${BRAIN_WORKER_REPLICAS}" -ge 1 ]; then
             MODELS_REPLICAS=1
             API_MEM_LIMIT=1g
@@ -693,13 +699,26 @@ jobs:
           # Resident memory, limit, restart count and OOM flag of every
           # brain container (api replicas, workers, model host), after the
           # budget they were given.
+          # The budgets in the topology block are tuned from THIS output: the
+          # usage now, the cgroup's peak since the container started (the
+          # warmup high-water mark, which a point-in-time sample misses), and
+          # whether the kernel killed it.
           memory_report() {
-            local ids
+            local ids cid name peak
             echo "[mem] budget: ${MEM_BUDGET}"
             ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT_NAME}")"
             [ -n "$ids" ] || return 0
-            echo "[mem] container usage / limit:"
-            docker stats --no-stream --format '[mem]   {{.Name}} {{.MemUsage}}' $ids || true
+            echo "[mem] container usage / limit (percent):"
+            docker stats --no-stream --format '[mem]   {{.Name}} {{.MemUsage}} ({{.MemPerc}})' $ids || true
+            echo "[mem] peak since start (cgroup v2 memory.peak; '?' where unreadable):"
+            for cid in $ids; do
+              name="$(docker inspect -f '{{.Name}}' "$cid" 2>/dev/null || echo "$cid")"
+              peak="$(timeout 5s docker exec "$cid" cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)"
+              case "$peak" in
+                ''|*[!0-9]*) echo "[mem]   ${name#/} peak=?" ;;
+                *) echo "[mem]   ${name#/} peak=$((peak / 1048576))MiB" ;;
+              esac
+            done
             docker inspect -f '[mem]   {{.Name}} restarts={{.RestartCount}} oom_killed={{.State.OOMKilled}}' $ids || true
           }
 
