@@ -14,7 +14,10 @@ import {
   GatewayTimeoutException,
   NotFoundException,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import { ModelHostAuthGuard } from '../src/ai/model-service/model-host-auth.guard';
 import { ModelHostService } from '../src/ai/model-service/model-host.service';
 import { RequestRejected, type HostedModel } from '../src/ai/model-service/hosted-model';
 import { EmbedHostedModel } from '../src/ai/model-service/embed-hosted-model';
@@ -207,5 +210,27 @@ describe('hosted-model adapters', () => {
     // Cohere configured: the host's local reranker is not this deploy's path.
     const cohere = new RerankHostedModel({ isLocalOnly: () => false } as never, scorer as never, 2);
     expect(cohere.status().enabled).toBe(false);
+  });
+});
+
+describe('ModelHostAuthGuard', () => {
+  const ctx = (authorization?: string) =>
+    ({
+      switchToHttp: () => ({
+        getRequest: () => ({ headers: authorization ? { authorization } : {} }),
+      }),
+    }) as never;
+  const guard = (token?: string) =>
+    new ModelHostAuthGuard({ get: () => token } as unknown as ConfigService);
+
+  it('is open when MODEL_SERVICE_TOKEN is unset', () => {
+    expect(guard().canActivate(ctx())).toBe(true);
+  });
+
+  it('requires the exact bearer token when it is set', () => {
+    expect(guard('t0k').canActivate(ctx('Bearer t0k'))).toBe(true);
+    expect(() => guard('t0k').canActivate(ctx())).toThrow(UnauthorizedException);
+    expect(() => guard('t0k').canActivate(ctx('Bearer t0'))).toThrow(UnauthorizedException);
+    expect(() => guard('t0k').canActivate(ctx('t0k'))).toThrow(UnauthorizedException);
   });
 });

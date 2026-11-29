@@ -86,11 +86,13 @@ function fakes(space = BGE_SPACE) {
 
 async function startHost(
   f: ReturnType<typeof fakes>,
+  env: Record<string, string> = {},
 ): Promise<{ app: INestApplication; url: string }> {
   const mod = await Test.createTestingModule({
     controllers: [ModelHostController],
     providers: [
       ModelHostService,
+      { provide: ConfigService, useValue: cfg(env) },
       {
         provide: HOSTED_MODELS,
         useValue: [
@@ -221,6 +223,47 @@ describe('a model host in another embedding space', () => {
       expect(f.embedBatches).toEqual([]);
     } finally {
       client.onModuleDestroy();
+      await host.app.close();
+    }
+  });
+});
+
+describe('a model host with MODEL_SERVICE_TOKEN', () => {
+  it('refuses model calls without the token, serves them with it, and keeps probes open', async () => {
+    const f = fakes();
+    f.state.warm = true;
+    const host = await startHost(f, { MODEL_SERVICE_TOKEN: 's3cret' });
+    const good = new ModelServiceClient(
+      cfg({ MODEL_SERVICE_URL: host.url, MODEL_SERVICE_TOKEN: 's3cret' }),
+    );
+    const bad = new ModelServiceClient(
+      cfg({ MODEL_SERVICE_URL: host.url, MODEL_SERVICE_TOKEN: 'wrong' }),
+    );
+    try {
+      expect((await fetch(`${host.url}/ready`)).status).toBe(200);
+      const anon = await fetch(`${host.url}/internal/ner`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Maria', budgetMs: 1000 }),
+      });
+      expect(anon.status).toBe(401);
+
+      await good.refresh();
+      const embedder = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, good);
+      expect(await embedder.embedForWrite('with the token')).toHaveLength(1024);
+      const ner = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }), good);
+      expect(await ner.extract('Maria Ivanova')).toHaveLength(1);
+
+      // A refused token makes the host unusable rather than half-working.
+      await bad.refresh();
+      expect(bad.ready('ner')).toBe(true);
+      const badNer = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }), bad);
+      expect(await badNer.extract('Maria Ivanova')).toEqual([]);
+      expect(bad.ready('ner')).toBe(false);
+      expect(bad.unavailableReason()).toMatch(/MODEL_SERVICE_TOKEN/);
+    } finally {
+      good.onModuleDestroy();
+      bad.onModuleDestroy();
       await host.app.close();
     }
   });

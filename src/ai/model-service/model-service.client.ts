@@ -46,6 +46,8 @@ const WARN_THROTTLE_MS = 30_000;
 export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ModelServiceClient.name);
   private readonly baseUrl: string | null;
+  /** `authorization` for the model routes (MODEL_SERVICE_TOKEN), when set. */
+  private readonly auth: Record<string, string>;
   private fetchImpl: typeof fetch = (input, init) => fetch(input, init);
   private last: ModelHostReadiness | null = null;
   private lastError: string | undefined;
@@ -60,6 +62,8 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
     const url = config.get<string>('MODEL_SERVICE_URL')?.trim();
     const role = normalizeProcessRole(config.get<string>('PROCESS_ROLE'));
     this.baseUrl = url && role !== 'models' ? url.replace(/\/+$/, '') : null;
+    const token = config.get<string>('MODEL_SERVICE_TOKEN')?.trim();
+    this.auth = token ? { authorization: `Bearer ${token}` } : {};
   }
 
   /** Test seam: replace the HTTP transport. */
@@ -152,7 +156,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
     try {
       res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { ...this.auth, 'content-type': 'application/json' },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
       });
@@ -161,6 +165,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
       if ((e as Error).name !== 'TimeoutError') this.markUnreachable(e);
       throw e;
     }
+    this.noteRefusal(res.status);
     if (!res.ok) {
       const detail = (await res.text().catch(() => '')).slice(0, 200);
       throw new ModelServiceError(
@@ -178,13 +183,30 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
    */
   transport(): typeof fetch {
     return (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      let res: Response;
       try {
-        return await this.fetchImpl(input, init);
+        res = await this.fetchImpl(input, {
+          ...init,
+          headers: { ...(init?.headers as Record<string, string> | undefined), ...this.auth },
+        });
       } catch (e) {
         if ((e as Error).name !== 'TimeoutError') this.markUnreachable(e);
         throw e;
       }
+      this.noteRefusal(res.status);
+      return res;
     }) as typeof fetch;
+  }
+
+  /**
+   * 401/403: the host does not accept this process's MODEL_SERVICE_TOKEN.
+   * Every model call would fail the same way, so the host counts as
+   * unusable — readiness drops and callers degrade — instead of looking
+   * ready on `/ready` (which takes no token) while every call fails.
+   */
+  private noteRefusal(status: number): void {
+    if (status !== 401 && status !== 403) return;
+    this.markUnreachable(new Error(`refused this process's MODEL_SERVICE_TOKEN (${status})`));
   }
 
   private markUnreachable(e: unknown): void {

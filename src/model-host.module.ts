@@ -14,6 +14,8 @@ import { NliHostedModel } from './ai/model-service/nli-hosted-model';
 import { NerHostedModel } from './ai/model-service/ner-hosted-model';
 import { RerankHostedModel } from './ai/model-service/rerank-hosted-model';
 import { IntentClassifierService } from './admin/intent-classifier.service';
+import { MetricsService } from './metrics/metrics.service';
+import { MetricsController } from './metrics/metrics.controller';
 
 /** One worker_thread per model: requests beyond this wait their turn on the host. */
 const SINGLE_THREAD_CONCURRENCY = 2;
@@ -25,7 +27,7 @@ const SINGLE_THREAD_CONCURRENCY = 2;
  * over internal HTTP; those processes set MODEL_SERVICE_URL and load none.
  *
  * Deliberately small: no tenant database (only the boot-time settings
- * read every role does), no job loop, no crons, no auth, no
+ * read every role does), no job loop, no crons, no API keys, no
  * public routes — only the four model services, the routes in
  * ModelHostController and the configuration they read. Each model keeps
  * the same switches it has in-process (EMBEDDER_PROVIDER, CHAT_ROUTE_NLI_
@@ -38,8 +40,11 @@ const SINGLE_THREAD_CONCURRENCY = 2;
  */
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env.local', '.env'] })],
-  controllers: [ModelHostController],
+  // /metrics: the host's RSS and event-loop lag are what its memory
+  // budget is set from (MetricsService has no dependencies of its own).
+  controllers: [ModelHostController, MetricsController],
   providers: [
+    MetricsService,
     ModelServiceClient,
     EmbedderService,
     IntentClassifierService,

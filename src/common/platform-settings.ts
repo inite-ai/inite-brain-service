@@ -47,6 +47,7 @@ export const SETTINGS_ENV_ONLY: ReadonlySet<string> = new Set([
   'PROCESS_ROLE',
   // The deploy's topology: whether this process loads models or calls the host.
   'MODEL_SERVICE_URL',
+  'MODEL_SERVICE_TOKEN',
   'NODE_ENV',
   'PORT',
 ]);

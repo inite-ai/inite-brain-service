@@ -367,6 +367,7 @@ The queue is on by default. Every var has a safe default; tune below.
 | `WORKER_LOOP_MAX_CONCURRENT`   | `1`       | In-flight dispatch bound per job type on this pod. Override per type with `WORKER_LOOP_MAX_CONCURRENT_<JOBTYPE>` (job type upper-cased, e.g. `WORKER_LOOP_MAX_CONCURRENT_DREAMS=2`, `WORKER_LOOP_MAX_CONCURRENT_INDEX_DOCUMENT=2`). `WORKER_LOOP_TENANT_MAX_CONCURRENT` (default 1) bounds per-tenant fan-out; `WORKER_LOOP_GLOBAL_MAX_CONCURRENT` (default 0 = unbounded) caps the pod total. |
 | `PROCESS_ROLE`                 | `all`     | One-env role split: `all` / `api` / `worker` / `models` (the [model host](#the-model-host)). Maps to the flag bundle described in [Splitting API and worker roles](#splitting-api-and-worker-roles). Explicitly-set flags always win over the role defaults.                                                                                                                                   |
 | `MODEL_SERVICE_URL`            | unset     | Base URL of the [model host](#the-model-host) on the internal network. Set ⇒ this process loads no local ONNX model and calls the host; unset ⇒ in-process models, unchanged. Refused on `PROCESS_ROLE=models`; env-only.                                                                                                                                                                      |
+| `MODEL_SERVICE_TOKEN`          | unset     | Shared secret for the model host's `/internal/*` routes: required by the host and sent by api/worker when set. Env-only.                                                                                                                                                                                                                                                                       |
 
 ## Evidence blob storage (`fs` vs `s3`)
 
@@ -539,6 +540,7 @@ on its memory limit before `/ready`.
 | Route                   | What                                                                                                                                                                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                    |
+| `GET /metrics`          | Process metrics (`brain_` RSS, event-loop lag, GC), scraped with `role=models`.                                                                                                          |
 | `GET /ready`            | 200 when every **enabled** model is warm, else 503; the body is the per-model report (`enabled`, `ready`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`) either way. |
 | `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                    |
 | `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                        |
@@ -586,11 +588,15 @@ is width-checked on arrival, and the write guard still runs on both
 sides. A misconfigured host cannot put vectors from another space beside
 a tenant's rows.
 
-**Network.** The routes are unauthenticated by design: the host has no
-edge route and must be reachable only on the deployment's private
-network (production: the compose project's own network, not the shared
-proxy network). Request bodies are memory content; nothing on either side
-logs them.
+**Network and credential.** The host has no edge route. Its model routes
+take memory content, so with `MODEL_SERVICE_TOKEN` set (the same value on
+the host and on api/worker) a request without `Authorization: Bearer
+<token>` gets 401. A caller that is refused treats the host as unusable:
+readiness drops and the callers degrade, so a token mismatch is loud
+rather than half-working. `/health`, `/ready` and `/metrics` carry no
+content and stay open for the healthcheck, the readiness gate and the
+scraper. Unset, the routes are open; that is only for a private network.
+Request bodies are memory content, and neither side logs them.
 
 ### When to actually split
 
