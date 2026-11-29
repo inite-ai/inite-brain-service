@@ -8,9 +8,7 @@
  *
  * Load-bearing literals (each matches how the reader parses the flag):
  *   - WORKER_LOOP_ENABLED: WorkerLoopService disables ONLY on '0'.
- *   - JOB_WORKER_POOL_SIZE: JobWorkerPool disables on parseInt(...) === 0.
- *   - CHAT_ROUTE_NLI_ENABLED: IntentClassifierService disables ONLY on the
- *     literal 'false' (NOT '0') — the mapping must emit exactly that.
+ *   - JOB_WORKER_POOL_SIZE: JobWorkerPool sizes on parseInt(...); 0 disables.
  */
 import { applyProcessRole } from '../src/common/process-role';
 import { validateEnv } from '../src/common/env-validation';
@@ -41,29 +39,28 @@ describe('applyProcessRole — role → flag mapping', () => {
     expect(env).toEqual(before);
   });
 
-  it('api disables the worker loop and the job worker pool', () => {
+  it('api stops claiming jobs and keeps one pool thread for request-path offloads', () => {
     const env: NodeJS.ProcessEnv = { PROCESS_ROLE: 'api' };
     const lines = applyProcessRole(env);
     expect(env.WORKER_LOOP_ENABLED).toBe('0');
-    expect(env.JOB_WORKER_POOL_SIZE).toBe('0');
-    // Does NOT touch the chat-route flag — that is a worker-role default.
+    // search tokenBudget shaping runs on the pool from the request path:
+    // 0 would put it back on the event loop.
+    expect(env.JOB_WORKER_POOL_SIZE).toBe('1');
     expect(env.CHAT_ROUTE_NLI_ENABLED).toBeUndefined();
     expect(lines).toHaveLength(2);
     expect(lines.join('\n')).toContain('WORKER_LOOP_ENABLED=0');
-    expect(lines.join('\n')).toContain('JOB_WORKER_POOL_SIZE=0');
+    expect(lines.join('\n')).toContain('JOB_WORKER_POOL_SIZE=1');
   });
 
-  it('worker disables chat-route NLI with the literal "false"', () => {
+  it('worker changes no flags — extraction there needs the NLI model', () => {
     const env: NodeJS.ProcessEnv = { PROCESS_ROLE: 'worker' };
     const lines = applyProcessRole(env);
-    // IntentClassifierService parses `... !== 'false'` — '0' would NOT
-    // disable it. The exact literal matters.
-    expect(env.CHAT_ROUTE_NLI_ENABLED).toBe('false');
-    // Worker keeps the queue loop + pool on their normal defaults.
+    // Extraction grounds open values through the NLI model, so the worker
+    // must not switch it off; queue loop and pool keep their defaults.
+    expect(env.CHAT_ROUTE_NLI_ENABLED).toBeUndefined();
     expect(env.WORKER_LOOP_ENABLED).toBeUndefined();
     expect(env.JOB_WORKER_POOL_SIZE).toBeUndefined();
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain('CHAT_ROUTE_NLI_ENABLED=false');
+    expect(lines).toEqual([]);
   });
 
   it('explicit env always wins over the role default', () => {
@@ -80,20 +77,11 @@ describe('applyProcessRole — role → flag mapping', () => {
     for (const line of lines) expect(line).toContain('not applied');
   });
 
-  it('explicit CHAT_ROUTE_NLI_ENABLED wins in worker role', () => {
-    const env: NodeJS.ProcessEnv = {
-      PROCESS_ROLE: 'worker',
-      CHAT_ROUTE_NLI_ENABLED: 'true',
-    };
-    applyProcessRole(env);
-    expect(env.CHAT_ROUTE_NLI_ENABLED).toBe('true');
-  });
-
   it('normalizes case and surrounding whitespace', () => {
     const env: NodeJS.ProcessEnv = { PROCESS_ROLE: '  API ' };
     applyProcessRole(env);
     expect(env.WORKER_LOOP_ENABLED).toBe('0');
-    expect(env.JOB_WORKER_POOL_SIZE).toBe('0');
+    expect(env.JOB_WORKER_POOL_SIZE).toBe('1');
   });
 
   it('unknown role applies nothing (validation rejects it at boot)', () => {

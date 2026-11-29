@@ -362,7 +362,7 @@ The queue is on by default. Every var has a safe default; tune below.
 | `LEASE_MANAGER_ENABLED`        | `1`                    | Master switch for the housekeeping cron (zombie reaper every 10s + stale-lease janitor every 60s).                                                                                                                                                                                                                                                                                             |
 | `JOB_RUN_MAX_ATTEMPTS`         | `3`                    | After this many failures the row goes terminal-fail instead of requeueing.                                                                                                                                                                                                                                                                                                                     |
 | `JOB_RUN_BACKOFF_BASE_MS`      | `30000`                | Exponential-backoff base for failed/zombie-reaped jobs. Cap is 1h regardless of base × `2^(attempts-1)`.                                                                                                                                                                                                                                                                                       |
-| `JOB_WORKER_POOL_SIZE`         | `2` (dev) / `0` (prod) | `node:worker_threads` pool size for `cpuBound: true` handlers. `0` disables the pool entirely (no current handler is cpuBound).                                                                                                                                                                                                                                                                |
+| `JOB_WORKER_POOL_SIZE`         | `2`                    | `node:worker_threads` pool size: `cpuBound: true` job handlers, community label propagation and search `tokenBudget` shaping. `0` disables the pool and runs them in-thread. Not pinned in prod: `PROCESS_ROLE=api` sets `1`, the worker keeps `2`.                                                                                                                   |
 | `JOB_RUN_PERSIST`              | `1`                    | Set `0` only in unit tests to disable job_run persistence entirely. Never in prod.                                                                                                                                                                                                                                                                                                             |
 | `WORKER_LOOP_MAX_CONCURRENT`   | `1`                    | In-flight dispatch bound per job type on this pod. Override per type with `WORKER_LOOP_MAX_CONCURRENT_<JOBTYPE>` (job type upper-cased, e.g. `WORKER_LOOP_MAX_CONCURRENT_DREAMS=2`, `WORKER_LOOP_MAX_CONCURRENT_INDEX_DOCUMENT=2`). `WORKER_LOOP_TENANT_MAX_CONCURRENT` (default 1) bounds per-tenant fan-out; `WORKER_LOOP_GLOBAL_MAX_CONCURRENT` (default 0 = unbounded) caps the pod total. |
 | `PROCESS_ROLE`                 | `all`                  | One-env role split: `all` / `api` / `worker`. Maps to the flag bundle described in [Splitting API and worker roles](#splitting-api-and-worker-roles). Explicitly-set flags always win over the role defaults.                                                                                                                                                                                  |
@@ -420,8 +420,8 @@ under the `ProcessRole` context.
 | Role            | Flag defaults applied                             | Meaning                                                                                                                                                                                                                     |
 | --------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `all` (default) | none                                              | Byte-identical single-process behavior.                                                                                                                                                                                     |
-| `api`           | `WORKER_LOOP_ENABLED=0`, `JOB_WORKER_POOL_SIZE=0` | Serves HTTP; never claims/dispatches queued jobs; skips the `worker_threads` job pool (it serves cpuBound _job_ handlers only — nothing on the request path uses it).                                                       |
-| `worker`        | `CHAT_ROUTE_NLI_ENABLED=false`                    | Runs the queue loop + crons. Keeps the HTTP server up (healthcheck + `/v1/admin/*` need it) but the compose recipe publishes no ports. Skips the ~340MB NLI intent-classifier ONNX model — a worker pod doesn't chat-route. |
+| `api`           | `WORKER_LOOP_ENABLED=0`, `JOB_WORKER_POOL_SIZE=1` | Serves HTTP; never claims/dispatches queued jobs. Keeps one `worker_threads` slot: search output shaping (`tokenBudget` counting) runs on the pool from the request path.                                                     |
+| `worker`        | none                                              | Runs the queue loop, the crons and the pool on their defaults. Keeps the HTTP server up (healthcheck, readiness gate, `/metrics`) but nothing routes traffic to it. Keeps the NLI model: extraction grounds open-vocabulary values through it. |
 
 **`JOBS_QUEUE_MODE=enqueue` is required** (it is the default):
 `PROCESS_ROLE=api|worker` combined with `JOBS_QUEUE_MODE=inline` fails
@@ -451,6 +451,21 @@ enqueue-only or lease-arbitrated:
 The worker pod runs everything: queue loop (it should win the
 `worker_loop` lease since the api pod no longer competes), all crons,
 and the cpuBound `worker_threads` pool.
+
+### Production
+
+Production runs the split. `deploy-brain.yml` writes two services into the
+generated compose: the HTTP replicas (`BRAIN_REPLICAS`, `PROCESS_ROLE=api`
+from `role-api.env`, behind Traefik) and `inite-brain-service-worker`
+(`BRAIN_WORKER_REPLICAS`, default 1, `PROCESS_ROLE=worker`, no edge route,
+3g / `cpu_shares: 512` so requests win contended cores). Both run the same
+digest; the deploy's replica count, image identity, `/health` and `/ready`
+gates and the rollback cover the workers too. `BRAIN_WORKER_REPLICAS=0` is
+the escape hatch: the HTTP replicas go back to `PROCESS_ROLE=all` and run
+everything in one process. Role-sensitive flags (`PROCESS_ROLE`,
+`JOB_WORKER_POOL_SIZE`, `WORKER_LOOP_ENABLED`) are never pinned in the
+shared `environment:` block, because it beats `env_file` and would
+override the role.
 
 ### Compose recipe
 

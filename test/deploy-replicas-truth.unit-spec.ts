@@ -150,3 +150,56 @@ describe('the repo compose is scalable too', () => {
     expect(COMPOSE).toMatch(/^volumes:\n(?:.*\n)*?  brain-model-cache:/m);
   });
 });
+
+describe('production runs the API / worker split', () => {
+  /** One service block of the generated compose, by its key line. */
+  const service = (keyLine: string): string => {
+    const start = HEREDOC.indexOf(`\n            ${keyLine}\n`);
+    expect(start).toBeGreaterThan(-1);
+    const rest = HEREDOC.slice(start + 1);
+    const end = rest.search(/\n {12}\S|\n {10}\S/);
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  const api = (): string => service('${PROJECT_NAME}: &brain');
+  const worker = (): string => service('${PROJECT_NAME}-worker:');
+
+  it('the HTTP replicas take their role from role-api.env, the worker from role-worker.env', () => {
+    expect(api()).toMatch(
+      /env_file:\s*\n\s*- \.\/enablement\.env\s*\n(?:\s*#.*\n)*\s*- \.\/role-api\.env/,
+    );
+    expect(worker()).toMatch(/<<: \*brain/);
+    expect(worker()).toMatch(
+      /env_file:\s*\n\s*- \.\/enablement\.env\s*\n\s*- \.\/role-worker\.env/,
+    );
+    expect(DEPLOY).toMatch(/printf 'PROCESS_ROLE=worker\\n' > role-worker\.env/);
+  });
+
+  it('never runs api replicas with nobody claiming jobs', () => {
+    // 0 workers is the escape hatch back to one do-everything process.
+    expect(DEPLOY).toMatch(
+      /if \[ "\$\{BRAIN_WORKER_REPLICAS\}" -ge 1 \]; then API_ROLE=api; else API_ROLE=all; fi/,
+    );
+    expect(DEPLOY).toMatch(/BRAIN_WORKER_REPLICAS must be a non-negative integer/);
+  });
+
+  it('gives the worker no edge route', () => {
+    expect(worker()).toMatch(/labels:\s*\n\s*- "traefik\.enable=false"/);
+    expect(worker()).not.toMatch(/traefik\.http\.routers/);
+  });
+
+  it('keeps role-sensitive flags out of the shared environment', () => {
+    // environment: beats env_file, so a pin here would override the role.
+    expect(HEREDOC).not.toMatch(/- (PROCESS_ROLE|JOB_WORKER_POOL_SIZE|WORKER_LOOP_ENABLED)=/);
+    // Extraction on the worker grounds values through the NLI model.
+    expect(HEREDOC).toMatch(/- CHAT_ROUTE_NLI_ENABLED=true/);
+  });
+
+  it('scales, gates and rolls back the workers with the HTTP replicas', () => {
+    expect(DEPLOY).toMatch(/--scale "\$\{PROJECT_NAME\}-worker=\$\{BRAIN_WORKER_REPLICAS\}"/);
+    expect(DEPLOY).toMatch(/--scale "\$\{PROJECT_NAME\}-worker=\$\{DESIRED_WORKERS:-0\}"/);
+    expect(DEPLOY).toMatch(/running_workers/);
+    // The readiness gate and the image identity check cover workers.
+    expect(DEPLOY).toMatch(/probe_replica "\$\{i#w\}" "\$path" "\$WORKER_SERVICE"/);
+    expect(DEPLOY).toMatch(/\[err\] worker \$cid does not run \$want/);
+  });
+});

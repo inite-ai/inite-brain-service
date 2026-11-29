@@ -12,16 +12,20 @@
  *
  *   all    (default) — no changes; byte-identical single-process behavior.
  *   api             — WORKER_LOOP_ENABLED=0 (no job claiming) and
- *                     JOB_WORKER_POOL_SIZE=0 (the worker_threads pool is
- *                     consumed only by the job dispatcher in this tree —
- *                     verified: no request-path offload uses JobWorkerPool;
- *                     the admin stats endpoint reads it but tolerates an
- *                     empty pool). Crons still fire but are enqueue-only /
+ *                     JOB_WORKER_POOL_SIZE=1: the pool is not only the job
+ *                     dispatcher's — search output shaping (tokenBudget
+ *                     counting, search.service applyOutputShaping) runs
+ *                     on it from the request path, so one thread stays.
+ *                     Crons still fire but are enqueue-only /
  *                     leader-lease-gated — see docs/operations.md.
- *   worker          — keeps the HTTP server (healthcheck + admin need it;
- *                     the compose recipe publishes no ports) and sets
- *                     CHAT_ROUTE_NLI_ENABLED=false so the ~340MB NLI ONNX
- *                     model never loads on a pod that doesn't chat-route.
+ *   worker          — no flag changes: the queue loop, the crons and the
+ *                     pool keep their defaults, and the HTTP server stays
+ *                     up (healthcheck, readiness gate, /metrics; nothing
+ *                     routes traffic to it). It used to turn the NLI model
+ *                     off as "chat routing only", but extraction grounds
+ *                     open-vocabulary values through the same model
+ *                     (extractor-runner groundOpenValues) and extraction
+ *                     runs here.
  *
  * Precedence: a flag the operator set explicitly ALWAYS wins — the role
  * only fills in unset flags. Applied (and skipped-because-explicit)
@@ -31,9 +35,9 @@
  * a misconfiguration (inline mode executes jobs inside the API process,
  * defeating the split) — validateEnv() fails boot on that combination.
  *
- * MUST run before NestFactory.create: WORKER_LOOP_ENABLED,
- * JOB_WORKER_POOL_SIZE and CHAT_ROUTE_NLI_ENABLED are all captured from
- * the environment during module init.
+ * MUST run before NestFactory.create: WORKER_LOOP_ENABLED and
+ * JOB_WORKER_POOL_SIZE are captured from the environment during module
+ * init.
  */
 
 const PROCESS_ROLES = ['api', 'worker', 'all'] as const;
@@ -58,10 +62,7 @@ interface RoleDefault {
 //   - WorkerLoopService: `(env.WORKER_LOOP_ENABLED ?? '1') !== '0'`
 //     → the only disabling value is the literal '0'.
 //   - JobWorkerPool: `parseInt(config.get('JOB_WORKER_POOL_SIZE', '2'))`
-//     → '0' disables the pool.
-//   - IntentClassifierService:
-//     `config.get('CHAT_ROUTE_NLI_ENABLED', 'true') !== 'false'`
-//     → the only disabling value is the literal 'false' (NOT '0').
+//     → the thread count; '0' disables the pool.
 const ROLE_DEFAULTS: Record<ProcessRole, RoleDefault[]> = {
   all: [],
   api: [
@@ -72,18 +73,11 @@ const ROLE_DEFAULTS: Record<ProcessRole, RoleDefault[]> = {
     },
     {
       name: 'JOB_WORKER_POOL_SIZE',
-      value: '0',
-      reason:
-        'worker_threads pool serves cpuBound job handlers only — unused without the worker loop',
+      value: '1',
+      reason: 'one worker_threads slot for request-path offloads (search tokenBudget shaping)',
     },
   ],
-  worker: [
-    {
-      name: 'CHAT_ROUTE_NLI_ENABLED',
-      value: 'false',
-      reason: 'worker pod does not chat-route; skips the NLI ONNX model load',
-    },
-  ],
+  worker: [],
 };
 
 /**
