@@ -4,8 +4,8 @@ import { z } from 'zod';
 import type { ExtractionWorkService } from '../documents/extraction-work.service';
 import type { DreamsWorkService } from '../dreams/dreams-work.service';
 import type { FactResolutionService } from '../dreams/fact-resolution.service';
-import type { SceneSummaryWorkService } from '../admin/scene-summary-work.service';
-import type { BeliefStatementWorkService } from '../admin/belief-statement-work.service';
+import type { SceneSummaryWorkService } from '../scenes/scene-summary-work.service';
+import type { BeliefStatementWorkService } from '../beliefs/belief-statement-work.service';
 import type { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import type { PredicateSemanticsWorkService } from '../ai/predicate-semantics-work.service';
 import type { MediaReadingWorkService } from '../evidence/media-reading-work.service';
@@ -26,7 +26,7 @@ export interface HarnessWorkToolDeps {
   resolution?: FactResolutionService | undefined;
   predicates?: PredicateSemanticsWorkService | undefined;
   dreams?: DreamsWorkService | undefined;
-  /** Resolved lazily: these live in AdminModule, which imports McpModule. */
+  /** Resolved lazily, per call (ScenesModule / BeliefsModule). */
   scenes?: (() => SceneSummaryWorkService | undefined) | undefined;
   beliefs?: (() => BeliefStatementWorkService | undefined) | undefined;
   media?: (() => MediaReadingWorkService | undefined) | undefined;

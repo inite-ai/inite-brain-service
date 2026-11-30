@@ -146,7 +146,8 @@
     "compaction",
     "entities",
     "facts",
-    "ingest"
+    "ingest",
+    "scenes"
   ],
   "knowledge_predicate": [
     "admin",
@@ -166,13 +167,14 @@
     "outcomes"
   ],
   "memory_episode": [
-    "admin",
+    "beliefs",
     "entities",
-    "episodes"
+    "episodes",
+    "scenes"
   ],
   "memory_episode_member": [
-    "admin",
-    "episodes"
+    "episodes",
+    "scenes"
   ],
   "memory_file": [
     "memory-files"
@@ -184,10 +186,11 @@
     "outcomes"
   ],
   "memory_support": [
-    "admin",
+    "beliefs",
     "compaction",
     "dreams",
-    "ingest"
+    "ingest",
+    "scenes"
   ],
   "mri_snapshot": [
     "mri"
@@ -244,7 +247,7 @@
     "common"
   ],
   "semantic_belief": [
-    "admin"
+    "beliefs"
   ],
   "source_agent": [
     "source-plane"

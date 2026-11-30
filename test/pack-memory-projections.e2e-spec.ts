@@ -22,7 +22,7 @@
 import { AppFixture, createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
 import { packSceneVersion } from '../src/documents/scene-candidate-writer.service';
-import { BELIEF_PROMOTER_VERSION } from '../src/admin/belief-promotion.service';
+import { BELIEF_PROMOTER_VERSION } from '../src/beliefs/belief-promotion.service';
 
 describe('pack memory projections (e2e)', () => {
   let f: AppFixture;

@@ -5,8 +5,8 @@ import type { EmbedderService, EmbedderWarmupStatus } from '../src/ai/embedder.s
 import type { ExtractorService, ExtractionResult } from '../src/ai/extractor.service';
 import type { LocalCrossEncoderProvider } from '../src/ai/cross-encoder/local-cross-encoder.provider';
 import { SynthesizeService } from '../src/synthesize/synthesize.service';
-import { SceneEnricherService } from '../src/admin/scene-enricher.service';
-import { BeliefPromotionService } from '../src/admin/belief-promotion.service';
+import { SceneEnricherService } from '../src/scenes/scene-enricher.service';
+import { BeliefPromotionService } from '../src/beliefs/belief-promotion.service';
 
 /**
  * A hand-built vector padded with zeros to the embedder's width. Suites that

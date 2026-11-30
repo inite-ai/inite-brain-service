@@ -18,9 +18,9 @@
  */
 import { AppFixture, createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneBacklinkService } from '../src/admin/scene-backlink.service';
-import { SceneEvidenceLinkerService } from '../src/admin/scene-evidence-linker.service';
-import { SceneVersionService } from '../src/admin/scene-version';
+import { SceneBacklinkService } from '../src/scenes/scene-backlink.service';
+import { SceneEvidenceLinkerService } from '../src/scenes/scene-evidence-linker.service';
+import { SceneVersionService } from '../src/scenes/scene-version';
 import { UserForgetService } from '../src/entities/user-forget.service';
 
 const FLAG_KEYS = [

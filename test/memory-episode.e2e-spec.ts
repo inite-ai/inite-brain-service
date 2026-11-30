@@ -17,7 +17,7 @@ import { RecordId, StringRecordId } from 'surrealdb';
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
-import { effectiveSegmenterVersion } from '../src/admin/scene-segmentation';
+import { effectiveSegmenterVersion } from '../src/scenes/scene-segmentation';
 
 const CONV = 'proj:scenes';
 const USER = 'scene_user';

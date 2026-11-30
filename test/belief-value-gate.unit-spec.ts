@@ -12,18 +12,18 @@
  */
 import type { ConfigService } from '@nestjs/config';
 import type { SurrealService } from '../src/db/surreal.service';
-import type { SceneVersionService } from '../src/admin/scene-version';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import {
   VALUE_GATE_DIMS,
   formatValueDims,
   readSceneValueVector,
   sceneValueVerdict,
-} from '../src/admin/belief-value-gate';
-import { buildPromotableScenesQuery } from '../src/admin/belief-scene-selection';
+} from '../src/beliefs/belief-value-gate';
+import { buildPromotableScenesQuery } from '../src/beliefs/belief-scene-selection';
 import {
   BeliefPromotionService,
   type PromotableSceneHead,
-} from '../src/admin/belief-promotion.service';
+} from '../src/beliefs/belief-promotion.service';
 import { sceneValueGateEnabled, sceneValueGateMin } from '../src/common/scene-flags';
 
 const MIN = 0.05;

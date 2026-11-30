@@ -14,7 +14,7 @@
 import { DreamsWorkService, parseVerdicts } from '../src/dreams/dreams-work.service';
 import { pairSignature } from '../src/dreams/pair-memo';
 import { DreamsResolverService } from '../src/dreams/resolver.service';
-import { BeliefStatementWorkService } from '../src/admin/belief-statement-work.service';
+import { BeliefStatementWorkService } from '../src/beliefs/belief-statement-work.service';
 import { PredicateSemanticsWorkService } from '../src/ai/predicate-semantics-work.service';
 import { HARNESS_SEMANTICS_PENDING } from '../src/ai/predicate-registry.service';
 import {
