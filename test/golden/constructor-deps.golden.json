@@ -1,6 +1,5 @@
 {
   "constructorParams": {
-    "src/admin/admin-jobs.controller.ts::AdminJobsController": 15,
     "src/admin/admin-scenes.controller.ts::AdminScenesController": 7,
     "src/admin/admin.controller.ts::AdminController": 9,
     "src/admin/admin.service.ts::AdminService": 4,
@@ -85,7 +84,7 @@
     "src/users/user-profile.service.ts::UserProfileService": 4
   },
   "maxParamsDisables": {
-    "src/admin/admin-jobs.controller.ts": 2,
+    "src/admin/admin-jobs.controller.ts": 1,
     "src/admin/admin-ops.controller.ts": 4,
     "src/admin/admin-scenes.controller.ts": 1,
     "src/admin/admin.controller.ts": 2,
