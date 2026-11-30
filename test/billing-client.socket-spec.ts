@@ -249,7 +249,7 @@ describe('BillingClientService', () => {
       expect(create?.body).toMatchObject({
         code: 'pack_fintech',
         type: 'one_time',
-        metadata: { entitlements: ['domain_pack:fintech'] },
+        metadata: { entitlements: ['brain:domain_pack:fintech'] },
       });
       expect(productId).toMatch(/^prod_/);
     });
