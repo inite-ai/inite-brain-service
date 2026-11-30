@@ -25,6 +25,10 @@ export class NerHostedModel implements HostedModel {
     return this.ner.unload();
   }
 
+  loadBlocked(): boolean {
+    return this.ner.loadBlocked();
+  }
+
   async serve(request: unknown): Promise<NerResponse | null> {
     const req = request as NerRequest;
     if (!this.status().ready) return null;

@@ -27,6 +27,7 @@ import {
   type ModelPriority,
   type ModelState,
   type ModelStatus,
+  type ProbeStandby,
 } from './model-service.protocol';
 
 /** DI token: the models this host serves (built in src/model-host.module.ts). */
@@ -55,6 +56,8 @@ interface Slot {
   model: HostedModel;
   limiter: PriorityLimiter;
   life: ModelLifecycle;
+  /** Calls waiting for this model to load (bounded like the slot queue). */
+  coldWaiters: number;
 }
 
 /** One call's admission inputs, as the controller hands them over. */
@@ -62,6 +65,8 @@ export interface ServeOptions {
   priority?: ModelPriority;
   /** `x-model-cold-wait-ms`, when the caller sent one. */
   coldWaitMs?: number;
+  /** `x-model-probe: 1`: not a use — no idle-clock push, no load (protocol). */
+  probe?: boolean;
 }
 
 /**
@@ -118,7 +123,7 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
         },
         events,
       );
-      this.slots.set(model.kind, { model, limiter, life });
+      this.slots.set(model.kind, { model, limiter, life, coldWaiters: 0 });
     }
   }
 
@@ -209,8 +214,9 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
     const budgetMs = request.budgetMs ?? DEFAULT_BUDGET_MS + asked;
     const coldWait = Math.min(asked, budgetMs);
     const deadlineAt = Date.now() + budgetMs;
-    slot.life.touch();
-    if (status.state !== 'warm' && !(await warmWithin(slot, status.state, coldWait))) {
+    if (opts.probe && status.state !== 'warm') return probeAnswer(kind, status);
+    if (!opts.probe) slot.life.touch();
+    if (status.state !== 'warm' && !(await this.waitForLoad(slot, status.state, coldWait))) {
       throw new ServiceUnavailableException(
         `${kind} is ${slot.life.isLoading ? 'loading' : (status.state ?? 'cold')}; not served now`,
       );
@@ -226,7 +232,7 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
     } catch (e) {
       throw this.mapError(kind, e);
     } finally {
-      slot.life.touch();
+      if (!opts.probe) slot.life.touch();
     }
     if (result === null) {
       // The model went cold under the call (a crashed thread): load it again.
@@ -236,12 +242,40 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
     return result;
   }
 
+  /**
+   * Wait for a cold model's load, with the waiters bounded like the slot
+   * queue: past MAX_QUEUED a call answers 429 at once (a background caller
+   * backs off and retries, a request caller degrades) instead of a load
+   * collecting an unbounded crowd.
+   */
+  private async waitForLoad(
+    slot: Slot,
+    state: ModelState | undefined,
+    waitMs: number,
+  ): Promise<boolean> {
+    if (waitMs > 0 && slot.coldWaiters >= MAX_QUEUED) {
+      void slot.life.load();
+      throw new HttpException(
+        `${slot.model.kind} is loading and its wait queue is full`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    slot.coldWaiters++;
+    try {
+      return await warmWithin(slot, state, waitMs);
+    } finally {
+      slot.coldWaiters--;
+    }
+  }
+
   private lifecycleEvents(): LifecycleEvents {
     return {
       transition: (change) => this.logTransition(change),
-      loaded: (kind, elapsedMs, warm) => {
-        this.metrics?.modelHost.loads.inc({ model: kind, result: warm ? 'warm' : 'failed' });
-        if (warm) this.metrics?.modelHost.coldStart.observe({ model: kind }, elapsedMs / 1000);
+      loaded: (kind, elapsedMs, result) => {
+        this.metrics?.modelHost.loads.inc({ model: kind, result });
+        if (result === 'warm') {
+          this.metrics?.modelHost.coldStart.observe({ model: kind }, elapsedMs / 1000);
+        }
       },
       unloaded: (kind, idleMs) => {
         this.metrics?.modelHost.unloads.inc({ model: kind });
@@ -270,6 +304,16 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
     this.logger.warn(`${kind} failed: ${(e as Error).message}`);
     return new InternalServerErrorException(`${kind} failed`);
   }
+}
+
+/**
+ * A probe of a model that is not warm: idle-unloaded after a successful
+ * load is "available" (standby) — loading it for a probe would defeat the
+ * unload; anything else (never loaded, failed) is the probe's failure.
+ */
+function probeAnswer(kind: string, status: ModelStatus): ProbeStandby {
+  if (status.state === 'cold' && status.loadedOnce) return { standby: true };
+  throw new ServiceUnavailableException(`${kind} is ${status.state ?? 'cold'}; probe not served`);
 }
 
 /**

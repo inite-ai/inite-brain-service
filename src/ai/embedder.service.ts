@@ -350,9 +350,16 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    * Result is cached by (providerId, text); cache survives provider
    * swaps but cannot serve cross-provider hits because the key carries
    * the providerId.
+   *
+   * `purpose: 'write'` for a vector that decides a write without being
+   * persisted itself (the entity name scan, predicate canonicalization,
+   * the slot gate, extraction's predicate ranking, document routing): a
+   * degraded answer there is durable damage (a duplicate entity, a
+   * near-duplicate predicate), so it waits for a loading model like a
+   * write does (embedder-provider.interface.ts EmbedPurpose).
    */
-  async embed(text: string): Promise<number[]> {
-    return this.embedCached(text, 'read');
+  async embed(text: string, purpose: EmbedPurpose = 'read'): Promise<number[]> {
+    return this.embedCached(text, purpose);
   }
 
   private async embedCached(text: string, purpose: EmbedPurpose): Promise<number[]> {
@@ -382,6 +389,21 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
     const trimmed = text.trim();
     if (!trimmed) return new Array(this.getDimensions()).fill(0);
     return this.embedThrough(this.serveProvider(), trimmed, 'read');
+  }
+
+  /**
+   * The capability probe's embed. Like {@link embedUncached}, except that
+   * a provider with a probe of its own (the model host) answers through
+   * it: `null` means "available but idle" — the host's embedder is
+   * unloaded and loadable, and the probe must neither warm it up nor
+   * count as a use that keeps it loaded. Every other failure still
+   * throws (failed, unreachable, another space).
+   */
+  async embedForProbe(text: string): Promise<number[] | null> {
+    const trimmed = text.trim();
+    const provider = this.serveProvider();
+    if (trimmed && provider === this.primary && provider.probe) return provider.probe(trimmed);
+    return this.embedUncached(text);
   }
 
   /** The provider call itself, with its gen_ai span + token accounting. */

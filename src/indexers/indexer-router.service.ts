@@ -110,7 +110,7 @@ export class IndexerRouterService {
     if (candidates.length === 0) return [];
     let headVec: number[];
     try {
-      headVec = await this.embedder.embed(input.head.slice(0, ROUTER_HEAD_CHARS));
+      headVec = await this.embedder.embed(input.head.slice(0, ROUTER_HEAD_CHARS), 'write');
     } catch (e) {
       this.logger.warn(`router L2 head embed failed: ${(e as Error).message}`);
       return [];
@@ -120,7 +120,7 @@ export class IndexerRouterService {
       try {
         // Pack descriptions are stable strings — the embedder's LRU makes
         // this a one-time cost per pack per process.
-        const descVec = await this.embedder.embed(b.relevance!.description!);
+        const descVec = await this.embedder.embed(b.relevance!.description!, 'write');
         const sim = cosineSimilarity(headVec, descVec);
         if (sim >= (b.relevance?.threshold ?? DEFAULT_RELEVANCE_THRESHOLD)) {
           matched.push({ binding: b, sim });

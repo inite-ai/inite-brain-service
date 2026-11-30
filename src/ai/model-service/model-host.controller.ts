@@ -15,6 +15,7 @@ import { ModelHostAuthGuard } from './model-host-auth.guard';
 import {
   MODEL_COLD_WAIT_HEADER,
   MODEL_PRIORITY_HEADER,
+  MODEL_PROBE_HEADER,
   type ModelHostReadiness,
 } from './model-service.protocol';
 
@@ -62,6 +63,7 @@ export class ModelHostController {
     const coldWait = Number(headers[MODEL_COLD_WAIT_HEADER]);
     return this.host.serve(kind, body, {
       priority,
+      probe: headers[MODEL_PROBE_HEADER] === '1',
       ...(headers[MODEL_COLD_WAIT_HEADER] !== undefined && Number.isFinite(coldWait)
         ? { coldWaitMs: coldWait }
         : {}),

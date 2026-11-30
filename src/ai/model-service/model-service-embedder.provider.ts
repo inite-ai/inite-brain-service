@@ -9,7 +9,12 @@ import {
 } from '../embedder/embedding-space';
 import { RemoteBgeM3 } from '../embedder/bge-m3-remote';
 import type { ModelServiceClient } from './model-service.client';
-import { EMBED_BATCH_MAX_BYTES, MODEL_COLD_WAIT_HEADER, modelPath } from './model-service.protocol';
+import {
+  EMBED_BATCH_MAX_BYTES,
+  MODEL_COLD_WAIT_HEADER,
+  MODEL_PROBE_HEADER,
+  modelPath,
+} from './model-service.protocol';
 
 /** The BGE-M3 worker's own per-embed RPC deadline (bge-m3-embedder.provider.ts). */
 const EMBED_TIMEOUT_MS = 30_000;
@@ -135,7 +140,9 @@ export class ModelServiceEmbedderProvider implements EmbedderProvider {
     const mismatch = this.mismatch();
     if (mismatch) throw new Error(mismatch);
     if (!this.client.available('embed')) {
-      throw new Error(`model host embedder failed to load${tail(s.lastError)}`);
+      throw new Error(
+        `model host embedder is not available yet (booting or failed)${tail(s.lastError)}`,
+      );
     }
   }
 
@@ -154,6 +161,51 @@ export class ModelServiceEmbedderProvider implements EmbedderProvider {
       live.length > 0 ? await unavailableAs503(this.lane(purpose).embedBatch(live)) : [];
     let next = 0;
     return trimmed.map((t) => (t === '' ? new Array(this.space.dim).fill(0) : vectors[next++]!));
+  }
+
+  /**
+   * The capability probe (EmbedderService.embedForProbe): proves the host
+   * reachable, in this space and able to embed, WITHOUT counting as use.
+   * An embedder the host has idle-unloaded answers null (available, idle)
+   * after a fresh `/ready` read — the probe neither loads it nor keeps it
+   * loaded; a warm one embeds with `x-model-probe: 1`, which does not push
+   * its idle clock back. Failed, unreachable or another space: throws.
+   */
+  async probe(text: string): Promise<number[] | null> {
+    this.assertSpace();
+    if (!this.client.ready('embed')) {
+      await this.client.refresh();
+      this.assertSpace();
+      if (!this.client.available('embed')) {
+        throw new ServiceUnavailableException('model host embedder is not available');
+      }
+      if (!this.client.ready('embed')) return null;
+    }
+    const res = await unavailableAs503(
+      this.client.transport()(`${this.client.url ?? ''}${modelPath('embed')}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          [MODEL_PROBE_HEADER]: '1',
+          [MODEL_COLD_WAIT_HEADER]: '0',
+        },
+        body: JSON.stringify({ model: this.space.model, input: [text] }),
+        signal: AbortSignal.timeout(EMBED_TIMEOUT_MS),
+      }),
+    );
+    if (!res.ok) {
+      throw new ServiceUnavailableException(`model host embed probe answered ${res.status}`);
+    }
+    const body = (await res.json()) as {
+      standby?: boolean;
+      data?: { embedding?: unknown }[];
+    };
+    if (body.standby === true) return null;
+    const vector = body.data?.[0]?.embedding;
+    if (!Array.isArray(vector) || !vector.every((x) => typeof x === 'number')) {
+      throw new Error('model host embed probe returned no vector');
+    }
+    return vector as number[];
   }
 
   /** Refuse before sending when the host last reported another space. */

@@ -52,6 +52,12 @@ export class EmbedHostedModel implements HostedModel {
     return this.embedder.unloadPrimary();
   }
 
+  /** In its retry backoff, with no attempt running. */
+  loadBlocked(): boolean {
+    const w = this.embedder.warmupStatus();
+    return !w.inFlight && w.nextRetryAt !== undefined;
+  }
+
   async serve(request: unknown): Promise<EmbedResponse | null> {
     const req = request as EmbedRequest;
     if (!this.enabled() || !this.embedder.warmupStatus().ready) return null;

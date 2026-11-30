@@ -54,7 +54,9 @@ export class RemoteCrossEncoderScorer extends CrossEncoderScorer {
         typeof v === 'number' && Number.isFinite(v) ? v : Number.NEGATIVE_INFINITY,
       );
     } catch (e) {
-      this.logger.warn(`model host rerank failed: ${(e as Error).message} — fusion order kept`);
+      if (this.client.shouldWarn('rerank', e)) {
+        this.logger.warn(`model host rerank failed: ${(e as Error).message} — fusion order kept`);
+      }
       return [];
     }
   }

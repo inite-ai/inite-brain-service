@@ -14,7 +14,8 @@
  */
 /**
  * What the vector is for. `write`: it is about to be persisted (ingest,
- * link, record_fact, every job write) — there is no degraded answer, so a
+ * link, record_fact, every job write), or it decides a write (an entity
+ * name scan, predicate canonicalization) — there is no degraded answer, so a
  * provider whose model may be loading waits longer for it. `read`: a
  * query vector — the caller degrades (hybrid search → lexical) rather
  * than wait. Only the model-host provider tells them apart.
@@ -77,4 +78,11 @@ export interface EmbedderProvider {
    * compute a batch in one pass.
    */
   embedMany?(texts: string[], purpose?: EmbedPurpose): Promise<number[][]>;
+
+  /**
+   * Optional: embed for the capability probe without counting as use.
+   * `null` = the model is idle-unloaded but loadable (nothing was
+   * embedded, nothing was loaded). Only the model-host provider has one.
+   */
+  probe?(text: string): Promise<number[] | null>;
 }

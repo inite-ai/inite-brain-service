@@ -244,6 +244,11 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
     return this.warmup();
   }
 
+  /** The backoff / timeout latch refuses a load right now. */
+  loadBlocked(): boolean {
+    return !this.warmupPromise && Date.now() < this.nextWarmupAt;
+  }
+
   /**
    * Terminate the worker and drop the model (the model host, after
    * MODEL_IDLE_UNLOAD_MS_NLI of no calls): ORT never shrinks its arena,
@@ -310,9 +315,11 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       this.cache.set(trimmed, value);
       return { ...value, source: 'nli' };
     } catch (e) {
-      this.logger.warn(
-        `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
-      );
+      if (this.remote?.shouldWarn('nli', e) ?? true) {
+        this.logger.warn(
+          `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
+        );
+      }
       return { intent: 'tell', confidence: 0.7, source: 'punctuation' };
     }
   }
@@ -352,7 +359,9 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
         ? await nliLabels(this.classifier as unknown as NliPipelineParts, premise, hypotheses)
         : await this.rpc<NliLabel[]>('entail', { premise, hypotheses });
     } catch (e) {
-      this.logger.warn(`NLI entailment failed: ${(e as Error).message}`);
+      if (this.remote?.shouldWarn('nli', e) ?? true) {
+        this.logger.warn(`NLI entailment failed: ${(e as Error).message}`);
+      }
       return unknown;
     }
   }

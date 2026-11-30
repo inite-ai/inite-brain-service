@@ -35,6 +35,10 @@ export class NliHostedModel implements HostedModel {
     return this.nli.unload();
   }
 
+  loadBlocked(): boolean {
+    return this.nli.loadBlocked();
+  }
+
   async serve(request: unknown): Promise<NliClassifyResponse | NliEntailResponse | null> {
     const req = request as NliRequest;
     if (!this.status().ready) return null;

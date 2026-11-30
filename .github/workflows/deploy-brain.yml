@@ -528,6 +528,15 @@ jobs:
             API_DEPENDS_ON="[]"
           fi
           printf 'PROCESS_ROLE=models\n' > role-models.env
+          # glibc malloc keeps one arena per thread that ever allocated, and
+          # the model host idle-unloads models by ending their worker_threads
+          # (src/ai/model-service/model-lifecycle.ts). Two arenas let freed
+          # memory go back to the OS between unload and reload instead of
+          # sitting in per-thread arenas; memory_report's anon= line and
+          # brain_process_resident_memory_bytes{role="models"} show whether it
+          # does (to be verified on prod). Models service only: api and worker
+          # keep the default.
+          printf 'MALLOC_ARENA_MAX=2\n' >> role-models.env
           if [ "${MODELS_REPLICAS}" -ge 1 ]; then
             # The host's model routes take memory content and it shares the
             # proxy network with other projects (the scraper reaches brain
@@ -709,7 +718,7 @@ jobs:
           # warmup high-water mark, which a point-in-time sample misses), and
           # whether the kernel killed it.
           memory_report() {
-            local ids cid name peak
+            local ids cid name peak anon
             echo "[mem] budget: ${MEM_BUDGET}"
             ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT_NAME}")"
             [ -n "$ids" ] || return 0
@@ -722,6 +731,17 @@ jobs:
               case "$peak" in
                 ''|*[!0-9]*) echo "[mem]   ${name#/} peak=?" ;;
                 *) echo "[mem]   ${name#/} peak=$((peak / 1048576))MiB" ;;
+              esac
+            done
+            # anon = process memory without page cache (what the model host's
+            # idle unload gives back; usage above also counts cached model files).
+            echo "[mem] anon (cgroup v2 memory.stat; '?' where unreadable):"
+            for cid in $ids; do
+              name="$(docker inspect -f '{{.Name}}' "$cid" 2>/dev/null || echo "$cid")"
+              anon="$(timeout 5s docker exec "$cid" awk '$1=="anon"{print $2}' /sys/fs/cgroup/memory.stat 2>/dev/null || true)"
+              case "$anon" in
+                ''|*[!0-9]*) echo "[mem]   ${name#/} anon=?" ;;
+                *) echo "[mem]   ${name#/} anon=$((anon / 1048576))MiB" ;;
               esac
             done
             docker inspect -f '[mem]   {{.Name}} restarts={{.RestartCount}} oom_killed={{.State.OOMKilled}}' $ids || true

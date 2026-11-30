@@ -9,6 +9,8 @@ import type { ModelKind, ModelState, ModelStatus } from './model-service.protoco
  */
 const FAILED_RETRY_MS = 30_000;
 
+export type LoadResult = 'warm' | 'failed' | 'skipped';
+
 /** One state change of one model. */
 export interface StateChange {
   kind: ModelKind;
@@ -20,7 +22,8 @@ export interface StateChange {
 /** What the host does with a model's lifecycle events (metrics, logs). */
 export interface LifecycleEvents {
   transition(change: StateChange): void;
-  loaded(kind: ModelKind, elapsedMs: number, warm: boolean): void;
+  /** `skipped`: the model's own latch refused the attempt; nothing loaded. */
+  loaded(kind: ModelKind, elapsedMs: number, result: LoadResult): void;
   unloaded(kind: ModelKind, idleMs: number): void;
 }
 
@@ -119,6 +122,7 @@ export class ModelLifecycle {
     if (this.loading) return this.loading;
     if (this.model.status().ready && !this.unloading) return Promise.resolve(true);
     const started = Date.now();
+    const blocked = this.model.loadBlocked();
     this.loading = (async () => {
       // An unload in progress finishes first: its terminate() would
       // otherwise land on the thread this load just started.
@@ -128,7 +132,8 @@ export class ModelLifecycle {
     })()
       .catch(() => false)
       .then((warm) => {
-        this.events.loaded(this.model.kind, Date.now() - started, warm);
+        const result = warm ? 'warm' : blocked ? 'skipped' : 'failed';
+        this.events.loaded(this.model.kind, Date.now() - started, result);
         if (warm) {
           this.failed = false;
           this.loadedOnce = true;

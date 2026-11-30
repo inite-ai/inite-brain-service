@@ -98,6 +98,13 @@ describe('the generated compose runs a model host', () => {
     expect(DEPLOY).toMatch(/printf 'PROCESS_ROLE=models\\n' > role-models\.env/);
   });
 
+  it('caps glibc malloc arenas on the model host only, so idle unloads return memory', () => {
+    expect(DEPLOY).toMatch(/printf 'MALLOC_ARENA_MAX=2\\n' >> role-models\.env/);
+    expect(DEPLOY).not.toMatch(/MALLOC_ARENA_MAX=2\\n' >> role-(api|worker)\.env/);
+    // memory_report shows anon memory (no page cache), the figure an unload moves.
+    expect(DEPLOY).toMatch(/memory\.stat/);
+  });
+
   it('has its own budget and depends on nothing (the api’s dependency on it is not merged in)', () => {
     expect(models()).toMatch(/mem_limit: \$\{MODELS_MEM_LIMIT\}/);
     expect(models()).toMatch(/depends_on: \[\]/);
@@ -158,7 +165,7 @@ describe('the topology the deploy writes', () => {
     }
     expect(first.read('role-api.env')).toMatch(/^PROCESS_ROLE=api\n/);
     expect(first.read('role-models.env')).toBe(
-      `PROCESS_ROLE=models\nMODEL_SERVICE_TOKEN=${token}\n`,
+      `PROCESS_ROLE=models\nMALLOC_ARENA_MAX=2\nMODEL_SERVICE_TOKEN=${token}\n`,
     );
     expect(statSync(join(first.dir, '.model-service-token')).mode & 0o077).toBe(0);
     // A second deploy on the same host keeps the token.

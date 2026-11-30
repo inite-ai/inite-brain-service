@@ -31,6 +31,10 @@ export class RerankHostedModel implements HostedModel {
     return this.scorer.terminate();
   }
 
+  loadBlocked(): boolean {
+    return this.scorer.loadBlocked();
+  }
+
   async serve(request: unknown): Promise<RerankResponse | null> {
     const req = request as RerankRequest;
     if (!this.status().ready) return null;

@@ -11,7 +11,7 @@
  *     not re-arm it faster than its retry gap;
  *   - /ready: the embedder must have loaded once; cold after that is ready.
  */
-import { ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { HostedModel } from '../src/ai/model-service/hosted-model';
 import { ModelHostService } from '../src/ai/model-service/model-host.service';
@@ -19,12 +19,12 @@ import { modelIdleUnloadMs } from '../src/ai/model-service/model-idle-unload';
 import type { ModelKind } from '../src/ai/model-service/model-service.protocol';
 
 interface FakeModel extends HostedModel {
-  st: { warm: boolean; loadOk: boolean; loads: number; unloads: number };
+  st: { warm: boolean; loadOk: boolean; blocked: boolean; loads: number; unloads: number };
   served: jest.Mock;
 }
 
 function model(kind: ModelKind, loadMs = 5_000): FakeModel {
-  const st = { warm: false, loadOk: true, loads: 0, unloads: 0 };
+  const st = { warm: false, loadOk: true, blocked: false, loads: 0, unloads: 0 };
   const served = jest.fn(async () => ({ ok: true }));
   return {
     kind,
@@ -47,6 +47,7 @@ function model(kind: ModelKind, loadMs = 5_000): FakeModel {
       st.unloads++;
       st.warm = false;
     },
+    loadBlocked: () => st.blocked,
   };
 }
 
@@ -198,6 +199,64 @@ describe('model host lifecycle', () => {
     host.onModuleDestroy();
   });
 
+  it('a probe is not a use: it neither pushes the idle clock back nor loads a cold model', async () => {
+    const embed = model('embed');
+    const { host } = await bootWarm([embed], { ...IDLE, embed: 60_000 });
+    // Probes every 20 s while warm: served, but the model still unloads on time.
+    for (let t = 0; t < 2; t++) {
+      await jest.advanceTimersByTimeAsync(25_000);
+      await expect(host.serve('embed', {}, { probe: true })).resolves.toEqual({ ok: true });
+    }
+    // 60 s after the load (50 s of it probed): unloaded, as if never probed.
+    await jest.advanceTimersByTimeAsync(10_001);
+    expect(embed.st.unloads).toBe(1);
+    // Cold after a load: the probe answers standby and loads nothing.
+    await expect(host.serve('embed', {}, { probe: true })).resolves.toEqual({ standby: true });
+    expect(embed.st.loads).toBe(1);
+    // Never loaded, or failed: the probe fails (it must stay meaningful).
+    const fresh = model('embed');
+    fresh.st.loadOk = false;
+    const bad = new ModelHostService([fresh], undefined, IDLE);
+    await expect(bad.serve('embed', {}, { probe: true })).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(fresh.st.loads).toBe(0);
+    host.onModuleDestroy();
+  });
+
+  it('bounds the calls waiting on a load: past 64, 429 at once', async () => {
+    const ner = model('ner');
+    const host = new ModelHostService([ner], undefined, IDLE);
+    const waiting = Array.from({ length: 64 }, () =>
+      host.serve('ner', { budgetMs: 10_000 }, { priority: 'background' }),
+    );
+    const full = (await host
+      .serve('ner', { budgetMs: 10_000 }, { priority: 'background' })
+      .catch((e: unknown) => e)) as HttpException;
+    expect(full).toBeInstanceOf(HttpException);
+    expect(full.getStatus()).toBe(429);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await Promise.all(waiting);
+    expect(ner.st.loads).toBe(1);
+    host.onModuleDestroy();
+  });
+
+  it('counts a load the model’s own latch refused as skipped, not failed', async () => {
+    const nli = model('nli');
+    nli.st.loadOk = false;
+    nli.st.blocked = true;
+    const metrics = metricsFake();
+    const host = new ModelHostService([nli], metrics as never, IDLE);
+    host.onApplicationBootstrap();
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(metrics.modelHost.loads.inc).toHaveBeenCalledWith({ model: 'nli', result: 'skipped' });
+    expect(metrics.modelHost.loads.inc).not.toHaveBeenCalledWith({
+      model: 'nli',
+      result: 'failed',
+    });
+    host.onModuleDestroy();
+  });
+
   it('a host whose embedder never loads stays unready', async () => {
     const embed = model('embed');
     embed.st.loadOk = false;
@@ -219,6 +278,13 @@ describe('MODEL_IDLE_UNLOAD_MS_<KIND>', () => {
     expect(
       modelIdleUnloadMs(cfg({ MODEL_IDLE_UNLOAD_MS_NER: '0', MODEL_IDLE_UNLOAD_MS_EMBED: '5000' })),
     ).toMatchObject({ ner: 0, embed: 5_000 });
+  });
+
+  it('treats a value setTimeout cannot hold as never (no 1 ms overflow loop)', () => {
+    expect(modelIdleUnloadMs(cfg({ MODEL_IDLE_UNLOAD_MS_EMBED: String(2 ** 31) })).embed).toBe(0);
+    expect(modelIdleUnloadMs(cfg({ MODEL_IDLE_UNLOAD_MS_EMBED: String(2 ** 31 - 1) })).embed).toBe(
+      2 ** 31 - 1,
+    );
   });
 
   it('falls back to the default for a value that is not a non-negative integer', () => {

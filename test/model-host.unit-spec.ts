@@ -51,6 +51,7 @@ function fake(
     status: () => ({ enabled: true, ready: true, model: kind, ...opts.status }),
     load: async () => undefined,
     unload: async () => undefined,
+    loadBlocked: () => false,
     parse: (body: unknown) => {
       if (typeof body !== 'object' || body === null) throw new RequestRejected('bad');
       return body as { budgetMs?: number };
@@ -234,6 +235,7 @@ describe('hosted-model adapters', () => {
       warmupStatus: () => ({}),
       load: jest.fn(async () => undefined),
       unload: jest.fn(async () => undefined),
+      loadBlocked: () => false,
       zeroShot: jest.fn(async () => ({ labels: ['question'], scores: [0.8] })),
       nli: jest.fn(async (_p: string, h: string[]) => h.map(() => 'neutral' as const)),
     };

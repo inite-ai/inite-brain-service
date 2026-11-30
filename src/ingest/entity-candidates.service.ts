@@ -483,7 +483,7 @@ export class EntityCandidateService {
     db: Surreal,
     { name, type, excludeId }: NameScanQuery,
   ): Promise<NameCandidate | null> {
-    const q = await this.embedder.embed(`name: ${name}`);
+    const q = await this.embedder.embed(`name: ${name}`, 'write');
     const best = (await this.queryNameCandidates(db, { q, type, excludeId }))[0];
     if (!best || best.sim < this.cosineFloor) return null;
     return {

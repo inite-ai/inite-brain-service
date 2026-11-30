@@ -57,7 +57,7 @@ export class LocalPredicateSelectorService {
     if (trimmed.length === 0) return [];
     let queryVec: number[];
     try {
-      queryVec = await this.embedder.embed(trimmed);
+      queryVec = await this.embedder.embed(trimmed, 'write');
     } catch (e) {
       this.logger.warn(
         `rank: embedding failed for clause "${trimmed.slice(0, 60)}": ${(e as Error).message}`,

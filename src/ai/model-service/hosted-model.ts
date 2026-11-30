@@ -28,6 +28,11 @@ export interface HostedModel {
    */
   load(): Promise<void>;
   /**
+   * The model's own failure latch / backoff refuses a load right now, so a
+   * `load()` would end without trying (counted as `skipped`, not `failed`).
+   */
+  loadBlocked(): boolean;
+  /**
    * Terminate the model's worker_thread and drop its references, so the
    * ORT arena (which never shrinks while the session lives) goes back to
    * the OS. The model is cold afterwards, and only an explicit `load()`
@@ -60,5 +65,6 @@ export interface NliRuntime {
   ): Promise<{ labels: string[]; scores: number[] }>;
   nli(premise: string, hypotheses: string[]): Promise<Array<NliLabel | undefined>>;
   load(): Promise<void>;
+  loadBlocked(): boolean;
   unload(): Promise<void>;
 }

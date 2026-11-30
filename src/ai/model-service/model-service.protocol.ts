@@ -43,6 +43,19 @@ export const MODEL_PRIORITY_HEADER = 'x-model-priority';
  * embed client sets it per call class (model-service-embedder.provider.ts).
  */
 export const MODEL_COLD_WAIT_HEADER = 'x-model-cold-wait-ms';
+/**
+ * A capability-probe call (`1`): the host serves it without counting it
+ * as use — it neither pushes back the model's idle clock nor loads a cold
+ * model; on a cold model that has loaded before it answers
+ * `{ standby: true }` (available, idle) instead. A probe every 60 s per
+ * pod would otherwise keep the embedder loaded for ever.
+ */
+export const MODEL_PROBE_HEADER = 'x-model-probe';
+/** The host's answer to a probe of an idle-unloaded, loadable model. */
+export interface ProbeStandby {
+  standby: true;
+}
+
 /** Upper bound on any cold wait the host honours. */
 export const MAX_COLD_WAIT_MS = 120_000;
 

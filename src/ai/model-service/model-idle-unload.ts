@@ -1,6 +1,9 @@
 import type { ConfigService } from '@nestjs/config';
 import type { ModelKind } from './model-service.protocol';
 
+/** The largest delay setTimeout honours; anything above it fires after 1 ms. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /** DI token: per-model idle-unload times on the model host (ms; 0 = never). */
 export const MODEL_IDLE_UNLOAD = Symbol('MODEL_IDLE_UNLOAD');
 export type ModelIdleUnloadMs = Record<ModelKind, number>;
@@ -24,7 +27,9 @@ const SETTINGS: Record<ModelKind, { key: string; defaultMs: number }> = {
  * no calls before it ends the model's worker_thread (model-lifecycle.ts).
  * Read only on PROCESS_ROLE=models; a process with in-process models
  * never unloads. A value that is not a non-negative integer falls back to
- * the default rather than meaning "never" by accident.
+ * the default rather than meaning "never" by accident. A value past what
+ * setTimeout can hold (2^31-1 ms, ~24.8 days) means never: Node turns an
+ * overflowing delay into 1 ms, which would unload on every tick.
  */
 export function modelIdleUnloadMs(config: ConfigService): ModelIdleUnloadMs {
   const out = {} as ModelIdleUnloadMs;
@@ -33,7 +38,8 @@ export function modelIdleUnloadMs(config: ConfigService): ModelIdleUnloadMs {
   >) {
     const raw = config.get<string>(key)?.trim();
     const parsed = raw === undefined || raw === '' ? NaN : Number(raw);
-    out[kind] = Number.isInteger(parsed) && parsed >= 0 ? parsed : defaultMs;
+    const valid = Number.isInteger(parsed) && parsed >= 0;
+    out[kind] = !valid ? defaultMs : parsed > MAX_TIMER_MS ? 0 : parsed;
   }
   return out;
 }

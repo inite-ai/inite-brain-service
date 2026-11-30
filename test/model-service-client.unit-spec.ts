@@ -708,6 +708,78 @@ describe('a host that unloads idle models: cold is available', () => {
       '/internal/nli',
     ]);
   });
+
+  it('a booting host (cold, never loaded) is not available, so the claim gate stays shut', async () => {
+    const booting = { ready: false, state: 'cold' as const, loadedOnce: false };
+    const c = await boot(lifecycleHost(() => ({ embed: booting }), embedOk));
+    expect(c.available('embed')).toBe(false);
+    // An older host reports no lifecycle fields: `ready` decides.
+    const old = await boot(lifecycleHost(() => ({ embed: { ready: false } }), embedOk));
+    expect(old.available('embed')).toBe(false);
+  });
+
+  it('the embed probe does not touch an idle host embedder, and still fails when it should', async () => {
+    let embed: Partial<ModelStatus> = cold;
+    let space = BGE_SPACE;
+    const host = lifecycleHost(
+      () => ({ embed: { ...embed, spaceId: space } }),
+      () => ({ status: 200, body: { data: [{ index: 0, embedding: vec() }] } }),
+    );
+    const s = new EmbedderService(
+      cfg({ EMBEDDER_PROVIDER: 'bge-m3' }),
+      undefined,
+      await boot(host),
+    );
+    // Idle (cold after a load): available, nothing sent, nothing loaded.
+    expect(await s.embedForProbe('probe text')).toBeNull();
+    expect(host.calls).toHaveLength(0);
+    // Warm: one embed, marked as a probe so it is not counted as use.
+    embed = { ready: true, state: 'warm', loadedOnce: true };
+    expect(await s.embedForProbe('probe text')).toHaveLength(1024);
+    expect(host.calls[0]!.headers).toMatchObject({ 'x-model-probe': '1' });
+    // Failed, or another space: the probe fails.
+    embed = failed;
+    await (s as unknown as { modelService: ModelServiceClient }).modelService.refresh();
+    await expect(s.embedForProbe('probe text')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    embed = cold;
+    space = 'openai:text-embedding-3-small:1536:l2';
+    await (s as unknown as { modelService: ModelServiceClient }).modelService.refresh();
+    await expect(s.embedForProbe('probe text')).rejects.toThrow();
+  });
+
+  it("embed(text, 'write') takes the write lane (a write-deciding vector waits like a write)", async () => {
+    const host = lifecycleHost(() => ({ embed: cold }), embedOk);
+    const s = new EmbedderService(
+      cfg({ EMBEDDER_PROVIDER: 'bge-m3' }),
+      undefined,
+      await boot(host),
+    );
+    await s.embed('name: Maria', 'write');
+    expect(host.calls[0]!.headers['x-model-cold-wait-ms']).toBe('20000');
+  });
+
+  it('a worker’s NER call waits out a cold NER load; an api one does not', async () => {
+    const host = lifecycleHost(
+      () => allCold,
+      () => ({ status: 200, body: { entities: [] } }),
+    );
+    const worker = await boot(host, { PROCESS_ROLE: 'worker' });
+    await new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }), worker).extract('A');
+    const api = await boot(host);
+    await new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }), api).extract('B');
+    const budgets = host.calls.map((c) => (c.body as { budgetMs: number }).budgetMs);
+    expect(budgets).toEqual([63_000, 3_000]);
+  });
+
+  it('logs a cold-host degrade once per spell, every other failure each time', async () => {
+    const c = await boot(lifecycleHost(() => allCold, embedOk));
+    const cold503 = new ModelServiceError('model host /internal/nli answered 503: loading', 503);
+    expect(c.shouldWarn('nli', cold503)).toBe(true);
+    expect(c.shouldWarn('nli', cold503)).toBe(false);
+    expect(c.shouldWarn('ner', cold503)).toBe(true);
+    expect(c.shouldWarn('nli', new ModelServiceError('500', 500))).toBe(true);
+    expect(c.shouldWarn('nli', new Error('network'))).toBe(true);
+  });
 });
 
 describe('the model services unload on the host’s word', () => {

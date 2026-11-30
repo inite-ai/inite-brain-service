@@ -68,6 +68,8 @@ const DEFAULT_MODEL = 'Xenova/bert-base-multilingual-cased-ner-hrl';
 const WORKER_WARMUP_TIMEOUT_MS = 120_000;
 const DEFAULT_EXTRACT_TIMEOUT_MS = 3_000;
 const FAIL_RETRY_MS = 5 * 60_000;
+/** How long a worker's NER call waits for the model host to load a cold NER. */
+const BACKGROUND_COLD_WAIT_MS = 60_000;
 
 @Injectable()
 export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
@@ -159,6 +161,11 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   load(): Promise<void> {
     if (!this.enabled || this.remote || this.isReady()) return Promise.resolve();
     return this.warmup();
+  }
+
+  /** The failure latch refuses a load right now. */
+  loadBlocked(): boolean {
+    return !this.warmupPromise && Date.now() < this.failedUntil;
   }
 
   /**
@@ -343,20 +350,23 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
    */
   private async extractRemote(trimmed: string): Promise<LocalEntity[]> {
     if (!this.isReady()) return [];
-    const body: NerRequest = { text: trimmed, budgetMs: this.extractTimeoutMs };
+    // A worker (background) waits out a cold host's NER load like its
+    // embeds do: extraction that degraded to [] would persist facts without
+    // their local entities. A request caller degrades at once.
+    const coldWait = this.remote!.priority === 'background' ? BACKGROUND_COLD_WAIT_MS : 0;
+    const budgetMs = this.extractTimeoutMs + coldWait;
+    const body: NerRequest = { text: trimmed, budgetMs };
     try {
-      const res = await this.remote!.post<NerResponse>(
-        modelPath('ner'),
-        body,
-        this.extractTimeoutMs,
-      );
+      const res = await this.remote!.post<NerResponse>(modelPath('ner'), body, budgetMs);
       const entities = (Array.isArray(res.entities) ? res.entities : []).filter(
         (s) => s.score >= this.minScore,
       );
       this.cache.set(trimmed, entities);
       return entities;
     } catch (e) {
-      this.logger.warn(`model host NER failed: ${(e as Error).message}; returning []`);
+      if (this.remote!.shouldWarn('ner', e)) {
+        this.logger.warn(`model host NER failed: ${(e as Error).message}; returning []`);
+      }
       return [];
     }
   }

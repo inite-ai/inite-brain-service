@@ -17,7 +17,7 @@ export function modelHostMetrics(registry: Registry) {
     }),
     loads: new Counter({
       name: 'brain_model_host_loads_total',
-      help: 'Model host model load attempts by result (warm, failed)',
+      help: 'Model host model load attempts by result (warm, failed, skipped = latched/backoff)',
       labelNames: ['model', 'result'] as const,
       registers: [registry],
     }),

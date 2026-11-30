@@ -111,6 +111,10 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
     return this.warmupPromise;
   }
 
+  override loadBlocked(): boolean {
+    return !this.warmupPromise && Date.now() < this.failedUntil;
+  }
+
   /**
    * Relevance score per document (higher = more relevant). Returns an empty
    * array on any failure so the caller falls back to the identity permutation.

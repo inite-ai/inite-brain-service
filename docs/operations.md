@@ -649,7 +649,8 @@ whichever models were called recently.
 | `MODEL_IDLE_UNLOAD_MS_NER`    | `600000` (10 min)  | Local NER.                              |
 | `MODEL_IDLE_UNLOAD_MS_RERANK` | `600000` (10 min)  | Local cross-encoder.                    |
 
-`0` means never unload. Only the host reads these. A process with
+`0` means never unload, and so does a value too large for a timer
+(above 2147483647 ms, about 24.8 days). Only the host reads these. A process with
 in-process models (`all`, or api/worker without `MODEL_SERVICE_URL`) never
 unloads anything.
 
@@ -661,7 +662,9 @@ in `brain_model_host_model_state{model,state}`:
   after idling, or its thread died. A call starts the load.
 - **`failed`**: the last load attempt failed. The state stays latched until
   a load succeeds. The host retries at most every 30 s, and the model's own
-  backoff still decides whether a retry loads anything.
+  backoff still decides whether a retry loads anything. A retry the
+  model's backoff refused counts as `loads_total{result="skipped"}`, not
+  `failed`.
 
 Every enabled model loads once at boot. The embedder's boot load is the
 deploy gate: `/ready` stays 503 until it has loaded once, so a fresh deploy
@@ -670,15 +673,18 @@ proves the embedder can load. After that, an unloaded embedder keeps
 after the first load.
 
 A call on a cold model starts its load. Concurrent calls share one load,
-so a burst on a cold model never starts a load storm. What the caller
+so a burst on a cold model never starts a load storm. At most 64 calls
+wait on one load; past that the host answers 429 at once. What the caller
 does while the model loads depends on the path:
 
 | Path                                                         | Cold model                                                                                                                                                                    |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worker (`background`): every model                           | Waits for the load within its deadline. Embeds wait up to 60 s, inside a 90 s client deadline, so a cold start never fails a job.                                             |
+| Worker (`background`): every model                           | Waits for the load within its deadline. Embeds and NER wait up to 60 s (embeds inside a 90 s client deadline), so a cold start never fails a job, and extraction never persists facts without their NER entities because NER was loading. |
 | api query embed (search vector leg, MCP reads)               | Waits up to ~2 s, then degrades: hybrid search answers lexical-only with `degraded: ["vector_leg"]`. All query embeds of one cold spell share that one ~2 s window.           |
 | api write embed (`/v1/ingest/fact`, link, MCP `record_fact`) | Waits up to 20 s for the load, inside a 50 s client deadline. A write has no degraded answer. It answers 503 (retry), as before, only if the load fails or outlasts the wait. |
-| api rerank / NLI / NER                                       | Degrade at once (fusion order, punctuation / `undefined`, `[]`). The call that found the model cold started its load.                                                         |
+| api write-deciding embed (entity name scan, predicate canonicalization, the slot gate, extraction's predicate ranking, document routing) | The write lane too. A degraded answer here is durable damage (a duplicate entity, a near-duplicate predicate), so these wait like a write (`embed(text, 'write')`). |
+| api rerank / NLI / NER                                       | Degrade at once (fusion order, punctuation / `undefined`, `[]`). The call that found the model cold started its load. The degrade is logged once per model per 5 min, not per call. |
+| Capability probe (every 60 s per pod)                        | Not a use (`x-model-probe: 1`): it never pushes back the idle clock and never loads a cold model. An idle embedder that has loaded before reads `serving` ("model host embedder idle"). Failed, unreachable or another space still fails the probe. |
 
 The cold wait travels as `x-model-cold-wait-ms`. A call without it waits
 for nothing if it is `request` traffic, and within its whole budget if it
@@ -691,6 +697,26 @@ production yet; `brain_model_host_cold_start_seconds{model}` measures it, and
 `brain_model_host_unloads_total{model}` count the cycle. State changes are
 logged, by model name only and never with content. If a path's cold start
 hurts more than its memory, raise that model's idle time or set it to `0`.
+
+**Memory return (to be verified on prod).** The image is glibc
+(`node:24-slim`), and glibc keeps one malloc arena per thread that ever
+allocated. Memory freed when a model's thread ends can stay in those
+arenas instead of going back to the OS, so the models service runs with
+`MALLOC_ARENA_MAX=2` (written to `role-models.env` only; api and worker
+keep the default). Whether an unload/reload cycle actually returns memory
+has not been measured yet. Check it with `memory_report`'s `anon=` line
+(cgroup anonymous memory, without the page cache of the model files) and
+`brain_process_resident_memory_bytes{role="models"}` before and after an
+idle spell.
+
+**Mixed versions.** api, worker and models run the same image digest in
+one deploy (one compose, one image identity check), and a rollback
+re-pins all three. The only mixed window is inside a rollout, between the
+host's recreate and the api/worker's. A new host boots warm and nothing
+unloads for at least its idle time, so an old client (which knows only
+`ready`) sees warm models throughout. A new client on an old host falls
+back to `ready` because the lifecycle fields are absent. An old host
+ignores the new headers.
 
 **Failure semantics are the callers' own, unchanged** (a cold model
 is a load in progress, see the table above):
@@ -719,7 +745,7 @@ gates on the host's own `/ready`, so a release cannot go green with a dead
 host.
 
 `embedderReady` itself is true only while the host is reachable, its
-embedder is warm or cold and loadable (not `failed`), and it is in
+embedder is warm or cold after a first load (not booting, not `failed`), and it is in
 **this process's** embedding space. The client re-reads the host's `/ready` every 2 s while it is not ready and
 every 10 s once it is, and drops to not-ready at once on a network
 failure.
@@ -727,10 +753,11 @@ failure.
 The worker's job loop holds every claim until the remote embedder is
 ready, through a claim gate the embedder registers with
 `WorkerLoopService`. A worker that boots before the host is warm waits
-instead of failing its write jobs. The gate opens on a cold embedder too.
-The first job's embed loads it and waits for it, so the gate cannot
-deadlock on an embedder the host has unloaded. Only `failed` or an
-unreachable host closes it. A single-process deployment with local
+instead of failing its write jobs. The gate opens on a cold embedder
+that has loaded once (the host's own readiness predicate). The first
+job's embed loads it and waits for it, so the gate cannot deadlock on an
+embedder the host has unloaded. A host still booting (cold, never loaded),
+`failed`, or unreachable keeps it shut. A single-process deployment with local
 models keeps today's semantics: `/ready` waits for the local embedder.
 
 **Embedding-space safety.** The host reports its embedder's canonical

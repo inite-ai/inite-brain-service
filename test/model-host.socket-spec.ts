@@ -72,6 +72,7 @@ function fakes(space = BGE_SPACE) {
     warmupStatus: () => ({}),
     load: async () => undefined,
     unload: async () => undefined,
+    loadBlocked: () => false,
     zeroShot: async () => ({ labels: ['question', 'statement'], scores: [0.92, 0.08] }),
     nli: async (_p: string, h: string[]) => h.map(() => 'entailment' as const),
   };
@@ -79,6 +80,7 @@ function fakes(space = BGE_SPACE) {
     stats: () => ({ enabled: true, ready: state.warm, model: 'bert-ner' }),
     load: async () => undefined,
     unload: async () => undefined,
+    loadBlocked: () => false,
     extractUncached: async (text: string) => [
       { text: text.slice(0, 5), type: 'PER', start: 0, end: 5, score: 0.99 },
     ],
@@ -88,6 +90,7 @@ function fakes(space = BGE_SPACE) {
     isReady: () => state.warm,
     warmup: async () => undefined,
     terminate: async () => undefined,
+    loadBlocked: () => false,
     score: async (_q: string, docs: string[], deadlineAt?: number) => {
       // Slow enough that a tiny budget is visibly enforced by the host.
       if (deadlineAt !== undefined && deadlineAt - Date.now() < 30) {
@@ -347,6 +350,7 @@ describe('a model host that loads on demand and unloads idle models', () => {
       warmupStatus: () => ({}),
       load: loader('nli'),
       unload: unloader('nli'),
+      loadBlocked: () => false,
       zeroShot: async () => ({ labels: ['question', 'statement'], scores: [0.92, 0.08] }),
       nli: async (_p: string, h: string[]) => h.map(() => 'entailment' as const),
     };
@@ -354,6 +358,7 @@ describe('a model host that loads on demand and unloads idle models', () => {
       stats: () => ({ enabled: true, ready: warm.ner, model: 'bert-ner' }),
       load: loader('ner'),
       unload: unloader('ner'),
+      loadBlocked: () => false,
       extractUncached: async () => [{ text: 'Maria', type: 'PER', start: 0, end: 5, score: 0.99 }],
     };
     const scorer = {
@@ -361,6 +366,7 @@ describe('a model host that loads on demand and unloads idle models', () => {
       isReady: () => warm.rerank,
       warmup: loader('rerank'),
       terminate: unloader('rerank'),
+      loadBlocked: () => false,
       score: async (_q: string, docs: string[]) => docs.map((d) => d.length),
     };
     return { warm, counts, embedder, nli, ner, scorer };
@@ -396,6 +402,13 @@ describe('a model host that loads on demand and unloads idle models', () => {
       expect(report.models.nli!.state).toBe('cold');
       expect(report.models.rerank!.state).toBe('warm');
       expect(f.counts.unloads).toBe(3);
+
+      // The capability probe on the idle embedder: serving, nothing loaded.
+      await api.refresh();
+      const probed = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, api);
+      expect(await probed.embedForProbe('capability probe')).toBeNull();
+      expect(f.warm.embed).toBe(false);
+      expect(f.counts.loads).toBe(4);
 
       // An api call on cold NLI degrades to punctuation and starts the load…
       await api.refresh();
