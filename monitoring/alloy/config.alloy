@@ -30,7 +30,7 @@ discovery.docker "brain" {
 
 	filter {
 		name   = "label"
-		values = ["com.docker.compose.service=inite-brain-service", "com.docker.compose.service=inite-brain-service-worker"]
+		values = ["com.docker.compose.service=inite-brain-service", "com.docker.compose.service=inite-brain-service-worker", "com.docker.compose.service=inite-brain-service-models"]
 	}
 }
 
@@ -79,6 +79,15 @@ discovery.relabel "brain" {
 		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
 		regex         = "inite-brain-service"
 		replacement   = "api"
+		target_label  = "role"
+	}
+
+	// The model host (PROCESS_ROLE=models): the only process holding the
+	// local ONNX models, so its RSS is the one their budget is set from.
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "inite-brain-service-models"
+		replacement   = "models"
 		target_label  = "role"
 	}
 }
