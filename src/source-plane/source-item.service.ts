@@ -3,7 +3,7 @@ import { StringRecordId } from 'surrealdb';
 import { scopeForUser } from '../auth/scope-tags';
 import { userReadFence } from '../auth/user-scope';
 import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import type { SourceItem } from '../contracts/source-plane/source-plane.schema';
 import type { ItemDescriptor } from './connector';
 import { recordIdOf } from '../db/record-key';

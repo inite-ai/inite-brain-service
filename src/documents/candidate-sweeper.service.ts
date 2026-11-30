@@ -6,7 +6,7 @@ import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerLoopService, JobContext } from '../jobs/worker-loop.service';
 import { CandidateStoreService } from './candidate-store.service';
 import { markFactsProvenancePurged, purgeDocumentChunks } from './document-purge.util';
-import { idTailOf as idTail } from '../ingest/ingest-utils';
+import { idTailOf as idTail } from '../common/record-ref';
 import { EvidenceStoreService } from '../evidence/evidence-store.service';
 import { ExtractionBatchService } from './extraction-batch.service';
 

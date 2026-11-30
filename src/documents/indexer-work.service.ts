@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { SurrealService, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { IndexerRouterService } from '../indexers/indexer-router.service';
 import type {
   ClaimWorkResponse,

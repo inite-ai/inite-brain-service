@@ -4,7 +4,7 @@ import { StringRecordId } from 'surrealdb';
 import { SurrealService, queryRows } from '../db/surreal.service';
 import { EntityUpsertService } from '../ingest/entity-upsert.service';
 import { createEdgeBetween } from '../ingest/edge-writer';
-import { externalRefKey } from '../ingest/ingest-utils';
+import { externalRefKey } from '../common/record-ref';
 import { USER_ENTITY_VERTICAL } from '../ingest/user-entity';
 
 /** The scope marker `scopedRefKey` folds into a reference key. */

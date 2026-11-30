@@ -4,7 +4,7 @@ import { ApiKeyService } from '../auth/api-key.service';
 import { sourcePlaneEnabled } from '../common/source-plane-flags';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerLoopService, type JobContext } from '../jobs/worker-loop.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { RecordsWebhookService, type WebhookJobPayload } from './records/records-webhook.service';
 import { SourceDeepenService } from './source-deepen.service';
 import { SourceSyncService } from './source-sync.service';

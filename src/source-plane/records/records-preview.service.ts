@@ -3,7 +3,7 @@ import type {
   RecordsPreviewRequest,
   RecordsPreviewResponse,
 } from '../../contracts/source-plane/source-plane.schema';
-import { idTailOf } from '../../ingest/ingest-utils';
+import { idTailOf } from '../../common/record-ref';
 import {
   SOURCE_CONNECTORS,
   findConnector,

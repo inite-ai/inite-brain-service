@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { SurrealService, queryRows } from '../db/surreal.service';
 import { retireEdgeSupport, restoreEdgeSupport } from '../ingest/edge-support';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import type { SourceConnectionRow } from './source-connection.service';
 import type { SourceItemRow } from './source-item.service';
 
