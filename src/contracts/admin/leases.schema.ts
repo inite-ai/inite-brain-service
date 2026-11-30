@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * Wire contract for GET /v1/admin/leases.
  *
- * Single source of truth between AdminJobsController.leases() (backend)
+ * Single source of truth between AdminSchedulerController.leases() (backend)
  * and brain-landing's LeasesPanel (frontend). The frontend ships an
  * identical copy at brain-landing/lib/contracts/admin-leases.ts —
  * duplicated rather than linked because next's tsconfig does not see

@@ -12,7 +12,7 @@
  * schema we'd lose track of it again next refactor.
  */
 import { ChangefeedStateResponseSchema } from '../src/contracts/admin/changefeed-state.schema';
-import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminChangefeedController } from '../src/admin/admin-changefeed.controller';
 import { adminReq, PLATFORM_SCOPES } from './helpers/admin-controllers';
 import type { ChangefeedConsumerService } from '../src/audit/changefeed-consumer.service';
 import type { ApiKeyService } from '../src/auth/api-key.service';
@@ -50,28 +50,11 @@ function makeChangefeed(): ChangefeedConsumerService {
   } as unknown as ChangefeedConsumerService;
 }
 
-function makeController(changefeed: ChangefeedConsumerService): AdminJobsController {
-  const undef = undefined as unknown as never;
-  return new AdminJobsController(
-    undef,
-    undef,
-    undef,
-    changefeed,
-    undef,
-    apiKeys, // 5 apiKeys
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef, // 14 jobStream
-  );
+function makeController(changefeed: ChangefeedConsumerService): AdminChangefeedController {
+  return new AdminChangefeedController(changefeed, apiKeys);
 }
 
-describe('AdminJobsController.changefeedState() — wire contract', () => {
+describe('AdminChangefeedController.changefeedState() — wire contract', () => {
   it('matches ChangefeedStateResponseSchema', async () => {
     const controller = makeController(makeChangefeed());
     // tenant-a caller: both mock cursors belong to tenant-a, so own-scoping
@@ -114,7 +97,7 @@ describe('AdminJobsController.changefeedState() — wire contract', () => {
   });
 });
 
-describe('AdminJobsController.changefeedState() — tenant isolation (P0)', () => {
+describe('AdminChangefeedController.changefeedState() — tenant isolation (P0)', () => {
   it('plain brain:admin sees only its own tenant cursors', async () => {
     const controller = makeController(makeChangefeed());
     // caller is tenant-b; the mock cursors are all tenant-a → filtered out.

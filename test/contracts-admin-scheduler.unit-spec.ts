@@ -9,7 +9,7 @@
  * the broader rationale.
  */
 import { SchedulerResponseSchema } from '../src/contracts/admin/scheduler.schema';
-import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminSchedulerController } from '../src/admin/admin-scheduler.controller';
 import type { SchedulerRegistry } from '@nestjs/schedule';
 
 function makeScheduler(): SchedulerRegistry {
@@ -31,28 +31,12 @@ function makeScheduler(): SchedulerRegistry {
   } as unknown as SchedulerRegistry;
 }
 
-function makeController(scheduler: SchedulerRegistry): AdminJobsController {
+function makeController(scheduler: SchedulerRegistry): AdminSchedulerController {
   const undef = undefined as unknown as never;
-  return new AdminJobsController(
-    undef,
-    undef,
-    undef,
-    undef,
-    scheduler,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef, // 14 jobStream
-  );
+  return new AdminSchedulerController(scheduler, undef, undef);
 }
 
-describe('AdminJobsController.scheduler_() — wire contract', () => {
+describe('AdminSchedulerController.scheduler_() — wire contract', () => {
   it('matches SchedulerResponseSchema with cron + intervals + timeouts', () => {
     const controller = makeController(makeScheduler());
     const payload = controller.scheduler_();
