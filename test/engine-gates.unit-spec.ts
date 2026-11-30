@@ -62,7 +62,7 @@ describe('S5.2 — no process.env below the profile boundary', () => {
     'src/synthesize/',
     'src/ai/extractor-',
     'src/ai/extractor-internals/',
-    'src/admin/window-deriver',
+    'src/derive/',
   ];
 
   it('engine files read the resolved profile, not process.env', () => {
@@ -106,7 +106,7 @@ describe('S5.4 — layering: episodes ← derive ← search ← synthesize', () 
   // its own layer or LOWER ranks only.
   const LAYER_OF = (file: string): number | null => {
     if (file.startsWith('src/episodes/')) return 0;
-    if (file.startsWith('src/admin/window-deriver')) return 1;
+    if (file.startsWith('src/derive/')) return 1;
     if (file.startsWith('src/search/')) return 2;
     if (file.startsWith('src/synthesize/')) return 3;
     return null;

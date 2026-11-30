@@ -23,7 +23,7 @@ import {
   WindowDeriverService,
   WINDOW_DERIVER_VERSION,
   type DeriveRunResult,
-} from './window-deriver.service';
+} from '../derive/window-deriver.service';
 import { parseDeriveTargets, throwIfDeriveFailed } from './admin-derive.controller';
 
 /**
