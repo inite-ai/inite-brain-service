@@ -6,7 +6,7 @@ import { SurrealService, runTransaction } from '../db/surreal.service';
 import { retryOnReadConflict } from '../db/surreal-retry';
 import { EmbedderService } from '../ai/embedder.service';
 import { spaceStamp } from '../ai/embedder/embedding-space';
-import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
+import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { ConcatSummaryGenerator, FactToSummarize, SummaryGenerator } from './summary-generator';
 import { SUMMARY_GENERATOR } from './compaction.types';
 import { envFlagNotDisabled } from '../common/env-validation';

@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { SearchService } from '../search/search.service';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { getAbortSignal, getCorrelationId, runWithRequestContext } from '../common/request-context';
-import { ACTIONS } from './action-registry';
-import { compilePolicySet } from './policy-compile';
-import { evaluateAction, evaluateRow, sourceRuleMatches, toRowView } from './policy-engine';
-import { PolicyStoreService } from './policy-store.service';
+import { ACTIONS } from '../policy/action-registry';
+import { compilePolicySet } from '../policy/policy-compile';
+import { evaluateAction, evaluateRow, sourceRuleMatches, toRowView } from '../policy/policy-engine';
+import { PolicyStoreService } from '../policy/policy-store.service';
 import {
   CompiledPolicySet,
   PolicyContext,
@@ -14,7 +14,7 @@ import {
   PolicyDocumentSchema,
   PolicyRule,
   SetVerdict,
-} from './policy.types';
+} from '../policy/policy.types';
 
 /** Normalized simulation subject (the controller resolves keyId → names). */
 export interface SimulationSubject {

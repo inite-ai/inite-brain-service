@@ -12,7 +12,7 @@ import {
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
 import { PolicyAction } from '../policy/action-registry';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { getPolicyContext } from '../common/request-context';
 import { evaluateRow, toRowView } from '../policy/policy-engine';
 import type { PolicyContext } from '../policy/policy.types';

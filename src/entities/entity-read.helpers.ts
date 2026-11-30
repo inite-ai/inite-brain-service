@@ -9,7 +9,7 @@
  * removes the copy-paste of the bitemporal clause set between
  * `getProfile` and `freshnessWatermark`.
  */
-import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
+import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { BrainScope } from '../auth/api-key.types';
 import { principalScopeTags, scopeFenceActive, visibleUnderScope } from '../auth/scope-visibility';
 

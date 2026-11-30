@@ -5,7 +5,7 @@ import {
 } from '../src/ai/extractor-internals/predicate-canonicalize';
 import type { ExtractedFact } from '../src/ai/extractor-internals/types';
 import { DEFAULT_FALLBACK } from '../src/ai/predicate-registry-internals/types';
-import { DEFAULT_POLICY } from '../src/ingest/conflict-resolver';
+import { DEFAULT_POLICY } from '../src/ai/predicate-policy';
 import { FactResolverService } from '../src/ingest/fact-resolver.service';
 
 /**

@@ -25,13 +25,6 @@
   "src/metrics/llm-budget-gauges.ts → src/ai/tenant-llm-budget.ts": 1,
   "src/metrics/llm-usage-gauge.ts → src/ai/llm-usage-ledger.ts": 1,
   "src/metrics/provider-failures-counter.ts → src/ai/provider-health.ts": 1,
-  "src/policy/meta-union.ts → src/ingest/conflict-resolver.ts": 1,
-  "src/policy/policy-registry.service.ts → src/ai/predicate-registry-internals/types.ts": 1,
-  "src/policy/policy-registry.service.ts → src/ai/predicate-registry.service.ts": 1,
-  "src/policy/policy-registry.service.ts → src/sources/sources.service.ts": 1,
-  "src/policy/policy-simulation.service.ts → src/ingest/conflict-resolver.ts": 1,
-  "src/policy/policy-simulation.service.ts → src/search/search.service.ts": 1,
-  "src/policy/policy.module.ts → src/search/search.module.ts": 1,
-  "src/policy/policy.module.ts → src/sources/sources.module.ts": 1,
-  "src/policy/row-filter.ts → src/ingest/conflict-resolver.ts": 1
+  "src/policy/meta-union.ts → src/ai/predicate-policy.ts": 1,
+  "src/policy/row-filter.ts → src/ai/predicate-policy.ts": 1
 }
