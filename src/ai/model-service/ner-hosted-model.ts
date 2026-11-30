@@ -17,8 +17,12 @@ export class NerHostedModel implements HostedModel {
     return { enabled: stats.enabled, ready: stats.enabled && stats.ready, model: stats.model };
   }
 
-  rewarm(): void {
-    this.ner.ensureWarm();
+  load(): Promise<void> {
+    return this.ner.load();
+  }
+
+  unload(): Promise<void> {
+    return this.ner.unload();
   }
 
   async serve(request: unknown): Promise<NerResponse | null> {

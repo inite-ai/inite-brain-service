@@ -8,6 +8,7 @@ import { CROSS_ENCODER_SCORER_PROVIDER } from './ai/cross-encoder/cross-encoder-
 import { ModelServiceClient } from './ai/model-service/model-service.client';
 import { ModelHostController } from './ai/model-service/model-host.controller';
 import { HOSTED_MODELS, ModelHostService } from './ai/model-service/model-host.service';
+import { MODEL_IDLE_UNLOAD, modelIdleUnloadMs } from './ai/model-service/model-idle-unload';
 import type { HostedModel } from './ai/model-service/hosted-model';
 import { EmbedHostedModel } from './ai/model-service/embed-hosted-model';
 import { NliHostedModel } from './ai/model-service/nli-hosted-model';
@@ -32,7 +33,9 @@ const SINGLE_THREAD_CONCURRENCY = 2;
  * ModelHostController and the configuration they read. Each model keeps
  * the same switches it has in-process (EMBEDDER_PROVIDER, CHAT_ROUTE_NLI_
  * ENABLED, EXTRACTOR_LOCAL_NER_ENABLED, no COHERE_API_KEY for the local
- * reranker), and the host warms exactly the ones its configuration enables.
+ * reranker), and the host warms exactly the ones its configuration enables
+ * — once at boot, then on demand: a model idle for MODEL_IDLE_UNLOAD_MS_<KIND>
+ * is unloaded and the next call loads it (model-lifecycle.ts).
  *
  * ModelServiceClient is provided because the model services take it; on
  * this role it is always inert (MODEL_SERVICE_URL is refused at boot and
@@ -76,6 +79,11 @@ const SINGLE_THREAD_CONCURRENCY = 2;
       useFactory: (rerank: CrossEncoderService, scorer: CrossEncoderScorer) =>
         new RerankHostedModel(rerank, scorer, SINGLE_THREAD_CONCURRENCY),
       inject: [CrossEncoderService, CrossEncoderScorer],
+    },
+    {
+      provide: MODEL_IDLE_UNLOAD,
+      useFactory: modelIdleUnloadMs,
+      inject: [ConfigService],
     },
     {
       provide: HOSTED_MODELS,

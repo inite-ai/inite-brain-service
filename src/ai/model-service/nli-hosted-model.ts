@@ -27,8 +27,12 @@ export class NliHostedModel implements HostedModel {
     };
   }
 
-  rewarm(): void {
-    this.nli.ensureWarm();
+  load(): Promise<void> {
+    return this.nli.load();
+  }
+
+  unload(): Promise<void> {
+    return this.nli.unload();
   }
 
   async serve(request: unknown): Promise<NliClassifyResponse | NliEntailResponse | null> {

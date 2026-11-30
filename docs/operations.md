@@ -368,6 +368,7 @@ The queue is on by default. Every var has a safe default; tune below.
 | `PROCESS_ROLE`                 | `all`     | One-env role split: `all` / `api` / `worker` / `models` (the [model host](#the-model-host)). Maps to the flag bundle described in [Splitting API and worker roles](#splitting-api-and-worker-roles). Explicitly-set flags always win over the role defaults.                                                                                                                                   |
 | `MODEL_SERVICE_URL`            | unset     | Base URL of the [model host](#the-model-host) on the internal network. Set ⇒ this process loads no local ONNX model and calls the host; unset ⇒ in-process models, unchanged. Refused on `PROCESS_ROLE=models`; env-only.                                                                                                                                                                      |
 | `MODEL_SERVICE_TOKEN`          | unset     | Shared secret for the model host's `/internal/*` routes: required by the host and sent by api/worker when set. Env-only.                                                                                                                                                                                                                                                                       |
+| `MODEL_IDLE_UNLOAD_MS_<KIND>`  | see notes | Model host only. Ms without a call before the host unloads that model's worker_thread: `EMBED` 1800000, `NLI`, `NER`, `RERANK` 600000; `0` = never. See [Load on demand](#the-model-host).                                                                                                                                                                                                     |
 
 ## Evidence blob storage (`fs` vs `s3`)
 
@@ -489,9 +490,9 @@ generated once per host and kept in the deploy directory
 rollbacks. The api (and, through the compose anchor, the worker) starts
 after the model host is healthy. The deploy's replica count, image
 identity check, `/health` and `/ready` gates and rollback cover all three
-services. The model host's `/ready` is green only once every enabled model
-is warm. After the readiness gate, `memory_report` prints each container's
-usage against its limit.
+services. The model host's `/ready` is green once its embedder has loaded
+(NLI, NER and the reranker are reported, not gated). After the readiness
+gate, `memory_report` prints each container's usage against its limit.
 
 The budget comes from the host and from one measurement. The host has
 4 vCPU and 16 GB, shared with SurrealDB and other projects, and on
@@ -598,15 +599,15 @@ so every process that loads it pays for it. On 2026-11-29 the api/worker
 split made two processes each warm all four, and the worker crash-looped
 on its memory limit before `/ready`.
 
-| Route                   | What                                                                                                                                                                                                                                                                                                             |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                                                                                                                                            |
-| `GET /metrics`          | Process metrics (`brain_` RSS, event-loop lag, GC), scraped with `role=models`.                                                                                                                                                                                                                                  |
-| `GET /ready`            | 200 when the **embedder** is warm (or the deploy serves no embeddings), else 503. NLI, NER and rerank degrade instead of failing the gate. The body is the per-model report either way the body is the per-model report (`enabled`, `ready`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`). |
-| `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                                                                                                                                            |
-| `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                                                                                                                                                |
-| `POST /internal/ner`    | `{text}` → entity spans above `EXTRACTOR_LOCAL_NER_MIN_SCORE`.                                                                                                                                                                                                                                                   |
-| `POST /internal/rerank` | `{query, documents}` → raw cross-encoder logits (null where the deadline left a document unscored).                                                                                                                                                                                                              |
+| Route                   | What                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`           | Liveness (the container healthcheck).                                                                                                                                                                                                                                                                                                                                                         |
+| `GET /metrics`          | Process metrics (`brain_` RSS, event-loop lag, GC), scraped with `role=models`.                                                                                                                                                                                                                                                                                                               |
+| `GET /ready`            | 200 when the **embedder** can serve: warm, or cold after it has loaded once since boot (or the deploy serves no embeddings); else 503. NLI, NER and rerank degrade instead of failing the gate. The body is the per-model report either way (`enabled`, `ready` = warm, `state`, `loading`, `loadedOnce`, `idleUnloadMs`, `model`, embed `spaceId`/`dim`, `inFlight`, `queued`, `lastError`). |
+| `POST /internal/embed`  | OpenAI-compatible `{model, input[]}` → vectors. A `model` other than the host's own is refused (400).                                                                                                                                                                                                                                                                                         |
+| `POST /internal/nli`    | `{op: 'classify', text, labels, hypothesisTemplate}` (zero-shot intent) or `{op: 'entail', premise, hypotheses}`.                                                                                                                                                                                                                                                                             |
+| `POST /internal/ner`    | `{text}` → entity spans above `EXTRACTOR_LOCAL_NER_MIN_SCORE`.                                                                                                                                                                                                                                                                                                                                |
+| `POST /internal/rerank` | `{query, documents}` → raw cross-encoder logits (null where the deadline left a document unscored).                                                                                                                                                                                                                                                                                           |
 
 Each model keeps its in-process switch on the host (`EMBEDDER_PROVIDER=bge-m3`,
 `CHAT_ROUTE_NLI_ENABLED`, `EXTRACTOR_LOCAL_NER_ENABLED`, no `COHERE_API_KEY`
@@ -632,15 +633,69 @@ Parallel single embeds from one caller coalesce into one request. Batches
 are split by bytes as well as count, under the host's explicit 8 MB body
 limit, so a large `embedMany` never fails whole with a 413.
 
-**Self-healing.** A model that is enabled but not warm (its worker_thread
-crashed, or an RPC timeout latched it) is asked to warm again on every
-`/ready` read and every refused call. Its own failure latch decides
-whether a load actually starts. Without this nothing would re-warm it,
-because no request reaches a cold model on the host.
+**Load on demand.** The host does not keep its models resident. The
+first rollout measured it warm at 3.77 GiB of its 4g limit, with
+`memory.peak` at the limit, while traffic was mostly idle. ORT arenas never
+shrink while a session lives, so the host gives the memory back the only
+way it can: it ends a model's worker_thread after the model has gone
+`MODEL_IDLE_UNLOAD_MS_<KIND>` without a call, and the next call loads it
+again. Memory is now mostly idle-sized. A quiet host holds Node and
+whichever models were called recently.
 
-**Failure semantics are the callers' own, unchanged:**
+| Variable                      | Default            | Model                                   |
+| ----------------------------- | ------------------ | --------------------------------------- |
+| `MODEL_IDLE_UNLOAD_MS_EMBED`  | `1800000` (30 min) | BGE-M3. Every write and query needs it. |
+| `MODEL_IDLE_UNLOAD_MS_NLI`    | `600000` (10 min)  | NLI (intent, entailment).               |
+| `MODEL_IDLE_UNLOAD_MS_NER`    | `600000` (10 min)  | Local NER.                              |
+| `MODEL_IDLE_UNLOAD_MS_RERANK` | `600000` (10 min)  | Local cross-encoder.                    |
 
-| Caller                   | Host cold / unreachable / error / deadline                                     |
+`0` means never unload. Only the host reads these. A process with
+in-process models (`all`, or api/worker without `MODEL_SERVICE_URL`) never
+unloads anything.
+
+Each enabled model is in one of three states, reported on `/ready` and
+in `brain_model_host_model_state{model,state}`:
+
+- **`warm`**: loaded, and the next call runs it.
+- **`cold`**: not loaded and loadable. It was never loaded, was unloaded
+  after idling, or its thread died. A call starts the load.
+- **`failed`**: the last load attempt failed. The state stays latched until
+  a load succeeds. The host retries at most every 30 s, and the model's own
+  backoff still decides whether a retry loads anything.
+
+Every enabled model loads once at boot. The embedder's boot load is the
+deploy gate: `/ready` stays 503 until it has loaded once, so a fresh deploy
+proves the embedder can load. After that, an unloaded embedder keeps
+`/ready` green, and the worker's claim gate open. Idle unloading starts
+after the first load.
+
+A call on a cold model starts its load. Concurrent calls share one load,
+so a burst on a cold model never starts a load storm. What the caller
+does while the model loads depends on the path:
+
+| Path                                                         | Cold model                                                                                                                                                                    |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker (`background`): every model                           | Waits for the load within its deadline. Embeds wait up to 60 s, inside a 90 s client deadline, so a cold start never fails a job.                                             |
+| api query embed (search vector leg, MCP reads)               | Waits up to ~2 s, then degrades: hybrid search answers lexical-only with `degraded: ["vector_leg"]`. All query embeds of one cold spell share that one ~2 s window.           |
+| api write embed (`/v1/ingest/fact`, link, MCP `record_fact`) | Waits up to 20 s for the load, inside a 50 s client deadline. A write has no degraded answer. It answers 503 (retry), as before, only if the load fails or outlasts the wait. |
+| api rerank / NLI / NER                                       | Degrade at once (fusion order, punctuation / `undefined`, `[]`). The call that found the model cold started its load.                                                         |
+
+The cold wait travels as `x-model-cold-wait-ms`. A call without it waits
+for nothing if it is `request` traffic, and within its whole budget if it
+is `background`.
+
+The cost is the cold start: the first call after an idle spell pays one
+model load from the local model cache. It has not been measured in
+production yet; `brain_model_host_cold_start_seconds{model}` measures it, and
+`brain_model_host_loads_total{model,result}` and
+`brain_model_host_unloads_total{model}` count the cycle. State changes are
+logged, by model name only and never with content. If a path's cold start
+hurts more than its memory, raise that model's idle time or set it to `0`.
+
+**Failure semantics are the callers' own, unchanged** (a cold model
+is a load in progress, see the table above):
+
+| Caller                   | Host failed / unreachable / error / deadline                                   |
 | ------------------------ | ------------------------------------------------------------------------------ |
 | Embedder                 | not ready → 503 on the request path, writes refused (as during a local warmup) |
 | Cross-encoder rerank     | identity (fusion) order, no relevance                                          |
@@ -656,22 +711,26 @@ with no vectors and hybrid search falling back to lexical. It must not
 pull every api replica out of Traefik, which would be a total outage for
 traffic that needs no model.
 
-The host's state is in `brain_model_host_ready{model}`: 1 when warm, 0
-when enabled but cold, failed or unreachable. It is exported by each
-caller and by the host itself, and it is what alerts. The deploy still
+The host's state is in `brain_model_host_ready{model}`: 1 when usable
+(warm, or cold and loadable), 0 when enabled but failed or unreachable.
+An idle-unloaded model is not an outage, so it does not read 0. It is
+exported by each caller and by the host itself, and it is what alerts. The deploy still
 gates on the host's own `/ready`, so a release cannot go green with a dead
 host.
 
 `embedderReady` itself is true only while the host is reachable, its
-embedder is warm, and it is in **this process's** embedding space. The
-client re-reads the host's `/ready` every 2 s while it is not ready and
+embedder is warm or cold and loadable (not `failed`), and it is in
+**this process's** embedding space. The client re-reads the host's `/ready` every 2 s while it is not ready and
 every 10 s once it is, and drops to not-ready at once on a network
 failure.
 
 The worker's job loop holds every claim until the remote embedder is
 ready, through a claim gate the embedder registers with
 `WorkerLoopService`. A worker that boots before the host is warm waits
-instead of failing its write jobs. A single-process deployment with local
+instead of failing its write jobs. The gate opens on a cold embedder too.
+The first job's embed loads it and waits for it, so the gate cannot
+deadlock on an embedder the host has unloaded. Only `failed` or an
+unreachable host closes it. A single-process deployment with local
 models keeps today's semantics: `/ready` waits for the local embedder.
 
 **Embedding-space safety.** The host reports its embedder's canonical
@@ -726,24 +785,24 @@ operator can expect.
 
 ### Per-process, with a bounded staleness
 
-| Component                                                          | Bound                                                            | Why it is acceptable                                                                                                                                                                                          |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pack tool circuit breaker (`PackToolProxyService`)                 | latches 60 s after 3 consecutive transport failures, per replica | Each replica learns an outage within three calls; a latched replica only fails fast, it never hides a healthy endpoint from the others.                                                                       |
-| Indexer webhook breaker (`IndexerWebhookService`)                  | 5 min per callback URL, per replica                              | The webhook is a best-effort hint; the indexer polls for work regardless.                                                                                                                                     |
-| KNN index memo (`src/db/knn-index.ts`)                             | 60 s                                                             | Only suppresses a re-probe of a KNN statement already observed to come back unranked; at worst one extra probe per replica per minute.                                                                        |
-| Tenant registry roster                                             | 60 s refresh                                                     | A tenant is touched on its first authenticated request, so the replica serving it knows it at once; the others converge within a refresh.                                                                     |
-| Policy cache (`POLICY_CACHE_TTL_MS`)                               | that TTL                                                         | A policy edit takes effect on every replica within the TTL.                                                                                                                                                   |
-| Meta-union cache (`policy/meta-union.ts`)                          | 5 min                                                            | Derived from the policy set; same convergence argument.                                                                                                                                                       |
-| Predicate registry + extraction-pattern snapshots                  | 60 s                                                             | A registry edit reaches every extractor within the TTL; the versionHash makes a stale snapshot detectable, not wrong.                                                                                         |
-| Pack tools reader mirror (`MCP_PACK_TOOLS_CACHE_TTL_MS`)           | 30 s                                                             | A pack install surfaces on every replica within the TTL.                                                                                                                                                      |
-| Collapse-pattern snapshot                                          | 60 s                                                             | Same.                                                                                                                                                                                                         |
-| Token introspection cache (`IntrospectionClient`)                  | 60 s positive, 15 s negative                                     | A revoked key keeps working on a replica for at most the positive TTL; that window is what the revocation deny-list closes.                                                                                   |
+| Component                                                          | Bound                                                            | Why it is acceptable                                                                                                                                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pack tool circuit breaker (`PackToolProxyService`)                 | latches 60 s after 3 consecutive transport failures, per replica | Each replica learns an outage within three calls; a latched replica only fails fast, it never hides a healthy endpoint from the others.                                                                      |
+| Indexer webhook breaker (`IndexerWebhookService`)                  | 5 min per callback URL, per replica                              | The webhook is a best-effort hint; the indexer polls for work regardless.                                                                                                                                    |
+| KNN index memo (`src/db/knn-index.ts`)                             | 60 s                                                             | Only suppresses a re-probe of a KNN statement already observed to come back unranked; at worst one extra probe per replica per minute.                                                                       |
+| Tenant registry roster                                             | 60 s refresh                                                     | A tenant is touched on its first authenticated request, so the replica serving it knows it at once; the others converge within a refresh.                                                                    |
+| Policy cache (`POLICY_CACHE_TTL_MS`)                               | that TTL                                                         | A policy edit takes effect on every replica within the TTL.                                                                                                                                                  |
+| Meta-union cache (`policy/meta-union.ts`)                          | 5 min                                                            | Derived from the policy set; same convergence argument.                                                                                                                                                      |
+| Predicate registry + extraction-pattern snapshots                  | 60 s                                                             | A registry edit reaches every extractor within the TTL; the versionHash makes a stale snapshot detectable, not wrong.                                                                                        |
+| Pack tools reader mirror (`MCP_PACK_TOOLS_CACHE_TTL_MS`)           | 30 s                                                             | A pack install surfaces on every replica within the TTL.                                                                                                                                                     |
+| Collapse-pattern snapshot                                          | 60 s                                                             | Same.                                                                                                                                                                                                        |
+| Token introspection cache (`IntrospectionClient`)                  | 60 s positive, 15 s negative                                     | A revoked key keeps working on a replica for at most the positive TTL; that window is what the revocation deny-list closes.                                                                                  |
 | Live subscriptions (`LIVE_MAX_SUBSCRIBERS_PER_TENANT`, default 20) | per replica                                                      | The cap bounds sockets per process, so the tenant-wide ceiling is 20 × N. The manager is a single-pod prototype behind `LIVE_SUBSCRIPTIONS_ENABLED` (default on) — do not rely on it in a scaled deployment. |
-| Trace ring buffer (`GET /v1/admin/traces`)                         | 100 entries per replica                                          | The list is this replica's traces; `get` and the stream fall through to `debug_trace` with `DEBUG_TRACE_PERSIST=1`.                                                                                           |
-| In-process cancel hints (`JobRunService`)                          | none needed                                                      | The durable signal is `job_run.cancelRequested`, read on every lease renew.                                                                                                                                   |
-| Throttler (`THROTTLE_LIMIT` / `THROTTLE_TTL_MS`)                   | per replica                                                      | Until the shared state lands, the effective limit is N × the configured limit per window — size it accordingly.                                                                                               |
-| Revocation deny-list (`RevocationCacheService`)                    | per replica, fed by the SSF receiver                             | Until the shared state lands, only the replica that received the SSF event denies the subject ahead of the introspection TTL.                                                                                 |
-| Prometheus registry                                                | per replica                                                      | Counters and gauges describe one process; see the scrape invariant below.                                                                                                                                     |
+| Trace ring buffer (`GET /v1/admin/traces`)                         | 100 entries per replica                                          | The list is this replica's traces; `get` and the stream fall through to `debug_trace` with `DEBUG_TRACE_PERSIST=1`.                                                                                          |
+| In-process cancel hints (`JobRunService`)                          | none needed                                                      | The durable signal is `job_run.cancelRequested`, read on every lease renew.                                                                                                                                  |
+| Throttler (`THROTTLE_LIMIT` / `THROTTLE_TTL_MS`)                   | per replica                                                      | Until the shared state lands, the effective limit is N × the configured limit per window — size it accordingly.                                                                                              |
+| Revocation deny-list (`RevocationCacheService`)                    | per replica, fed by the SSF receiver                             | Until the shared state lands, only the replica that received the SSF event denies the subject ahead of the introspection TTL.                                                                                |
+| Prometheus registry                                                | per replica                                                      | Counters and gauges describe one process; see the scrape invariant below.                                                                                                                                    |
 
 ### Invariants the operator must keep
 

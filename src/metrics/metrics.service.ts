@@ -11,6 +11,7 @@ import {
 import { isConclusive, type CapabilityName, type ProbeOutcome } from './capability-probe';
 import { PROCESS_IDENTITY } from '../common/process-identity';
 import { processGauges } from './process-gauges';
+import { modelHostMetrics } from './model-host-metrics';
 import type { CrossEncoderOutcome } from './cross-encoder-outcome';
 import type { SynthesizeOutcome } from './synthesize-outcome';
 
@@ -966,16 +967,19 @@ export class MetricsService implements OnModuleInit {
   // overflow was dropped. Fail-OPEN: a dropped deny set weakens the
   // key's posture. Non-zero means a binding needs pruning.
   // The model host's per-model state (PROCESS_ROLE=models; MODEL_SERVICE_URL
-  // on api/worker): 1 warm, 0 enabled but not usable (cold, failed, host
-  // unreachable). Exported by the host for itself and by every caller for
+  // on api/worker): 1 usable (warm, or cold — an idle-unloaded model loads
+  // on the next call), 0 enabled but not usable (failed, host unreachable). Exported by the host for itself and by every caller for
   // the host as it sees it. A cold host degrades callers rather than taking
   // them out of rotation, so this gauge (not /ready) is what alerts.
   readonly modelHostReady = new Gauge({
     name: 'brain_model_host_ready',
-    help: 'Model host model usable: 1 warm, 0 enabled but cold/failed/unreachable',
+    help: 'Model host model usable: 1 warm or cold-loadable, 0 enabled but failed/unreachable',
     labelNames: ['model'],
     registers: [this.registry],
   });
+
+  /** The model host's per-model lifecycle (model-host-metrics.ts). */
+  readonly modelHost = modelHostMetrics(this.registry);
 
   readonly policySetsTruncated = new Counter({
     name: 'brain_policy_sets_truncated_total',

@@ -12,6 +12,15 @@
  *   - reporting `isReady()` so the service can fall back gracefully
  *     when a model warmup is in progress or has failed
  */
+/**
+ * What the vector is for. `write`: it is about to be persisted (ingest,
+ * link, record_fact, every job write) — there is no degraded answer, so a
+ * provider whose model may be loading waits longer for it. `read`: a
+ * query vector — the caller degrades (hybrid search → lexical) rather
+ * than wait. Only the model-host provider tells them apart.
+ */
+export type EmbedPurpose = 'read' | 'write';
+
 export interface EmbedderProvider {
   /** Stable identifier used in cache keys and metrics. */
   readonly providerId: string;
@@ -47,7 +56,7 @@ export interface EmbedderProvider {
   needsWarmup?(): boolean;
 
   /** Embed a single string. Empty / whitespace → zero vector. */
-  embed(text: string): Promise<number[]>;
+  embed(text: string, purpose?: EmbedPurpose): Promise<number[]>;
 
   /**
    * Optional: embed a single string AND report API token usage. Only
@@ -67,5 +76,5 @@ export interface EmbedderProvider {
    * `/embeddings` endpoint accepts arrays up to 2048; BGE-M3 can
    * compute a batch in one pass.
    */
-  embedMany?(texts: string[]): Promise<number[][]>;
+  embedMany?(texts: string[], purpose?: EmbedPurpose): Promise<number[][]>;
 }

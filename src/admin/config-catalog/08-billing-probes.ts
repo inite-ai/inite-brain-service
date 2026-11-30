@@ -77,6 +77,42 @@ export const CATALOG_PART_08: ConfigCatalogSpec[] = [
     description:
       'Shared secret between the model host and its callers. Set on the host (PROCESS_ROLE=models) ⇒ its /internal/* model routes, which take memory content, require `Authorization: Bearer <token>` (401 otherwise); set on api/worker ⇒ sent with every model call, and a 401/403 makes the host count as unusable (callers degrade, /ready drops) rather than half-working. /health, /ready and /metrics stay open. Unset ⇒ open routes, for a private network. Production generates one per host and keeps it in the deploy directory. Env-only.',
   },
+  {
+    key: 'MODEL_IDLE_UNLOAD_MS_EMBED',
+    category: 'jobs',
+    defaultValue: '1800000',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Model host only (PROCESS_ROLE=models): ms without an embed call before the host ends the BGE-M3 worker_thread to give its memory back (ORT arenas never shrink); the next embed loads it again. 0 = never unload. The boot load still gates /ready, and an unloaded embedder keeps /ready green. While it loads, query embeds wait ~2 s then hybrid search degrades to lexical, api writes wait up to 20 s then 503, worker embeds wait up to 60 s. See docs/operations.md "Load on demand".',
+  },
+  {
+    key: 'MODEL_IDLE_UNLOAD_MS_NLI',
+    category: 'jobs',
+    defaultValue: '600000',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Model host only: ms without an NLI call before the host unloads the NLI model (intent / entailment); 0 = never. While it reloads, request calls degrade (punctuation intent, undefined labels) and worker calls wait within their budget.',
+  },
+  {
+    key: 'MODEL_IDLE_UNLOAD_MS_NER',
+    category: 'jobs',
+    defaultValue: '600000',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Model host only: ms without a NER call before the host unloads the local NER model; 0 = never. While it reloads, request calls get [] and worker calls wait within their budget.',
+  },
+  {
+    key: 'MODEL_IDLE_UNLOAD_MS_RERANK',
+    category: 'jobs',
+    defaultValue: '600000',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Model host only: ms without a rerank call before the host unloads the local cross-encoder; 0 = never. While it reloads, search keeps the fusion order.',
+  },
   // ── Capability probes (active monitoring) ─────────────────
   {
     key: 'CAPABILITY_PROBE_ENABLED',

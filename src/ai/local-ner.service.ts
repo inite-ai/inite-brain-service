@@ -144,18 +144,33 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   }
 
   isReady(): boolean {
-    if (this.remote && this.classifier === null) return this.enabled && this.remote.ready('ner');
+    if (this.remote && this.classifier === null)
+      return this.enabled && this.remote.available('ner');
     return this.classifier !== null || this.workerReady;
   }
 
   /**
-   * Load the model again if it is enabled, local and not warm — the model
-   * host calls this, since no request reaches a cold model there to
-   * trigger the load. The failure latch (FAIL_RETRY_MS) still decides
-   * whether a load starts.
+   * Load the model if it is enabled, local and not warm — the model host
+   * calls this (its boot warmup, a call on a model it unloaded, a failed
+   * model's retry), since no request reaches a cold model there to
+   * trigger it. The failure latch (FAIL_RETRY_MS) still decides whether a
+   * load starts. Settles when the attempt ends; never rejects.
    */
-  ensureWarm(): void {
-    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
+  load(): Promise<void> {
+    if (!this.enabled || this.remote || this.isReady()) return Promise.resolve();
+    return this.warmup();
+  }
+
+  /**
+   * Terminate the worker and drop the model (the model host, after
+   * MODEL_IDLE_UNLOAD_MS_NER of no calls): ORT never shrinks its arena,
+   * so only ending the thread returns the memory. The next load() starts
+   * cold. A no-op while a load is in flight.
+   */
+  async unload(): Promise<void> {
+    if (this.warmupPromise) return;
+    this.classifier = null;
+    await this.onApplicationShutdown();
   }
 
   /** Test seam — drive the NER code path without loading the real model. */

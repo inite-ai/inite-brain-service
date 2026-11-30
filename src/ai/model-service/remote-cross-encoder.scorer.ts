@@ -30,8 +30,9 @@ export class RemoteCrossEncoderScorer extends CrossEncoderScorer {
     super();
   }
 
+  /** Warm or cold-loadable on the host: a cold call starts the load and degrades. */
   isReady(): boolean {
-    return this.client.ready('rerank');
+    return this.client.available('rerank');
   }
 
   /** The host warms the model; nothing loads here. */

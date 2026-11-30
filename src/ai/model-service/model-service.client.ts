@@ -151,6 +151,22 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
     return !!s && s.enabled && s.ready;
   }
 
+  /**
+   * `kind` can be called now: enabled on a reachable host and warm or
+   * COLD — the host unloads idle models and a call starts the load
+   * (background calls wait for it, request calls degrade while it runs).
+   * Only a latched load failure (`failed`) makes it unavailable. Every
+   * caller gates on this, not on ready(): gating on warm would never send
+   * the call that warms an unloaded model, and the worker's claim gate
+   * would stay shut for good.
+   */
+  available(kind: ModelKind): boolean {
+    const s = this.status(kind);
+    if (!s?.enabled) return false;
+    // A host without lifecycle states (an older image) reports only ready.
+    return s.state === undefined ? s.ready : s.state !== 'failed';
+  }
+
   /** Why the host is not usable, for the health surfaces. */
   unavailableReason(): string | undefined {
     return this.last ? undefined : (this.lastError ?? 'model host not reached yet');
@@ -265,7 +281,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
       const st = this.status(kind);
       // A model the deploy did not enable is not a failure: no series.
       if (st && !st.enabled) this.metrics.modelHostReady.remove({ model: kind });
-      else this.metrics.modelHostReady.set({ model: kind }, this.ready(kind) ? 1 : 0);
+      else this.metrics.modelHostReady.set({ model: kind }, this.available(kind) ? 1 : 0);
     }
   }
 

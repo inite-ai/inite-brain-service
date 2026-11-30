@@ -541,36 +541,228 @@ describe('embed batches stay under the host body limit', () => {
 });
 
 describe('the host re-warms a cold model without waiting for a request', () => {
-  it('LocalNerService.ensureWarm loads a cold model, respects its failure latch, and is off when disabled', () => {
+  it('LocalNerService.load loads a cold model, respects its failure latch, and is off when disabled', () => {
     const svc = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }));
     const worker = jest
       .spyOn(svc as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
       .mockResolvedValue(undefined);
     (svc as unknown as { failedUntil: number }).failedUntil = Date.now() + 60_000;
-    svc.ensureWarm();
+    void svc.load();
     expect(worker).not.toHaveBeenCalled();
     (svc as unknown as { failedUntil: number }).failedUntil = 0;
-    svc.ensureWarm();
+    void svc.load();
     expect(worker).toHaveBeenCalledTimes(1);
     const off = new LocalNerService(cfg({}));
     const offWorker = jest
       .spyOn(off as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
       .mockResolvedValue(undefined);
-    off.ensureWarm();
+    void off.load();
     expect(offWorker).not.toHaveBeenCalled();
   });
 
-  it('IntentClassifierService.ensureWarm loads a cold model and respects its backoff latch', async () => {
+  it('IntentClassifierService.load loads a cold model and respects its backoff latch', async () => {
     const svc = new IntentClassifierService(cfg({}));
     const worker = jest
       .spyOn(svc as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
       .mockResolvedValue(undefined);
     (svc as unknown as { nextWarmupAt: number }).nextWarmupAt = Date.now() + 60_000;
-    svc.ensureWarm();
+    void svc.load();
     expect(worker).not.toHaveBeenCalled();
     (svc as unknown as { nextWarmupAt: number }).nextWarmupAt = 0;
-    svc.ensureWarm();
+    void svc.load();
     expect(worker).toHaveBeenCalledTimes(1);
     await svc.onApplicationShutdown();
+  });
+});
+
+describe('a host that unloads idle models: cold is available', () => {
+  const vec = () => new Array(1024).fill(0.01);
+
+  /** A host whose models are in `state`, recording each call's headers. */
+  function lifecycleHost(
+    state: () => Partial<Record<ModelKind, Partial<ModelStatus>>>,
+    answer: (path: string) => { status: number; body: unknown },
+  ) {
+    const calls: Array<{ path: string; headers: Record<string, string>; body: unknown }> = [];
+    const fetchImpl = (async (input: string, init?: RequestInit) => {
+      const path = new URL(input).pathname;
+      if (path === '/ready') {
+        const over = state();
+        const models = Object.fromEntries(
+          Object.entries(over).map(([k, v]) => [
+            k,
+            status({ ...(k === 'embed' ? { spaceId: BGE_SPACE, dim: 1024 } : {}), ...v }),
+          ]),
+        );
+        return new Response(JSON.stringify(report(models)), { status: 200 });
+      }
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ path, headers: init?.headers as Record<string, string>, body });
+      const out = answer(path);
+      return new Response(JSON.stringify(out.body), { status: out.status });
+    }) as unknown as typeof fetch;
+    return { fetchImpl, calls };
+  }
+
+  const cold = { ready: false, state: 'cold' as const, loadedOnce: true };
+  const failed = { ready: false, state: 'failed' as const };
+  const allCold = { embed: cold, nli: cold, ner: cold, rerank: cold };
+  const embedOk = (path: string) =>
+    path === '/internal/embed'
+      ? { status: 200, body: { data: [{ index: 0, embedding: vec() }] } }
+      : { status: 503, body: { message: 'cold' } };
+
+  async function boot(
+    host: ReturnType<typeof lifecycleHost>,
+    env: Record<string, string> = {},
+    workerLoop?: { registerClaimGate: jest.Mock },
+  ) {
+    const c = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: URL_, ...env }), workerLoop as never);
+    c.setFetchForTesting(host.fetchImpl);
+    await c.refresh();
+    return c;
+  }
+
+  it('available() is warm or cold; ready() stays warm-only; failed is neither', async () => {
+    const c = await boot(lifecycleHost(() => ({ embed: cold, ner: failed }), embedOk));
+    expect(c.available('embed')).toBe(true);
+    expect(c.ready('embed')).toBe(false);
+    expect(c.available('ner')).toBe(false);
+    expect(c.available('nli')).toBe(true);
+  });
+
+  it('the worker’s claim gate opens on a cold embedder and closes on a failed one', async () => {
+    let embed: Partial<ModelStatus> = cold;
+    const registerClaimGate = jest.fn();
+    const host = lifecycleHost(() => ({ embed }), embedOk);
+    const c = await boot(host, { PROCESS_ROLE: 'worker' }, { registerClaimGate });
+    const s = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, c);
+    await s.onModuleInit();
+    const gate = registerClaimGate.mock.calls[0][1] as () => boolean;
+    expect(gate()).toBe(true);
+    // The first job's embed is what warms it: background, waiting up to 60 s.
+    await expect(s.embedForWrite('job text')).resolves.toHaveLength(1024);
+    expect(host.calls[0]!.headers).toMatchObject({
+      'x-model-priority': 'background',
+      'x-model-cold-wait-ms': '60000',
+    });
+    embed = failed;
+    await c.refresh();
+    expect(gate()).toBe(false);
+    await s.onModuleDestroy();
+  });
+
+  it('api embeds wait per purpose: a write waits for the load, a query ~2 s', async () => {
+    const host = lifecycleHost(() => ({ embed: cold }), embedOk);
+    const s = new EmbedderService(
+      cfg({ EMBEDDER_PROVIDER: 'bge-m3' }),
+      undefined,
+      await boot(host),
+    );
+    expect(s.isReady()).toBe(true);
+    await s.embedForWrite('a fact to persist');
+    await s.embed('a query');
+    expect(host.calls.map((c) => c.headers['x-model-cold-wait-ms'])).toEqual(['20000', '2000']);
+    expect(host.calls.every((c) => c.headers['x-model-priority'] === 'request')).toBe(true);
+  });
+
+  it('a cold host past the wait is a 503 (the write contract), and queries share one window', async () => {
+    const host = lifecycleHost(
+      () => ({ embed: cold }),
+      () => ({ status: 503, body: { message: 'embed is loading; not served now' } }),
+    );
+    const s = new EmbedderService(
+      cfg({ EMBEDDER_PROVIDER: 'bge-m3' }),
+      undefined,
+      await boot(host),
+    );
+    await expect(s.embedForWrite('x')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    const t0 = Date.now();
+    const now = jest.spyOn(Date, 'now').mockReturnValue(t0);
+    try {
+      await expect(s.embed('first query')).rejects.toBeInstanceOf(ServiceUnavailableException);
+      now.mockReturnValue(t0 + 1_500);
+      await expect(s.embed('second query')).rejects.toBeInstanceOf(ServiceUnavailableException);
+      now.mockReturnValue(t0 + 5_000);
+      await expect(s.embed('third query')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    } finally {
+      now.mockRestore();
+    }
+    const waits = host.calls.slice(1).map((c) => c.headers['x-model-cold-wait-ms']);
+    // One ~2 s window for the spell: 2000, then what is left of it, then nothing.
+    expect(waits).toEqual(['2000', '500', '0']);
+  });
+
+  it('rerank, NER and NLI call a cold host (that call starts its load) and degrade on its 503', async () => {
+    const host = lifecycleHost(() => allCold, embedOk);
+    const c = await boot(host);
+    const scorer = new RemoteCrossEncoderScorer('bge-reranker-base', c, 2000);
+    expect(await scorer.score('q', ['a'], Date.now() + 1_000)).toEqual([]);
+    const ner = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }), c);
+    expect(await ner.extract('Maria Ivanova')).toEqual([]);
+    const nli = new IntentClassifierService(cfg({}), c);
+    expect((await nli.classify('tell me the plan')).source).toBe('punctuation');
+    expect(host.calls.map((x) => x.path)).toEqual([
+      '/internal/rerank',
+      '/internal/ner',
+      '/internal/nli',
+    ]);
+  });
+});
+
+describe('the model services unload on the host’s word', () => {
+  it('IntentClassifierService.unload ends the worker and the next load starts cold', async () => {
+    const svc = new IntentClassifierService(cfg({}));
+    const terminate = jest.fn(async () => 0);
+    Object.assign(svc as unknown as Record<string, unknown>, {
+      worker: { terminate },
+      workerReady: true,
+    });
+    expect(svc.isReady()).toBe(true);
+    await svc.unload();
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(svc.isReady()).toBe(false);
+    const warm = jest
+      .spyOn(svc as unknown as { warmupWorker: () => Promise<void> }, 'warmupWorker')
+      .mockResolvedValue(undefined);
+    await svc.load();
+    expect(warm).toHaveBeenCalledTimes(1);
+    await svc.onApplicationShutdown();
+  });
+
+  it('LocalNerService.unload ends the worker', async () => {
+    const svc = new LocalNerService(cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true' }));
+    const terminate = jest.fn(async () => 0);
+    Object.assign(svc as unknown as Record<string, unknown>, {
+      worker: { terminate },
+      workerReady: true,
+    });
+    await svc.unload();
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(svc.isReady()).toBe(false);
+  });
+
+  it('EmbedderService.unloadPrimary parks it: nothing but loadPrimary warms it again', async () => {
+    const s = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }));
+    const primary = (s as unknown as { primary: BgeM3EmbedderProvider }).primary;
+    let warm = true;
+    jest.spyOn(primary, 'isReady').mockImplementation(() => warm);
+    jest.spyOn(primary, 'needsWarmup').mockImplementation(() => !warm);
+    const terminate = jest.spyOn(primary, 'terminate').mockImplementation(async () => {
+      warm = false;
+    });
+    const warmup = jest.spyOn(primary, 'warmup').mockImplementation(async () => {
+      warm = true;
+    });
+    await s.unloadPrimary();
+    expect(terminate).toHaveBeenCalledTimes(1);
+    // A readiness read and a refused embed would re-arm a warmup; parked, they do not.
+    expect(s.isReady()).toBe(false);
+    await expect(s.embed('q')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(warmup).not.toHaveBeenCalled();
+    await s.loadPrimary();
+    expect(warmup).toHaveBeenCalledTimes(1);
+    expect(s.warmupStatus().ready).toBe(true);
+    await s.onModuleDestroy();
   });
 });

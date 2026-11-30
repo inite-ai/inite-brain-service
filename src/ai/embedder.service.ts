@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { LRUCache } from '../common/lru-cache';
 import { withGenAiCall } from '../common/gen-ai-observability';
 import { MetricsService } from '../metrics/metrics.service';
-import type { EmbedderProvider } from './embedder/embedder-provider.interface';
+import type { EmbedderProvider, EmbedPurpose } from './embedder/embedder-provider.interface';
 import { createOpenAiClient, createOpenAiClientOrThrow } from './openai-client';
 import { OpenAIEmbedderProvider } from './embedder/openai-embedder.provider';
 import { BgeM3EmbedderProvider } from './embedder/bge-m3-embedder.provider';
@@ -70,6 +70,14 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   private nextWarmupAt = 0;
   private lastWarmupError: string | undefined;
   private stopped = false;
+  /**
+   * The model host unloaded the primary after it idled (unloadPrimary).
+   * While parked, nothing but an explicit loadPrimary() starts a warmup —
+   * not a readiness read, not a refused embed, not a retry timer — or the
+   * host's next `/ready` poll would load straight back what it just gave
+   * back to the OS.
+   */
+  private parked = false;
   private readonly cache: LRUCache<string, number[]>;
   private readonly primary: EmbedderProvider;
   private readonly fallback: EmbedderProvider | null;
@@ -178,9 +186,10 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    * find the primary not-ready — which also covers a worker that died
    * after a successful warmup.
    */
-  private kickWarmup(trigger: 'boot' | 'retry' | 'readiness' | 'serve'): void {
+  private kickWarmup(trigger: 'boot' | 'retry' | 'readiness' | 'serve' | 'demand'): void {
     const primary = this.primary;
     const needs = primary.needsWarmup ? primary.needsWarmup() : !primary.isReady();
+    if (this.parked && trigger !== 'demand') return;
     if (!primary.warmup || this.stopped || !needs || this.warmupInFlight) return;
     if (Date.now() < this.nextWarmupAt) return;
     const attempt = this.warmupFailures + 1;
@@ -220,6 +229,34 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
     }, delayMs);
     // A pending retry must never keep the process (or a jest worker) alive.
     this.warmupTimer.unref?.();
+  }
+
+  /**
+   * Load the primary now (the model host: a call on an unloaded embedder,
+   * or its boot warmup) and un-park it. Settles when the attempt ends —
+   * never rejects; `warmupStatus().ready` says whether it worked. Joins a
+   * warmup already in flight; the failure backoff still applies.
+   */
+  loadPrimary(): Promise<void> {
+    this.parked = false;
+    this.kickWarmup('demand');
+    return this.warmupInFlight ?? Promise.resolve();
+  }
+
+  /**
+   * Terminate the local BGE-M3 worker_thread and park the primary
+   * (the model host, after MODEL_IDLE_UNLOAD_MS_EMBED of no calls). ORT
+   * never shrinks its arena, so only ending the thread returns the memory.
+   * A no-op for any other primary.
+   */
+  async unloadPrimary(): Promise<void> {
+    if (!(this.primary instanceof BgeM3EmbedderProvider) || this.warmupInFlight) return;
+    this.parked = true;
+    if (this.warmupTimer) {
+      clearTimeout(this.warmupTimer);
+      this.warmupTimer = null;
+    }
+    await this.primary.terminate();
   }
 
   /**
@@ -315,13 +352,17 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    * the providerId.
    */
   async embed(text: string): Promise<number[]> {
+    return this.embedCached(text, 'read');
+  }
+
+  private async embedCached(text: string, purpose: EmbedPurpose): Promise<number[]> {
     const trimmed = text.trim();
     const provider = this.serveProvider();
     if (!trimmed) return new Array(provider.getDimensions()).fill(0);
     const key = this.cacheKey(provider.providerId, trimmed);
     const hit = this.cache.get(key);
     if (hit) return hit;
-    const vector = await this.embedThrough(provider, trimmed);
+    const vector = await this.embedThrough(provider, trimmed, purpose);
     this.cache.set(key, vector);
     return vector;
   }
@@ -340,11 +381,15 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   async embedUncached(text: string): Promise<number[]> {
     const trimmed = text.trim();
     if (!trimmed) return new Array(this.getDimensions()).fill(0);
-    return this.embedThrough(this.serveProvider(), trimmed);
+    return this.embedThrough(this.serveProvider(), trimmed, 'read');
   }
 
   /** The provider call itself, with its gen_ai span + token accounting. */
-  private async embedThrough(provider: EmbedderProvider, trimmed: string): Promise<number[]> {
+  private async embedThrough(
+    provider: EmbedderProvider,
+    trimmed: string,
+    purpose: EmbedPurpose,
+  ): Promise<number[]> {
     // Provider IDs encode `${vendor}:${model}:${dim}` (see
     // OpenAIEmbedderProvider / BgeM3EmbedderProvider). We split for
     // gen_ai.system + gen_ai.request.model; OpenAI is the only vendor
@@ -371,7 +416,7 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
       async () =>
         provider.embedWithUsage
           ? provider.embedWithUsage(trimmed)
-          : { vector: await provider.embed(trimmed) },
+          : { vector: await provider.embed(trimmed, purpose) },
     );
     return vector;
   }
@@ -417,7 +462,7 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    */
   async embedForWrite(text: string): Promise<number[]> {
     this.assertWriteSpaceSafe();
-    const vector = await this.embed(text);
+    const vector = await this.embedCached(text, 'write');
     this.assertWriteWidth(vector.length);
     return vector;
   }
@@ -449,7 +494,7 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    *  batch go through here. */
   async embedManyForWrite(texts: string[]): Promise<number[][]> {
     this.assertWriteSpaceSafe();
-    const vectors = await this.embedMany(texts);
+    const vectors = await this.embedManyCached(texts, 'write');
     for (const v of vectors) this.assertWriteWidth(v.length);
     return vectors;
   }
@@ -501,6 +546,10 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
    * order.
    */
   async embedMany(texts: string[]): Promise<number[][]> {
+    return this.embedManyCached(texts, 'read');
+  }
+
+  private async embedManyCached(texts: string[], purpose: EmbedPurpose): Promise<number[][]> {
     if (texts.length === 0) return [];
     const provider = this.serveProvider();
     const out: number[][] = new Array(texts.length);
@@ -527,8 +576,8 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
       // safe for providers that haven't implemented embedMany yet
       // (e.g. third-party plugins).
       const vecs = provider.embedMany
-        ? await provider.embedMany(missTexts)
-        : await Promise.all(missTexts.map((t) => provider.embed(t)));
+        ? await provider.embedMany(missTexts, purpose)
+        : await Promise.all(missTexts.map((t) => provider.embed(t, purpose)));
       // A provider that returns fewer vectors than inputs (or a hole) would
       // otherwise cache `undefined` and write it as the row's embedding,
       // silently corrupting the vector store. Fail loud instead.

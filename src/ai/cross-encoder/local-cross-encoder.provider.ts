@@ -141,6 +141,9 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
    * must call this on shutdown. Idempotent.
    */
   async terminate(): Promise<void> {
+    // The model host also calls this to unload an idle reranker; the
+    // in-thread model's references go too, and the next warmup() reloads.
+    this.scorer = null;
     const w = this.worker;
     this.worker = null;
     this.workerReady = false;
