@@ -6,11 +6,12 @@ import { DocumentIngestService } from '../documents/document-ingest.service';
 import { internalDocumentMeta } from '../documents/document-meta';
 import { DOC_TEXT_HARD_CAP, type IngestDocumentDto } from '../documents/dto/ingest-document.dto';
 import { EvidenceUploadService } from '../evidence/evidence-upload.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { IngestService } from '../ingest/ingest.service';
 import type { IngestMentionDto } from '../ingest/dto/ingest-mention.dto';
 import type { ConnectorConnectionView, FetchedItem, ItemDescriptor } from './connector';
 import { RecordsDoorService } from './records/records-door.service';
+import { isoOrNow } from '../common/surreal-date';
 export { renderRecord } from './records/record-mapping';
 
 /** What a door wrote — the catalogue links to it. */
@@ -154,7 +155,7 @@ export class SourceDoorsService {
       text: p.text,
       originUri: originUriOf(p.connection, p.item),
       ...(p.title ? { title: p.title.slice(0, 512) } : {}),
-      occurredAt: toIso(p.occurredAt),
+      occurredAt: isoOrNow(p.occurredAt),
       ...(p.connection.userId ? { userId: p.connection.userId } : {}),
       contextRef: { vertical: p.connection.vertical, recorder: p.connection.recorder },
       // Flat snake_case scalars — survive sanitizeSourceMeta verbatim, so
@@ -206,7 +207,7 @@ export class SourceDoorsService {
       {
         modality: p.fetched.modality,
         mediaType: p.fetched.mediaType,
-        occurredAt: new Date(toIso(p.fetched.occurredAt ?? p.item.modifiedAt)),
+        occurredAt: new Date(isoOrNow(p.fetched.occurredAt ?? p.item.modifiedAt)),
         vertical: p.connection.vertical,
         ...(p.connection.userId ? { userId: p.connection.userId } : {}),
         recorder: p.connection.recorder,
@@ -241,7 +242,7 @@ export class SourceDoorsService {
           recorder: p.connection.recorder,
         },
         ...(p.connection.userId ? { userId: p.connection.userId } : {}),
-        emittedAt: toIso(turn.at ?? p.item.modifiedAt),
+        emittedAt: isoOrNow(turn.at ?? p.item.modifiedAt),
       };
       const r = (await this.mentions.ingestMention(p.companyId, dto)) as { episodeId?: unknown };
       if (typeof r?.episodeId === 'string') episodeId = r.episodeId;
@@ -269,14 +270,6 @@ export function originUriOf(connection: ConnectorConnectionView, item: ItemDescr
   const uri =
     item.originUri ?? `source://${idTailOf(connection.id)}/${encodeURIComponent(item.externalId)}`;
   return uri.slice(0, 512);
-}
-
-function toIso(v: string | undefined): string {
-  if (v) {
-    const d = new Date(v);
-    if (!Number.isNaN(d.getTime())) return d.toISOString();
-  }
-  return new Date().toISOString();
 }
 
 /**

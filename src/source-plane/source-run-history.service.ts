@@ -7,6 +7,7 @@ import type {
 import { SurrealService, queryRows } from '../db/surreal.service';
 import { JobRunService, type JobRunRow } from '../jobs/job-run.service';
 import { SourceSyncService, type SyncOptions } from './source-sync.service';
+import { isoOrNull } from '../common/surreal-date';
 
 /** Newest-first history page — the operator reads the last few runs, not an audit log. */
 const HISTORY_MAX = 200;
@@ -110,8 +111,8 @@ export function toSourceRun(row: JobRunRow): SourceRun {
   const progress = (row.progress ?? null) as Record<string, unknown> | null;
   const counters =
     result ?? (progress?.['counters'] as Record<string, unknown> | undefined) ?? null;
-  const startedAt = toIso(row.startedAt) ?? new Date(0).toISOString();
-  const finishedAt = toIso(row.finishedAt);
+  const startedAt = isoOrNull(row.startedAt) ?? new Date(0).toISOString();
+  const finishedAt = isoOrNull(row.finishedAt);
   const actor = row.triggeredByActor ?? null;
   return {
     runId: row.runId,
@@ -158,10 +159,4 @@ function countersOf(raw: Record<string, unknown>): SourceRun['counters'] {
     out[k] = typeof v === 'number' && Number.isFinite(v) ? v : 0;
   }
   return out;
-}
-
-function toIso(v: unknown): string | null {
-  if (v === null || v === undefined) return null;
-  const d = new Date(v as string | number | Date);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

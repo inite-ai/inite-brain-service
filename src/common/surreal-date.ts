@@ -21,3 +21,37 @@ export function isoString(v: unknown): string {
 export function isoDay(v: unknown): string {
   return isoString(v).slice(0, 10);
 }
+
+/*
+ * The three below were private `toIso` / `isoOf` copies in the services
+ * that now import them (#1002). Each keeps its own answer for a missing or
+ * unparsable value — they differ on purpose, so they are three helpers,
+ * not one with a mode.
+ */
+
+/**
+ * A timestamp as ISO; throws RangeError on an unparsable one, as
+ * `Date.prototype.toISOString` does. For columns the schema guarantees.
+ */
+export function isoInstant(v: Date | string | number): string {
+  return v instanceof Date ? v.toISOString() : new Date(v).toISOString();
+}
+
+/** A timestamp as ISO, or null when it is absent or unparsable. */
+export function isoOrNull(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const d = new Date(v as string | number | Date);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/**
+ * A connector-supplied timestamp as ISO, or the current instant when the
+ * source sent none or an unparsable one.
+ */
+export function isoOrNow(v: string | undefined): string {
+  if (v) {
+    const d = new Date(v);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  return new Date().toISOString();
+}

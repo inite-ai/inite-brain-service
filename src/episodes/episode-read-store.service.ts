@@ -3,7 +3,7 @@ import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { scopeFenceSql } from '../auth/scope-visibility';
 import { GENERAL_INDEXER_ID } from '../indexers/candidate.types';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 
 /**
  * Read port over the L0 episode substrate (raw-substrate driver v1,

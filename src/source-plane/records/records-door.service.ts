@@ -12,7 +12,7 @@ import { ExternalCandidatesService } from '../../documents/external-candidates.s
 import { retireDroppedClaims } from '../../documents/revision-closure';
 import { RETRACT_ADMIN_PREDICATES } from '../../facts/facts.service';
 import { policyFor } from '../../ai/predicate-policy';
-import { idTailOf } from '../../ingest/ingest-utils';
+import { idTailOf } from '../../common/record-ref';
 import type { ConnectorConnectionView, ItemDescriptor, RecordEnvelope } from '../connector';
 import {
   mapRecord,
@@ -20,6 +20,7 @@ import {
   type MappedRecord,
   type Vocabulary,
 } from './record-mapping';
+import { isoOrNow } from '../../common/surreal-date';
 
 /** `kind` on the grounding document a record becomes, and on a prose attribute's own document. */
 const SOURCE_RECORD_KIND = 'source_record';
@@ -161,7 +162,7 @@ export class RecordsDoorService {
     p: { companyId: string; itemId: string; record: RecordEnvelope; item: ItemDescriptor },
     documentId: string,
   ): Promise<void> {
-    const at = new Date(toIso(p.record.updatedAt ?? p.item.modifiedAt));
+    const at = new Date(isoOrNow(p.record.updatedAt ?? p.item.modifiedAt));
     await this.surreal.withCompany(p.companyId, (db) =>
       retireDroppedClaims(db, {
         itemId: p.itemId,
@@ -215,7 +216,7 @@ export class RecordsDoorService {
       extraction: 'general' | 'none';
     },
   ): Promise<{ documentId: string; deduplicated: boolean }> {
-    const occurredAt = toIso(p.record.updatedAt ?? p.item.modifiedAt);
+    const occurredAt = isoOrNow(p.record.updatedAt ?? p.item.modifiedAt);
     const dto: IngestDocumentDto = {
       kind: d.kind,
       text: d.text,
@@ -324,12 +325,4 @@ export function vocabularyOf(manifest: DomainPackManifest): Vocabulary {
       (manifest.memoryModel?.stateModels ?? []).map((m) => [m.id, new Set(m.states)]),
     ),
   };
-}
-
-function toIso(v: string | undefined): string {
-  if (v) {
-    const d = new Date(v);
-    if (!Number.isNaN(d.getTime())) return d.toISOString();
-  }
-  return new Date().toISOString();
 }

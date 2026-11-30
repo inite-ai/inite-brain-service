@@ -3,7 +3,7 @@ import { evidenceDocumentBridgeEnabled } from '../common/evidence-flags';
 import { carriesWords } from '../common/evidence-taxonomy';
 import { SurrealService, queryFirst } from '../db/surreal.service';
 import { EvidenceStoreService } from '../evidence/evidence-store.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { DocumentIngestService } from './document-ingest.service';
 import { runWithWriteScope } from '../auth/write-scope';
 import { internalDocumentMeta } from './document-meta';

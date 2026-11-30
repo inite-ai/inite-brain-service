@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { evidenceQuarantineEnabled, evidenceSubstrateEnabled } from '../common/evidence-flags';
 import { SurrealService, queryFirst } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { EvidenceStoreService } from './evidence-store.service';
 import { EVIDENCE_SCAN_HOOK, type EvidenceScanHook } from './processing/scan-hook';
 
