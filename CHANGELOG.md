@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.0](https://github.com/inite-ai/inite-brain-service/compare/v2.14.0...v2.15.0) (2026-11-30)
+
+
+### Features
+
+* **models:** the model host loads models on demand and unloads them when idle ([#1022](https://github.com/inite-ai/inite-brain-service/issues/1022)) ([3b66b6c](https://github.com/inite-ai/inite-brain-service/commit/3b66b6c585a66929f727a3b98182593d4e8e860e))
+
+
+### Bug Fixes
+
+* **compaction:** the LLM summary generator reports its metrics ([#1014](https://github.com/inite-ai/inite-brain-service/issues/1014)) ([92e9eef](https://github.com/inite-ai/inite-brain-service/commit/92e9eefd0d1da35080e8dc05f2ca101ccf9a24a3))
+
+
+### Performance Improvements
+
+* **db:** forget, derive flip, job claim and own-entity edges read through indexes ([#1010](https://github.com/inite-ai/inite-brain-service/issues/1010)) ([8aca456](https://github.com/inite-ai/inite-brain-service/commit/8aca4567826426448ed6140bacff794f666832f6))
+* **entities:** entity resolution and dedup find name neighbours through an HNSW index ([#1013](https://github.com/inite-ai/inite-brain-service/issues/1013)) ([9b066f3](https://github.com/inite-ai/inite-brain-service/commit/9b066f39c3d704e2f875fff3ca00e17d0510cfe0))
+
 ## [2.14.0](https://github.com/inite-ai/inite-brain-service/compare/v2.13.1...v2.14.0) (2026-11-30)
 
 
