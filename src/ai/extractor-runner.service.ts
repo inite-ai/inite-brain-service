@@ -23,7 +23,7 @@ import type { ServiceTier } from './openai-client';
 import { resolveExtractionProfile } from './extraction-profile';
 import { buildConversationContext, type ConversationContext } from './extractor-internals/prompts';
 import { providerSideFailure } from './openai-client';
-import { IntentClassifierService } from '../admin/intent-classifier.service';
+import { IntentClassifierService } from './intent-classifier.service';
 import type { ExtractedFact } from './extractor-internals/types';
 import {
   valueChecker,

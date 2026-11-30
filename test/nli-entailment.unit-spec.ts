@@ -1,8 +1,8 @@
 /**
  * entailmentLabels: a hypothesis is entailed when the NLI model's own top
- * label is entailment — no threshold of ours (src/admin/nli-entailment.ts).
+ * label is entailment — no threshold of ours (src/ai/nli-entailment.ts).
  */
-import { entailmentLabels, type NliPipelineParts } from '../src/admin/nli-entailment';
+import { entailmentLabels, type NliPipelineParts } from '../src/ai/nli-entailment';
 
 /** A fake 3-label model; each row's logits are given in order. */
 function nli(rows: number[][], id2label: Record<string, string>): NliPipelineParts {

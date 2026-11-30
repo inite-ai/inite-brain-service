@@ -5,7 +5,7 @@ import type {
   extractPredicateHintsLocally,
 } from './chat-router-internals/local-prepass';
 import type { extractCollapseEditsLocally } from './collapse-pattern.service';
-import type { IntentClassifierService } from './intent-classifier.service';
+import type { IntentClassifierService } from '../ai/intent-classifier.service';
 
 /**
  * Per-request local pre-pass bundle threaded through the chat-router stages

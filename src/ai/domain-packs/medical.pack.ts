@@ -213,7 +213,7 @@ pack captures drug ontology, not clinical records.`,
     // rawEvidence is DELIBERATELY ABSENT — the most conservative setting
     // the schema offers (the only other legal value is `{ serve: true }`;
     // omission is what denies). Clinical images are sensitive, so
-    // gateRawEvidence (src/mcp/raw-evidence-gate.ts) refuses raw bytes and
+    // gateRawEvidence (src/evidence/raw-evidence-gate.ts) refuses raw bytes and
     // signed URLs for this pack unconditionally: only recomputable derived
     // representations, never the original pixels, leave the plane.
   },

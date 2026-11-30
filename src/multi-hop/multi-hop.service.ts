@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { MultiHopPlan, MultiHopPlannerService } from './multi-hop-planner.service';
 import { MultiHopChainService } from './multi-hop-chain.service';
 import { withSpan } from '../common/tracing';
-import { NOOP_REPORTER } from '../mcp/progress-reporter';
+import { NOOP_REPORTER } from '../common/progress-reporter';
 import { MultiHopResult, MultiHopRunOptions } from './multi-hop.types';
 
 export type { MultiHopResult, MultiHopRunOptions } from './multi-hop.types';

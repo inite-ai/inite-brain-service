@@ -5,7 +5,7 @@ import { MultiHopDto } from './dto/multi-hop.dto';
 import { SynthesizeService } from '../synthesize/synthesize.service';
 import { withSpan } from '../common/tracing';
 import { MetricsService } from '../metrics/metrics.service';
-import { NOOP_REPORTER } from '../mcp/progress-reporter';
+import { NOOP_REPORTER } from '../common/progress-reporter';
 import { HopOutcome, MultiHopResult, MultiHopRunOptions, collectFactIds } from './multi-hop.types';
 import { envFlagEnabled } from '../common/env-validation';
 

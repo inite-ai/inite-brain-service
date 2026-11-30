@@ -36,7 +36,7 @@ import { ModelServiceClient } from '../src/ai/model-service/model-service.client
 import { RemoteCrossEncoderScorer } from '../src/ai/model-service/remote-cross-encoder.scorer';
 import { EmbedderService } from '../src/ai/embedder.service';
 import { LocalNerService } from '../src/ai/local-ner.service';
-import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { IntentClassifierService } from '../src/ai/intent-classifier.service';
 import {
   declaredSpace,
   embeddingSpaceIdFromProviderId,

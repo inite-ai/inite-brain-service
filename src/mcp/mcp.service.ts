@@ -70,7 +70,7 @@ import { DreamsWorkService } from '../dreams/dreams-work.service';
 import { FactSourceTurnsService } from '../facts/fact-source-turns.service';
 import { SceneSummaryWorkService } from '../admin/scene-summary-work.service';
 import { FactResolutionService } from '../dreams/fact-resolution.service';
-import { IntentClassifierService } from '../admin/intent-classifier.service';
+import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { BeliefLaneService } from '../synthesize/belief-lane.service';
 import { CrossEncoderService } from '../ai/cross-encoder.service';
 import { BeliefStatementWorkService } from '../admin/belief-statement-work.service';
@@ -420,7 +420,7 @@ export class McpService {
    *
    * Registration gates end here. A future pack tool that SERVES raw
    * media evidence must additionally call gateRawEvidence
-   * (./raw-evidence-gate.ts) per served fragment — same deny-overrides
+   * (src/evidence/raw-evidence-gate.ts) per served fragment — same deny-overrides
    * discipline, applied per call rather than per registration.
    */
   private applyGrantToolGate({

@@ -9,7 +9,7 @@
  * wire shape: the reporter type is `(event) => void` and brain code
  * MUST funnel multiple discrete stage events through it.
  */
-import { NOOP_REPORTER, type ProgressEvent } from '../src/mcp/progress-reporter';
+import { NOOP_REPORTER, type ProgressEvent } from '../src/common/progress-reporter';
 
 describe('ProgressReporter — wire shape', () => {
   it('NOOP_REPORTER swallows any event without throwing', () => {

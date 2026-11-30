@@ -5,7 +5,7 @@ import type { WarmupStatus } from '../common/warmup-status';
 import { EmbedderService } from '../ai/embedder.service';
 import { CapabilityProbeService, type LastProbeReport } from '../metrics/capability-probe.service';
 import { isConclusive } from '../metrics/capability-probe';
-import { IntentClassifierService } from './intent-classifier.service';
+import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { ChangefeedConsumerService } from '../audit/changefeed-consumer.service';
 import { LeaderLeaseService } from '../jobs/leader-lease.service';
 import type {

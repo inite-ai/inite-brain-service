@@ -59,7 +59,7 @@ jest.mock('node:worker_threads', () => ({
 // Imported after the mock declaration for readability; jest hoists the
 // jest.mock() call above imports either way, so the service binds the
 // mocked Worker.
-import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { IntentClassifierService } from '../src/ai/intent-classifier.service';
 
 function mkConfig(over: Record<string, string> = {}): ConfigService {
   const data: Record<string, string> = {

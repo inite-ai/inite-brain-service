@@ -16,7 +16,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { nliLabels, type NliPipelineParts } from '../../../src/admin/nli-entailment';
+import { nliLabels, type NliPipelineParts } from '../../../src/ai/nli-entailment';
 import {
   valueCheck,
   valueHypothesis,

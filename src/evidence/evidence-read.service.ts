@@ -4,7 +4,7 @@ import type { DomainPackManifest } from '../ai/domain-packs';
 import { strictestPiiUnion } from '../common/media-pii';
 import { SurrealService, dbCreate, queryFirst, queryRows } from '../db/surreal.service';
 import { idTailOf } from '../ingest/ingest-utils';
-import { gateRawEvidence } from '../mcp/raw-evidence-gate';
+import { gateRawEvidence } from './raw-evidence-gate';
 import type { FragmentLocator } from './locator';
 import type { EvidenceTokenPayload } from './raw-url-token';
 import {
