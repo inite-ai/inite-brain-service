@@ -202,3 +202,23 @@ describe('LocalNerService — with mocked classifier', () => {
     await expect(svc.extract('Maria')).resolves.toEqual([]);
   });
 });
+
+describe('LocalNerService boot warmup by PROCESS_ROLE', () => {
+  function bootWarmed(role: string): boolean {
+    const svc = new LocalNerService(mkConfig({ PROCESS_ROLE: role }));
+    const warm = jest
+      .spyOn(svc as unknown as { warmup: () => Promise<void> }, 'warmup')
+      .mockResolvedValue(undefined);
+    svc.onModuleInit();
+    return warm.mock.calls.length > 0;
+  }
+
+  it('warms on worker and all, where extraction runs', () => {
+    expect(bootWarmed('worker')).toBe(true);
+    expect(bootWarmed('all')).toBe(true);
+  });
+
+  it('stays cold on api, which queues extraction', () => {
+    expect(bootWarmed('api')).toBe(false);
+  });
+});

@@ -7,8 +7,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Semaphore } from '../common/semaphore';
-import { LocalCrossEncoderProvider } from './cross-encoder/local-cross-encoder.provider';
+import { CrossEncoderScorer } from './cross-encoder/cross-encoder-scorer';
 import { serverModelsRefused } from '../common/model-source';
+import { roleWarmsAtBoot } from '../common/process-role';
 
 /**
  * Cross-encoder reranker via Cohere Rerank v3.5.
@@ -59,7 +60,7 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
 
   constructor(
     private readonly configService: ConfigService,
-    @Optional() private readonly local?: LocalCrossEncoderProvider,
+    @Optional() private readonly local?: CrossEncoderScorer,
   ) {
     // Capability, not a flag: the Cohere path engages when a vendor key
     // is present; otherwise the local worker (no vendor key, deadline-
@@ -112,6 +113,12 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
   onApplicationBootstrap(): void {
     // Fire-and-forget: warm the model in the worker so it's ready before the
     // first query, without blocking boot. No-op unless the local path is on.
+    // A worker-role process serves no queries, so it leaves the reranker
+    // cold (process-role.ts roleWarmsAtBoot).
+    if (!roleWarmsAtBoot('cross-encoder', this.configService.get<string>('PROCESS_ROLE'))) {
+      this.logger.log('Local cross-encoder not warmed: PROCESS_ROLE serves no queries');
+      return;
+    }
     void this.warmupLocal();
   }
 

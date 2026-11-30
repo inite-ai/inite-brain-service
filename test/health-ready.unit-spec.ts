@@ -21,7 +21,12 @@ function shuttingDownService(controller: HealthController): HealthService {
 }
 
 describe('HealthController', () => {
-  function mk(opts: { db: boolean; embedderReady: boolean; scoped?: boolean }) {
+  function mk(opts: {
+    db: boolean;
+    embedderReady: boolean;
+    scoped?: boolean;
+    modelHost?: boolean;
+  }) {
     const surreal = {
       ping: async () => opts.db,
       pingScoped: async () => opts.scoped ?? true,
@@ -30,6 +35,7 @@ describe('HealthController', () => {
     const embedder = {
       isReady: () => opts.embedderReady,
       warmupStatus: () => ({ ready: opts.embedderReady, failures: 0, inFlight: false }),
+      servedByModelHost: () => opts.modelHost ?? false,
     } as any;
     return new HealthController(new HealthService(surreal, embedder));
   }
@@ -70,6 +76,26 @@ describe('HealthController', () => {
         state: 'shutting_down',
         checks: { surrealdb: 'ok' },
       });
+    });
+  });
+
+  describe('/ready with the model host (MODEL_SERVICE_URL)', () => {
+    it('stays ready when the host is down — the replica degrades, it is not pulled', async () => {
+      const res = await mk({ db: true, embedderReady: false, modelHost: true }).ready();
+      expect(res.ready).toBe(true);
+      expect(res.checks.embedder).toBe('model host unavailable');
+    });
+
+    it('still answers 503 when the db is down', async () => {
+      await expect(
+        mk({ db: false, embedderReady: true, modelHost: true }).ready(),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('a local embedder still gates readiness (single-process semantics)', async () => {
+      await expect(mk({ db: true, embedderReady: false }).ready()).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
     });
   });
 

@@ -1,6 +1,4 @@
 import { Global, Module } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { envFlagNotDisabled } from '../common/env-validation';
 import { EmbedderService } from './embedder.service';
 import { ExtractorService } from './extractor.service';
 import { ExtractorRunnerService } from './extractor-runner.service';
@@ -9,7 +7,8 @@ import { ExtractorLocalService } from './extractor-local.service';
 import { ExtractorRefineService } from './extractor-refine.service';
 import { RerankerService } from './reranker.service';
 import { CrossEncoderService } from './cross-encoder.service';
-import { LocalCrossEncoderProvider } from './cross-encoder/local-cross-encoder.provider';
+import { CROSS_ENCODER_SCORER_PROVIDER } from './cross-encoder/cross-encoder-scorer.provider';
+import { ModelServiceClient } from './model-service/model-service.client';
 import { PredicateRegistryService } from './predicate-registry.service';
 import { PredicateSemanticsWorkService } from './predicate-semantics-work.service';
 import { PredicateSemanticsJudgeService } from './predicate-semantics-judge.service';
@@ -53,29 +52,11 @@ import { TenantSpendFlushService } from './tenant-spend-flush.service';
     LocalNerService,
     ExtractionPatternService,
     IntentClassifierService,
-    {
-      // Local cross-encoder fallback (no-Cohere-key rerank). Construction is
-      // cheap — the ONNX model lazy-loads on first use — so it's always
-      // provided; CrossEncoderService invokes it when Cohere isn't
-      // configured.
-      provide: LocalCrossEncoderProvider,
-      useFactory: (config: ConfigService) =>
-        new LocalCrossEncoderProvider({
-          modelId: config.get<string>(
-            'SEARCH_CROSS_ENCODER_LOCAL_MODEL',
-            'Xenova/bge-reranker-base',
-          ),
-          // ONNX inference runs in a worker_thread by default so it never
-          // blocks the main event loop; SEARCH_CROSS_ENCODER_LOCAL_WORKER=0
-          // keeps the in-thread path (benchmarks / constrained envs).
-          useWorker: envFlagNotDisabled(config.get<string>('SEARCH_CROSS_ENCODER_LOCAL_WORKER')),
-          scoreTimeoutMs: parseInt(
-            config.get<string>('SEARCH_STAGE_BUDGET_CROSS_ENCODER_MS', '2000'),
-            10,
-          ),
-        }),
-      inject: [ConfigService],
-    },
+    // Local cross-encoder (no-Cohere-key rerank), or the model host's
+    // when MODEL_SERVICE_URL is set.
+    CROSS_ENCODER_SCORER_PROVIDER,
+    // The model host's client; inert unless MODEL_SERVICE_URL is set.
+    ModelServiceClient,
     CalibrationService,
     CalibrationRefitRunnerService,
     CalibrationRefitQueueService,
@@ -122,6 +103,7 @@ import { TenantSpendFlushService } from './tenant-spend-flush.service';
     // One NLI model per process: the chat router, the focus view and the
     // extractor's open-vocabulary value check share it.
     IntentClassifierService,
+    ModelServiceClient,
   ],
 })
 export class AiModule {}

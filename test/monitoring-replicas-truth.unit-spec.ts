@@ -31,6 +31,15 @@ describe('alloy scrapes every brain replica', () => {
     expect(ALLOY).toMatch(/com\.docker\.compose\.service=inite-brain-service/);
   });
 
+  it('scrapes the model host too, labelled role=models', () => {
+    // The host holds every local ONNX model; its RSS is the number its
+    // memory budget is set from (deploy-brain.yml).
+    expect(ALLOY).toMatch(/com\.docker\.compose\.service=inite-brain-service-models/);
+    expect(ALLOY).toMatch(
+      /regex\s*=\s*"inite-brain-service-models"\n\s*replacement\s*=\s*"models"\n\s*target_label\s*=\s*"role"/,
+    );
+  });
+
   it('labels each target with its container so replicas are distinguishable', () => {
     expect(ALLOY).toMatch(/__meta_docker_container_name/);
     expect(ALLOY).toMatch(/target_label\s*=\s*"instance"/);

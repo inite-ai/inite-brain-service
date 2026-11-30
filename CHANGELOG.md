@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.14.0](https://github.com/inite-ai/inite-brain-service/compare/v2.13.1...v2.14.0) (2026-11-30)
+
+
+### Features
+
+* **models:** one model host per box serves the local ONNX models; api and worker load none when MODEL_SERVICE_URL is set ([#1016](https://github.com/inite-ai/inite-brain-service/issues/1016)) ([72dbcaa](https://github.com/inite-ai/inite-brain-service/commit/72dbcaaf88e057ea69cdd04098cab757fc469342))
+
 ## [2.13.1](https://github.com/inite-ai/inite-brain-service/compare/v2.13.0...v2.13.1) (2026-11-29)
 
 
