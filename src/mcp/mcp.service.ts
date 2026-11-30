@@ -1,26 +1,10 @@
-import { BeliefsService, BELIEFS_LIST_MAX } from '../beliefs/beliefs.service';
-import { ScenesService } from '../scenes/scenes.service';
 import { ModuleRef } from '@nestjs/core';
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ZodRawShape } from 'zod';
-import { SearchService } from '../search/search.service';
-import { EntitiesService } from '../entities/entities.service';
-import { IngestService } from '../ingest/ingest.service';
-import { FactsService } from '../facts/facts.service';
-import { MultiHopService } from '../multi-hop/multi-hop.service';
-import { SynthesizeService } from '../synthesize/synthesize.service';
-import { MemoryDiffService } from '../diff/memory-diff.service';
-import { IngestPredictionService } from '../ingest/ingest-predictor.service';
-import { SummarizeEntityService } from '../summarize-entity/summarize-entity.service';
-import { ProceduralMemoryService } from '../procedural/procedural-memory.service';
-import { CommunityService } from '../communities/community.service';
-import { CodeMemorySearchService } from '../code-memory/code-memory-search.service';
-import { EmbedderService } from '../ai/embedder.service';
 import { BrainScope } from '../auth/api-key.types';
 import { registerCommunityTools } from './community-tools';
-import { MetricsService } from '../metrics/metrics.service';
 import { mcpToolMetrics, type ToolCallOutcome } from '../metrics/http-metrics';
 import { registerReadTools, READ_RESOURCE_ACTIONS, type ReadToolDeps } from './read-tools';
 import { registerProceduralReadTools } from './procedural-tools';
@@ -39,21 +23,14 @@ import { registerChatGptTools } from './chatgpt-tools';
 import { applyToolAnnotations } from './tool-annotations';
 import { registerGatedCatalogue } from './gated-catalogue';
 import { CHATGPT_TOOLS, META_TOOLS, resolveToolProfile, type ToolProfile } from './tool-profiles';
-import { WorkspaceStatusService } from './workspace-status.service';
-import { SourcesService } from '../sources/sources.service';
-import { DocumentIngestService } from '../documents/document-ingest.service';
-import { FeedbackService } from '../feedback/feedback.service';
-import { PolicyGateService } from '../policy/policy-gate.service';
 import { evaluateAction } from '../policy/policy-engine';
 import { ACTIONS } from '../policy/action-registry';
 import { ActionKind, PolicyContext } from '../policy/policy.types';
 import { envFlagEnabled } from '../common/env-validation';
 import { SERVICE_VERSION } from '../common/service-version';
 import { PACK_NAMESPACE_SEP } from '../ai/domain-packs';
-import { PackToolsReaderService, type PackToolBinding } from './pack-tools-reader.service';
-import { PackToolProxyService } from './pack-tool-proxy.service';
+import { type PackToolBinding } from './pack-tools-reader.service';
 import { registerPackTools } from './pack-tools';
-import { ToolObservationService } from '../outcomes/tool-observation.service';
 import { toolObservationsEnabled } from '../common/tool-observation-flags';
 import { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import { registerHarnessWorkTools } from './harness-work-tools';
@@ -65,16 +42,10 @@ import {
   EVIDENCE_STORAGE_ADAPTERS,
   type EvidenceStorageRegistry,
 } from '../evidence/storage/storage-adapter';
-import { ExtractionWorkService } from '../documents/extraction-work.service';
-import { DreamsWorkService } from '../dreams/dreams-work.service';
-import { FactSourceTurnsService } from '../facts/fact-source-turns.service';
 import { SceneSummaryWorkService } from '../scenes/scene-summary-work.service';
-import { FactResolutionService } from '../dreams/fact-resolution.service';
 import { IntentClassifierService } from '../ai/intent-classifier.service';
-import { BeliefLaneService } from '../synthesize/belief-lane.service';
-import { CrossEncoderService } from '../ai/cross-encoder.service';
 import { BeliefStatementWorkService } from '../beliefs/belief-statement-work.service';
-import { PredicateSemanticsWorkService } from '../ai/predicate-semantics-work.service';
+import { CatalogueFamilyDeps, McpGateDeps, ReadFamilyDeps, WriteFamilyDeps } from './tool-deps';
 
 /**
  * What `initialize` reports as serverInfo.version: the release itself.
@@ -138,102 +109,29 @@ const HEALTH_TOOLS = [
 export class McpService {
   private readonly logger = new Logger(McpService.name);
 
-  // This is the DI seam for every MCP-exposed surface; one
-  // collaborator per tool family. Wrapping in a deps object would push
-  // Nest's @Inject indirection into every call site without any
-  // readability win — the constructor IS the manifest.
+  // The DI seam for every MCP-exposed surface, one bundle per tool
+  // family (src/mcp/tool-deps/, #1002): a new service joins the bundle of
+  // the family that uses it, and this list stays short.
   /* eslint-disable-next-line max-params */
   constructor(
-    private readonly search: SearchService,
-    private readonly entities: EntitiesService,
-    private readonly ingest: IngestService,
-    private readonly facts: FactsService,
-    private readonly multiHop: MultiHopService,
-    private readonly synth: SynthesizeService,
-    private readonly memoryDiff: MemoryDiffService,
-    private readonly predictor: IngestPredictionService,
-    private readonly summarizer: SummarizeEntityService,
-    private readonly procedural: ProceduralMemoryService,
-    private readonly communities: CommunityService,
-    private readonly codeSearch: CodeMemorySearchService,
-    private readonly sources: SourcesService,
-    private readonly embedder: EmbedderService,
-    private readonly documents: DocumentIngestService,
-    private readonly feedback: FeedbackService,
-    private readonly policyGate: PolicyGateService,
-    private readonly packToolsReader: PackToolsReaderService,
-    private readonly packToolProxy: PackToolProxyService,
-    @Optional() private readonly metrics?: MetricsService,
-    // @Optional so positionally-constructed unit fixtures stay valid
-    // (the OutcomesModule injection discipline).
-    @Optional() private readonly toolObservations?: ToolObservationService,
-    // @Optional for the same reason, and because a deployment without it
-    // simply serves no onboarding tools — nothing else changes.
-    @Optional() private readonly workspaceStatus?: WorkspaceStatusService,
-    // Harness work (#819): its tools register only under
-    // EXTRACTION_SOURCE=harness; @Optional for positional unit fixtures.
-    @Optional() private readonly extractionWork?: ExtractionWorkService,
-    @Optional() private readonly dreamsWork?: DreamsWorkService,
-    @Optional() private readonly predicateWork?: PredicateSemanticsWorkService,
-    @Optional() private readonly factResolution?: FactResolutionService,
-    // The turns behind facts, for search_knowledge's focus view.
-    @Optional() private readonly sourceTurns?: FactSourceTurnsService,
-    // The focus view's coarse level (beliefs) and its relevance scorer.
-    @Optional() private readonly beliefLane?: BeliefLaneService,
-    @Optional() private readonly crossEncoder?: CrossEncoderService,
-    // The coarse level of profile / timeline: beliefs and scenes.
-    @Optional() private readonly beliefsRead?: BeliefsService,
-    @Optional() private readonly scenesRead?: ScenesService,
-    // The harness work services (scenes, beliefs, media, affect) are
-    // resolved per call, not injected.
+    private readonly read: ReadFamilyDeps,
+    private readonly write: WriteFamilyDeps,
+    private readonly catalogue: CatalogueFamilyDeps,
+    private readonly gates: McpGateDeps,
+    // The harness work services (scenes, beliefs, media, affect) and the
+    // NLI service are resolved per call, not injected.
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /** What the read tools read with — split out of buildServer for its complexity gate. */
   private readToolDeps(): ReadToolDeps {
-    return {
-      search: this.search,
-      entities: this.entities,
-      facts: this.facts,
-      multiHop: this.multiHop,
-      synth: this.synth,
-      memoryDiff: this.memoryDiff,
-      predictor: this.predictor,
-      summarizer: this.summarizer,
-      embedderDescription: () => this.embedderDescription(),
-      sourceTurns: this.sourceTurns,
-      beliefs: this.beliefLane ? (opts) => this.beliefLane!.candidates(opts) : undefined,
-      relevance: this.crossEncoder?.isEnabled()
-        ? (query, candidates) => this.crossEncoder!.relevance(query, candidates)
-        : undefined,
-      entails: (premise, hypotheses) =>
+    return this.read.deps(
+      (premise, hypotheses) =>
         this.adminWork(IntentClassifierService)?.entails(premise, hypotheses) ??
         Promise.resolve(hypotheses.map(() => undefined)),
-      gist: this.entityGistDeps(),
-    };
+    );
   }
 
-  private entityGistDeps(): ReadToolDeps['gist'] {
-    const beliefs = this.beliefsRead;
-    const scenes = this.scenesRead;
-    if (!beliefs || !scenes) return undefined;
-    return {
-      beliefsAbout: async ({ companyId, scopes, userId, subject }) =>
-        (
-          await beliefs.listBeliefs({
-            companyId,
-            scopes,
-            userId,
-            subject,
-            status: 'active',
-            limit: BELIEFS_LIST_MAX,
-          })
-        ).beliefs,
-      scenesOf: (opts) => scenes.scenesOfEpisodes(opts),
-    };
-  }
-
-  /** A harness work service of another module, resolved per call. */
   /** The evidence services the media tools read and write with, resolved per call. */
   private mediaDeps(): MediaToolDeps {
     return {
@@ -251,6 +149,7 @@ export class McpService {
     };
   }
 
+  /** A harness work service of another module, resolved per call. */
   private adminWork<T>(token: new (...args: never[]) => T): T | undefined {
     try {
       return this.moduleRef?.get(token, { strict: false });
@@ -297,7 +196,8 @@ export class McpService {
           const started = process.hrtime.bigint();
           const observe = (outcome: ToolCallOutcome) => {
             const labels = { tool: toolMetricName(name), outcome };
-            const tools = this.metrics ? mcpToolMetrics(this.metrics.registry) : undefined;
+            const metrics = this.gates.metrics;
+            const tools = metrics ? mcpToolMetrics(metrics.registry) : undefined;
             tools?.calls.inc(labels);
             tools?.duration.observe(labels, Number(process.hrtime.bigint() - started) / 1e9);
           };
@@ -396,7 +296,7 @@ export class McpService {
         name as never,
         config as never,
         ((...args: unknown[]) => {
-          this.policyGate.enforceToolAction(policy, name, kinds?.get(name));
+          this.gates.policyGate.enforceToolAction(policy, name, kinds?.get(name));
           return handler(...args);
         }) as never,
       );
@@ -471,7 +371,7 @@ export class McpService {
    * at server build (per-request), so off = byte-identical.
    */
   private applyToolObservation(server: McpServer, companyId: string): void {
-    const recorder = this.toolObservations;
+    const recorder = this.gates.toolObservations;
     if (!recorder) return;
     const raw = server.registerTool.bind(server);
     (server as unknown as { registerTool: unknown }).registerTool = (
@@ -582,7 +482,7 @@ export class McpService {
       const handler = args[args.length - 1] as (...h: unknown[]) => unknown;
       const denied = evaluateAction(policy, action).decision === 'deny';
       const reg = raw(...args.slice(0, -1), (...h: unknown[]) => {
-        this.policyGate.enforceToolAction(policy, action);
+        this.gates.policyGate.enforceToolAction(policy, action);
         return handler(...h);
       });
       // Enforce-denied resources unregister immediately, mirroring the
@@ -669,23 +569,8 @@ export class McpService {
       serviceVersion: SERVICE_VERSION,
       profile: active.name,
       tools,
-      embedder: this.embedderDescription(),
+      embedder: this.read.context.signal.embedderDescription(),
     };
-  }
-
-  /**
-   * Short human-readable embedding-model hint surfaced in MCP tool
-   * descriptions + the health probe. The reverse — picking which
-   * embedder a tenant uses based on the description string — is NOT
-   * supported; this is purely informational.
-   */
-  private embedderDescription(): string {
-    try {
-      const stats = this.embedder.cacheStats();
-      return `${stats.provider} (${this.embedder.getDimensions()}d)`;
-    } catch {
-      return 'unknown';
-    }
   }
 
   /**
@@ -775,7 +660,10 @@ export class McpService {
     const resourceActionOf = (name: string): string =>
       READ_RESOURCE_ACTIONS.get(name) ?? RELATIONSHIP_RESOURCE_ACTIONS.get(name) ?? name;
     // Read before the wrappers, like the bindings: registration below is sync.
-    const relationshipPack = await this.packToolsReader.isActive(companyId, RELATIONSHIP_PACK_ID);
+    const relationshipPack = await this.catalogue.packs.reader.isActive(
+      companyId,
+      RELATIONSHIP_PACK_ID,
+    );
     // Applied BEFORE every other patch = innermost at registration =
     // it captures each handler with all the other gates already wrapped
     // around it. run_tool depends on exactly that; see applyToolProfile.
@@ -823,6 +711,10 @@ export class McpService {
     // config each inner wrapper and the SDK see already carries the
     // hints (and the catalogue run_tool lists from carries the title).
     applyToolAnnotations(server, packToolKinds);
+    const { core } = this.read;
+    const { knowledge, workspace, packs } = this.catalogue;
+    const { capture, harness } = this.write;
+    const workspaceStatus = workspace.workspaceStatus;
     registerReadTools({
       server,
       companyId,
@@ -830,11 +722,11 @@ export class McpService {
       deps: this.readToolDeps(),
     });
     registerProceduralReadTools(server, companyId, {
-      procedural: this.procedural,
+      procedural: knowledge.procedural,
       scopes,
     });
     registerCommunityTools(server, companyId, {
-      communities: this.communities,
+      communities: knowledge.communities,
       scopes,
     });
     registerMediaReadTools({
@@ -848,24 +740,24 @@ export class McpService {
       server,
       companyId,
       scopes,
-      deps: { entities: this.entities, codeSearch: this.codeSearch },
+      deps: { entities: core.entities, codeSearch: knowledge.codeSearch },
     });
     registerSourceReadTools({
       server,
       companyId,
-      deps: { sources: this.sources },
+      deps: { sources: workspace.sources },
     });
     registerRelationshipTools({
       server,
       companyId,
       scopes,
       enabled: relationshipPack,
-      deps: { entities: this.entities },
+      deps: { entities: core.entities },
     });
-    if (this.workspaceStatus) {
+    if (workspaceStatus) {
       // `named` decides whether the rename tool is registered at all, so
       // the onboarding surface shrinks as onboarding completes.
-      const named = await this.workspaceStatus.isNamed(companyId);
+      const named = await workspaceStatus.isNamed(companyId);
       registerOnboardingTools({
         server,
         ctx: {
@@ -874,7 +766,7 @@ export class McpService {
           named,
           ...(caller?.userId !== undefined ? { userId: caller.userId } : {}),
         },
-        deps: { workspaceStatus: this.workspaceStatus },
+        deps: { workspaceStatus },
       });
     }
     if (scopes.includes('brain:write')) {
@@ -885,28 +777,28 @@ export class McpService {
         actorKeyHash,
         actorId: caller?.actorId,
         deps: {
-          ingest: this.ingest,
-          facts: this.facts,
-          procedural: this.procedural,
-          documents: this.documents,
-          feedback: this.feedback,
-          metrics: this.metrics,
+          ingest: capture.ingest,
+          facts: core.facts,
+          procedural: knowledge.procedural,
+          documents: capture.documents,
+          feedback: capture.feedback,
+          metrics: this.gates.metrics,
         },
       });
       registerCodeMemoryWriteTools({
         server,
         companyId,
-        deps: { ingest: this.ingest },
+        deps: { ingest: capture.ingest },
       });
       registerMediaWriteTools({ server, companyId, deps: this.mediaDeps() });
       registerHarnessWorkTools({
         server,
         companyId,
         deps: {
-          extraction: this.extractionWork,
-          resolution: this.factResolution,
-          predicates: this.predicateWork,
-          dreams: this.dreamsWork,
+          extraction: harness.extraction,
+          resolution: harness.resolution,
+          predicates: harness.predicates,
+          dreams: this.write.dreams,
           scenes: () => this.adminWork(SceneSummaryWorkService),
           beliefs: () => this.adminWork(BeliefStatementWorkService),
           media: () => this.adminWork(MediaReadingWorkService),
@@ -916,7 +808,7 @@ export class McpService {
     }
     if (scopes.includes('brain:admin')) {
       registerAdminTools(server, companyId, {
-        entities: this.entities,
+        entities: core.entities,
         actorKeyHash,
       });
     }
@@ -926,9 +818,9 @@ export class McpService {
       scopes,
       bindings: packBindings,
       deps: {
-        search: this.search,
-        facts: this.facts,
-        proxy: this.packToolProxy,
+        search: core.search,
+        facts: core.facts,
+        proxy: packs.proxy,
       },
     });
     // The ChatGPT facade is additive: the profile gate above already
@@ -940,7 +832,7 @@ export class McpService {
         server,
         companyId,
         scopes,
-        deps: { search: this.search, entities: this.entities },
+        deps: { search: core.search, entities: core.entities },
       });
     }
     // Last, so the catalogue it searches is complete — including the
@@ -966,7 +858,7 @@ export class McpService {
     packIds?: string[],
   ): Promise<PackToolBinding[]> {
     if (!envFlagEnabled(process.env.MCP_PACK_TOOLS_ENABLED)) return [];
-    const bindings = await this.packToolsReader.installedPackTools(companyId);
+    const bindings = await this.catalogue.packs.reader.installedPackTools(companyId);
     return packIds ? bindings.filter((b) => packIds.includes(b.packId)) : bindings;
   }
 }

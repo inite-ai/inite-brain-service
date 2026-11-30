@@ -208,8 +208,11 @@ the matching `src/mcp/*-tools.ts` (reads: `read-tools.ts`, writes:
 `write-tools.ts`; a file near the 800-line lint cap gets a new sibling
 `<family>-tools.ts` whose `register…Tools()` is called from **both**
 `McpService.buildServer` in `src/mcp/mcp.service.ts` and
-`src/mcp/gated-catalogue.ts`). A new service dependency is injected in the
-`McpService` constructor and its module imported in `src/mcp/mcp.module.ts`.
+`src/mcp/gated-catalogue.ts`). A new service dependency joins its family's
+bundle in `src/mcp/tool-deps/` (at most three per bundle; a full one splits
+into a bundle of bundles, and the fixture in `test/mcp-service-fixture.ts`
+follows), never the `McpService` constructor itself; its module is imported
+in `src/mcp/mcp.module.ts`.
 Then: add the action to `ACTIONS` in `src/policy/action-registry.ts` (its
 `kind` drives the ABAC gate and the MCP annotations) → decide on the `core`
 profile (`src/mcp/tool-profiles.ts`) and `HEALTH_TOOLS` (`mcp.service.ts`) →

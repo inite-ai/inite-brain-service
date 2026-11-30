@@ -9,6 +9,7 @@
  */
 import { BadRequestException } from '@nestjs/common';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   META_TOOLS,
@@ -43,30 +44,13 @@ function service(opts?: { enforce?: (action: string) => void; procedural?: unkno
     enforceAction: () => undefined,
     enforceToolAction: (_policy: unknown, action: string) => opts?.enforce?.(action),
   };
-  return new McpService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    (opts?.procedural ?? {}) as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubEmbedder as never,
-    {} as never,
-    {} as never,
-    stubPolicyGate as never,
-    stubPackToolsReader as never,
-    {} as never,
-    undefined,
-    undefined,
-    stubWorkspaceStatus as never,
-  );
+  return mcpServiceWith({
+    procedural: opts?.procedural ?? {},
+    embedder: stubEmbedder,
+    policyGate: stubPolicyGate,
+    packToolsReader: stubPackToolsReader,
+    workspaceStatus: stubWorkspaceStatus,
+  });
 }
 
 interface RegisteredTool {

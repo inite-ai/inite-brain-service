@@ -5,7 +5,7 @@
  * `_registeredTools` inspection as mcp-tools.unit-spec.ts.
  */
 import { Logger, NotFoundException } from '@nestjs/common';
-import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { compilePolicySet } from '../src/policy/policy-compile';
 import { PolicyContext, PolicyDocument, PolicyDocumentSchema } from '../src/policy/policy.types';
@@ -46,27 +46,11 @@ function ctxFromDoc(doc: Record<string, unknown>): PolicyContext {
 }
 
 function buildWithPolicy(policy?: PolicyContext): Promise<McpServer> {
-  const svc = new McpService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubEmbedder as never,
-    {} as never,
-    {} as never,
-    stubPolicyGate as never,
-    stubPackToolsReader as never,
-    {} as never, // packToolProxy
-  );
+  const svc = mcpServiceWith({
+    embedder: stubEmbedder,
+    policyGate: stubPolicyGate,
+    packToolsReader: stubPackToolsReader,
+  });
   return svc.buildServer('co_test', ['brain:read', 'brain:write', 'brain:admin'], {
     actorKeyHash: 'sha256:test',
     ...(policy !== undefined ? { policy } : {}),
@@ -311,27 +295,12 @@ describe('MCP resource handler error sanitization', () => {
   // entities is the 2nd constructor arg; a throwing stub drives the
   // resource handler's error path. Everything else is a bare stub.
   function buildWithEntities(entities: unknown): Promise<McpServer> {
-    const svc = new McpService(
-      {} as never, // search
-      entities as never, // entities
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      stubEmbedder as never, // embedder
-      {} as never, // documents
-      {} as never, // feedback
-      stubPolicyGate as never, // policyGate (unused without a policy)
-      stubPackToolsReader as never,
-      {} as never, // packToolProxy
-    );
+    const svc = mcpServiceWith({
+      entities,
+      embedder: stubEmbedder,
+      policyGate: stubPolicyGate,
+      packToolsReader: stubPackToolsReader,
+    });
     return svc.buildServer('co_test', ['brain:read'], { actorKeyHash: 'sha256:test' });
   }
 

@@ -11,6 +11,7 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import { resolveToolProfile } from '../src/mcp/tool-profiles';
 import { classifyTool } from '../src/mcp/tool-annotations';
 
@@ -42,31 +43,16 @@ const packBinding = {
 };
 
 function service(): McpService {
-  const none = {} as never;
-  return new McpService(
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    stubEmbedder as never,
-    none,
-    none,
-    { enforceAction: () => undefined, enforceToolAction: () => undefined } as never,
-    { isActive: async () => false, installedPackTools: async () => [packBinding] } as never,
-    {} as never, // packToolProxy — present, so external tools register
-    undefined,
-    undefined,
-    { isNamed: async () => false, status: async () => ({}), rename: async () => '' } as never,
-  );
+  return mcpServiceWith({
+    embedder: stubEmbedder,
+    policyGate: { enforceAction: () => undefined, enforceToolAction: () => undefined },
+    packToolsReader: { isActive: async () => false, installedPackTools: async () => [packBinding] },
+    workspaceStatus: {
+      isNamed: async () => false,
+      status: async () => ({}),
+      rename: async () => '',
+    },
+  });
 }
 
 interface Registered {

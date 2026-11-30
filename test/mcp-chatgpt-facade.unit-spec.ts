@@ -9,6 +9,7 @@
  * someone else's product, weeks later, as "the connector was refused".
  */
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { resolveToolProfile } from '../src/mcp/tool-profiles';
 
@@ -75,27 +76,13 @@ const PROFILE = {
 function service(): McpService {
   const search = { search: async () => ({ results: [HIT] }) };
   const entities = { getProfile: async () => PROFILE };
-  return new McpService(
-    search as never,
-    entities as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubEmbedder as never,
-    {} as never,
-    {} as never,
-    { enforceAction: () => undefined, enforceToolAction: () => undefined } as never,
-    stubPackToolsReader as never,
-    {} as never,
-  );
+  return mcpServiceWith({
+    search,
+    entities,
+    embedder: stubEmbedder,
+    policyGate: { enforceAction: () => undefined, enforceToolAction: () => undefined },
+    packToolsReader: stubPackToolsReader,
+  });
 }
 
 interface RegisteredTool {

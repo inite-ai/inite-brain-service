@@ -32,6 +32,7 @@ import { join } from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from '../test/mcp-service-fixture';
 import { resolveToolProfile } from '../src/mcp/tool-profiles';
 import type { BrainScope } from '../src/auth/api-key.types';
 
@@ -80,37 +81,16 @@ function withPinnedEnv<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 function fullSurfaceService(): McpService {
-  const none = {} as never;
   const embedder = {
     cacheStats: () => ({ provider: 'set per workspace' }),
     getDimensions: () => 0,
   };
   const packToolsReader = { isActive: async () => true, installedPackTools: async () => [] };
   const workspaceStatus = { isNamed: async () => false };
-  return new McpService(
-    none, // search
-    none, // entities
-    none, // ingest
-    none, // facts
-    none, // multiHop
-    none, // synth
-    none, // memoryDiff
-    none, // predictor
-    none, // summarizer
-    none, // procedural
-    none, // communities
-    none, // codeSearch
-    none, // sources
-    embedder as never,
-    none, // documents — present, so ingest_document registers
-    none, // feedback — present, so record_feedback registers
-    none, // policyGate — no policy context, never consulted
-    packToolsReader as never,
-    none, // packToolProxy
-    undefined, // metrics
-    undefined, // toolObservations
-    workspaceStatus as never,
-  );
+  // Every other service is present ({}), so families that register on
+  // presence do (ingest_document, record_feedback); no policy context, so
+  // the policy gate is never consulted.
+  return mcpServiceWith({ embedder, packToolsReader, workspaceStatus });
 }
 
 /** Tool name → the inputSchema `tools/list` returns, keys sorted by name. */
