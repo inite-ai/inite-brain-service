@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { StringRecordId } from 'surrealdb';
 import { SurrealService, queryRows } from '../db/surreal.service';
+import { retryingQueries } from '../db/surreal-retry';
 import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import { assertionOf, type Assertion, type InferredBy } from '../common/assertion';
 import { ConsentService } from './consent.service';
@@ -223,13 +224,22 @@ export class AffectPlaneService implements OnModuleInit {
       .map((f) => String(f.id));
     // A belief and an observation are inferred by construction: both scopes erase them.
     const beliefIds = beliefs.map((b) => String(b.id));
-    const counts = await this.surreal.withCompany(opts.companyId, async (db) => ({
-      ...(await purgeAffectRows(db, { factIds, beliefIds })),
-      // Withdrawing consent to TEXT inference erases text readings; the
-      // category rights (export/erase) cover every modality.
-      observationsDeleted: await eraseObservations(db, opts.userId, opts.modality),
-      riskSignalsDeleted: opts.scope === 'all' ? await eraseRiskSignals(db, opts.userId) : 0,
-    }));
+    const counts = await this.surreal.withCompany(opts.companyId, async (conn) => {
+      // Every statement is idempotent (select ids → delete by ids) and runs
+      // alongside the affect reader and other rights calls: retry each one
+      // on a SurrealDB transaction conflict instead of answering 500 halfway
+      // through. Per statement, not the whole body — a statement that aborted
+      // never committed, while re-running the body would re-read rows the
+      // earlier statements already erased.
+      const db = retryingQueries(conn);
+      return {
+        ...(await purgeAffectRows(db, { factIds, beliefIds })),
+        // Withdrawing consent to TEXT inference erases text readings; the
+        // category rights (export/erase) cover every modality.
+        observationsDeleted: await eraseObservations(db, opts.userId, opts.modality),
+        riskSignalsDeleted: opts.scope === 'all' ? await eraseRiskSignals(db, opts.userId) : 0,
+      };
+    });
     this.logger.log(
       `affect erase ${opts.companyId}: scope=${opts.scope} facts=${counts.factsDeleted} beliefs=${counts.beliefsDeleted} derived=${counts.derivedDeleted} observations=${counts.observationsDeleted}`,
     );
@@ -248,7 +258,13 @@ export class AffectPlaneService implements OnModuleInit {
     id: string;
   }): Promise<{ contested: string; erased: AffectEraseResult }> {
     const target = await this.contestTarget(opts);
-    const counts = await this.surreal.withCompany(opts.companyId, async (db) => {
+    const counts = await this.surreal.withCompany(opts.companyId, async (conn) => {
+      // "Transaction conflict: Resource busy. This transaction can be
+      // retried" turned a contest into a 500 (#1019). Retry each statement,
+      // not the body: an aborted statement never committed, so the contest
+      // row is written once and the purge's select-then-delete steps stay
+      // idempotent.
+      const db = retryingQueries(conn);
       await db.query(`CREATE affect_contest CONTENT { userId: $u, statementHash: $h }`, {
         u: opts.userId,
         h: affectStatementHash(target.statement),
