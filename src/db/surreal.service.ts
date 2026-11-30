@@ -28,6 +28,7 @@ import { envFlagNotDisabled } from '../common/env-validation';
 import { getPolicyContext } from '../common/request-context';
 import { compileDenyPushdown } from '../policy/db-fence';
 import { connState, type ScopedBindings } from './pooled-conn-state';
+import { withTenantLease, type OpenedConn } from './tenant-lease';
 
 // Re-export the error-classification + retry helpers from their dedicated
 // module so existing `from './surreal.service'` import sites keep working.
@@ -64,8 +65,10 @@ export interface SurrealServiceOptions {
  * because B's `use()` ran between A's `use()` and A's query.
  *
  * Each request acquires an idle connection, switches it to its tenant's
- * database, runs its query, and releases. Connections are never shared
- * mid-flight, so the `use()` state is stable for the duration of `fn`.
+ * database, runs its query, and releases. A connection is shared mid-flight
+ * only by scopes of the SAME request with the same tenant, role and caller
+ * bindings (tenant-lease.ts), so the `use()` state is the same for every
+ * sharer and stable for the duration of `fn`.
  *
  * Tenancy: NS=brain, DB=co_<companyId>. Cross-tenant queries are
  * physically impossible from outside `withCompany`.
@@ -493,22 +496,49 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     // as long as the wait lasts, which is how one cold tenant used to
     // exhaust the pool for the whole process.
     await this.ensureSchema(database);
+    // One connection per (tenant, role) for the whole request — nested and
+    // concurrent scopes share it (tenant-lease.ts). The work inside runs for
+    // this tenant (tenant-context.ts): a model call it makes is charged to it.
+    return withTenantLease(
+      { role: 'root', companyId },
+      () => this.openRoot(database),
+      (conn) => runWithTenant(companyId, () => fn(conn)),
+    );
+  }
+
+  /**
+   * Acquire a root connection ready for `database`. On failure the slot goes
+   * straight back with its remembered state forgotten.
+   */
+  private async openRoot(database: string, bindings?: ScopedBindings): Promise<OpenedConn> {
     let conn = await this.acquireRoot();
     try {
       // ensureSession may hand back a rebuilt connection — always use the
       // returned reference.
       conn = await this.ensureSession(conn, 'root');
       await this.selectDatabase(conn, database);
-      // The work inside runs for this tenant (tenant-context.ts): a model
-      // call it makes is charged to it.
-      const live = conn;
-      return await runWithTenant(companyId, () => fn(live));
+      if (bindings) await this.bindCaller(conn, bindings);
     } catch (e) {
       connState(conn).invalidate();
-      throw e;
-    } finally {
       this.releaseRoot(conn);
+      throw e;
     }
+    const live = conn;
+    return { conn: live, release: () => this.releaseRoot(live) };
+  }
+
+  /** Same as openRoot on the scoped pool; acquireScoped already fails closed. */
+  private async openScoped(database: string, bindings: ScopedBindings): Promise<OpenedConn> {
+    const conn = await this.acquireScoped();
+    try {
+      await this.selectDatabase(conn, database);
+      await this.bindCaller(conn, bindings);
+    } catch (e) {
+      connState(conn).invalidate();
+      this.releaseScoped(conn);
+      throw e;
+    }
+    return { conn, release: () => this.releaseScoped(conn) };
   }
 
   /**
@@ -562,16 +592,6 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     scopes: readonly string[],
     fn: (db: Surreal) => Promise<T>,
   ): Promise<T> {
-    if (!this.scopedEnabled) {
-      // Soft fallback: route to root pool but still set $caller_scopes
-      // so any defensive PERMISSIONS clauses checking it behave as if
-      // the scope binding was honoured. Root will bypass PERMISSIONS,
-      // so the actual gate is the app-layer filter.
-      return this.withCompany(companyId, async (db) => {
-        await db.query(`LET $caller_scopes = $scopes`, { scopes: [...scopes] });
-        return fn(db);
-      });
-    }
     // ABAC DB fence (migration 0057, flag default off): compile the
     // request's pushdown-safe deny rules off the AsyncLocalStorage policy
     // context and bind them for the knowledge_fact field PERMISSIONS. NOTE
@@ -587,21 +607,24 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     }
     await this.residency.assert(companyId);
     const database = `co_${companyId}`;
-    // Before the scoped pool, for the reason spelled out in withCompany:
-    // schema apply never runs on the caller's connection anyway, and a
-    // pool slot held across it blocks every other scoped read.
+    // Before the pool, for the reason spelled out in withCompany: schema
+    // apply never runs on the caller's connection anyway, and a pool slot
+    // held across it blocks every other read.
     await this.ensureSchema(database);
-    const conn = await this.acquireScoped();
-    try {
-      await this.selectDatabase(conn, database);
-      await this.bindCaller(conn, { scopes, policyDeny });
-      return await runWithTenant(companyId, () => fn(conn));
-    } catch (e) {
-      connState(conn).invalidate();
-      throw e;
-    } finally {
-      this.releaseScoped(conn);
-    }
+    const bindings: ScopedBindings = { scopes, policyDeny };
+    // The bindings are part of the lease key: two credentials in one request
+    // never share a connection, so neither runs under the other's binding.
+    // With the scoped pool disabled this runs on the root pool, still bound
+    // (identical effective enforcement: root bypasses PERMISSIONS, the
+    // app-layer filter is the gate either way).
+    return withTenantLease(
+      { role: this.scopedEnabled ? 'scoped' : 'root', companyId, bindings },
+      () =>
+        this.scopedEnabled
+          ? this.openScoped(database, bindings)
+          : this.openRoot(database, bindings),
+      (conn) => runWithTenant(companyId, () => fn(conn)),
+    );
   }
 
   /**
