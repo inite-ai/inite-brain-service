@@ -1,12 +1,15 @@
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { ApiKeyService } from '../../auth/api-key.service';
-import { JobClaimService } from '../../jobs/job-claim.service';
-import { WorkerLoopService } from '../../jobs/worker-loop.service';
-import { SurrealService } from '../surreal.service';
-import { DATA_MIGRATIONS, type DataMigration } from './data-migration';
-import { recordDataMigrationRemaining } from './data-migration-remaining';
-import { runDataMigrations, type DataMigrationRun } from './run-data-migrations';
+import { ApiKeyService } from '../auth/api-key.service';
+import { JobClaimService } from './job-claim.service';
+import { WorkerLoopService } from './worker-loop.service';
+import { SurrealService } from '../db/surreal.service';
+import { DATA_MIGRATIONS, type DataMigration } from '../db/data-migrations/data-migration';
+import { recordDataMigrationRemaining } from '../db/data-migrations/data-migration-remaining';
+import {
+  runDataMigrations,
+  type DataMigrationRun,
+} from '../db/data-migrations/run-data-migrations';
 
 /** Wall-clock budget of one tenant's run; what is left resumes on the next. */
 const DATA_MIGRATION_TIME_BUDGET_MS = 20_000;

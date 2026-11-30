@@ -6,7 +6,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { GracefulShutdownService } from '../src/common/graceful-shutdown.service';
+import { GracefulShutdownService } from '../src/health/graceful-shutdown.service';
 
 const ROOT = join(__dirname, '..');
 
@@ -78,8 +78,8 @@ describe('GracefulShutdownService', () => {
   });
 
   it('the budget nests: readiness drain + dispatch drain < hard stop < compose stop_grace_period', () => {
-    const readiness = constant('src/common/graceful-shutdown.service.ts', 'READINESS_DRAIN_MS');
-    const hardStop = constant('src/common/graceful-shutdown.service.ts', 'HARD_STOP_MS');
+    const readiness = constant('src/health/graceful-shutdown.service.ts', 'READINESS_DRAIN_MS');
+    const hardStop = constant('src/health/graceful-shutdown.service.ts', 'HARD_STOP_MS');
     const dispatch = constant('src/jobs/worker-loop.service.ts', 'DISPATCH_DRAIN_MS');
     const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
     const graces = [...compose.matchAll(/stop_grace_period:\s*(\d+)s/g)].map((m) => Number(m[1]));

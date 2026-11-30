@@ -8,7 +8,7 @@
  * readiness report and the probe's last outcome.
  */
 import { AppFixture, createApp } from './app-fixture';
-import { CapabilityProbeService } from '../src/metrics/capability-probe.service';
+import { CapabilityProbeService } from '../src/health/capability-probe.service';
 import { HealthComponentsResponseSchema } from '../src/contracts/admin/health-components.schema';
 
 describe('GET /v1/admin/health/components (real SurrealDB, scoped pool on)', () => {

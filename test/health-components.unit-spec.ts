@@ -9,9 +9,9 @@
  */
 import { HealthComponentsService } from '../src/admin/health-components.service';
 import { HealthComponentsResponseSchema } from '../src/contracts/admin/health-components.schema';
-import type { ReadinessReport } from '../src/common/health.service';
+import type { ReadinessReport } from '../src/health/health.service';
 import type { WarmupStatus } from '../src/common/warmup-status';
-import type { LastProbeReport } from '../src/metrics/capability-probe.service';
+import type { LastProbeReport } from '../src/health/capability-probe.service';
 import type { CapabilityName } from '../src/metrics/capability-probe';
 
 type LastReports = Partial<Record<CapabilityName, LastProbeReport>>;

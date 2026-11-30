@@ -5,8 +5,9 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { APP_GUARD } from '@nestjs/core';
 import { IdempotencyModule } from './idempotency/idempotency.module';
 import { CommonModule } from './common/common.module';
-import { HealthController } from './common/health.controller';
-import { GracefulShutdownService } from './common/graceful-shutdown.service';
+import { HealthController } from './health/health.controller';
+import { GracefulShutdownService } from './health/graceful-shutdown.service';
+import { HealthModule } from './health/health.module';
 import { TenantThrottlerGuard } from './common/tenant-throttler.guard';
 import { SurrealThrottlerStorage } from './common/surreal-throttler.storage';
 import { SurrealModule } from './db/surreal.module';
@@ -47,7 +48,7 @@ import { UsersModule } from './users/users.module';
 import { AffectModule } from './affect/affect.module';
 import { StrategyModule } from './strategy/strategy.module';
 import { MriModule } from './mri/mri.module';
-import { DataMigrationsModule } from './db/data-migrations/data-migrations.module';
+import { DataMigrationRunnerModule } from './jobs/data-migration-runner.module';
 
 @Module({
   imports: [
@@ -114,6 +115,7 @@ import { DataMigrationsModule } from './db/data-migrations/data-migrations.modul
     CompactionModule,
     DreamsModule,
     MetricsModule,
+    HealthModule,
     IdempotencyModule,
     DecisionsModule,
     AdminModule,
@@ -131,7 +133,7 @@ import { DataMigrationsModule } from './db/data-migrations/data-migrations.modul
     AffectModule,
     StrategyModule,
     MriModule,
-    DataMigrationsModule,
+    DataMigrationRunnerModule,
   ],
   controllers: [HealthController],
   providers: [

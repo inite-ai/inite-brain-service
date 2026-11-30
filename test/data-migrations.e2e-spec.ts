@@ -10,7 +10,7 @@ import { StringRecordId, type Surreal } from 'surrealdb';
 import { AppFixture, createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
 import { DATA_MIGRATIONS, type DataMigration } from '../src/db/data-migrations/data-migration';
-import { DataMigrationRunnerService } from '../src/db/data-migrations/data-migration-runner.service';
+import { DataMigrationRunnerService } from '../src/jobs/data-migration-runner.service';
 import { runDataMigrations } from '../src/db/data-migrations/run-data-migrations';
 
 interface EdgeRow {

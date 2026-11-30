@@ -6,7 +6,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common';
 import { HealthService } from './health.service';
-import { shutdownTracing } from './tracing';
+import { shutdownTracing } from '../common/tracing';
 
 /**
  * Shutdown budget, inside compose `stop_grace_period: 30s`:

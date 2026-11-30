@@ -1,4 +1,4 @@
-import type { ReadinessChecks } from '../common/health.service';
+import type { ReadinessChecks } from '../health/health.service';
 
 /**
  * Capability probes — the ACTIVE half of "is this capability alive".

@@ -19,8 +19,8 @@ import {
   dataMigrationRemainingSnapshot,
   resetDataMigrationRemaining,
 } from '../src/db/data-migrations/data-migration-remaining';
-import { DataMigrationRunnerService } from '../src/db/data-migrations/data-migration-runner.service';
-import { DataMigrationsModule } from '../src/db/data-migrations/data-migrations.module';
+import { DataMigrationRunnerModule } from '../src/jobs/data-migration-runner.module';
+import { DataMigrationRunnerService } from '../src/jobs/data-migration-runner.service';
 import { EdgeResolutionCheckedMigration } from '../src/db/data-migrations/edge-resolution-checked.migration';
 import { EdgeValidFromCreatedMigration } from '../src/db/data-migrations/edge-valid-from-created.migration';
 import { EdgeValidUntilFromInvalidatedMigration } from '../src/db/data-migrations/edge-valid-until-from-invalidated.migration';
@@ -309,7 +309,7 @@ describe('DataMigrationRunnerService', () => {
   });
 });
 
-describe('DataMigrationsModule: the migrations arrive through DI', () => {
+describe('DataMigrationRunnerModule: the migrations arrive through DI (DataMigrationsModule)', () => {
   it('provides the three correctives, closing pre-0164 edges first', async () => {
     @Global()
     @Module({
@@ -321,7 +321,7 @@ describe('DataMigrationsModule: the migrations arrive through DI', () => {
     })
     class Stubs {}
     const ref = await Test.createTestingModule({
-      imports: [Stubs, DataMigrationsModule],
+      imports: [Stubs, DataMigrationRunnerModule],
     }).compile();
     const migrations = ref.get<DataMigration[]>(DATA_MIGRATIONS);
     expect(migrations.map((m) => m.id)).toEqual([
