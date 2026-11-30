@@ -1,5 +1,5 @@
 /**
- * SceneComposerService terminal status (src/admin/scene-composer.service.ts):
+ * SceneComposerService terminal status (src/scenes/scene-composer.service.ts):
  *   - a post-swap pass that throws, or reports failed scenes, DEGRADES the
  *     run — the swap stands, but the outcome says so under post-pass:<name>;
  *   - every conversation failing ⇒ `failed`, with the conversation ids as
@@ -11,16 +11,16 @@
  * clean unit (the composer counts it and touches no table), so no
  * transaction is ever issued here.
  */
-import { SceneComposerService } from '../src/admin/scene-composer.service';
+import { SceneComposerService } from '../src/scenes/scene-composer.service';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { FactEmbeddingService } from '../src/ingest/fact-embedding.service';
 import type { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
 import type { ProjectionRegistryService } from '../src/episodes/projection-registry.service';
-import type { SceneEnricherService } from '../src/admin/scene-enricher.service';
-import type { SceneBacklinkService } from '../src/admin/scene-backlink.service';
-import type { SceneEvidenceLinkerService } from '../src/admin/scene-evidence-linker.service';
-import type { SceneVersionService } from '../src/admin/scene-version';
-import type { SceneGistEmbeddingService } from '../src/admin/scene-gist-embedding.service';
+import type { SceneEnricherService } from '../src/scenes/scene-enricher.service';
+import type { SceneBacklinkService } from '../src/scenes/scene-backlink.service';
+import type { SceneEvidenceLinkerService } from '../src/scenes/scene-evidence-linker.service';
+import type { SceneVersionService } from '../src/scenes/scene-version';
+import type { SceneGistEmbeddingService } from '../src/scenes/scene-gist-embedding.service';
 
 const FLAGS = ['SCENES_SEGMENTATION_ENABLED', 'SCENES_LLM_ENRICHMENT', 'SCENES_FACT_BACKLINK'];
 const saved: Record<string, string | undefined> = {};

@@ -3,7 +3,7 @@ import { SurrealService } from '../db/surreal.service';
 import type { EpisodeDb } from '../episodes/episode-read-store.service';
 import { batchInstructions, workExpiry, workNonce, type HarnessWork } from '../common/harness-work';
 import { mintWorkToken, type ScenesTokenPayload } from '../common/harness-work-token';
-import { sceneSingleUser } from './belief-promotion.service';
+import { sceneSingleUser } from '../beliefs/belief-promotion.service';
 import { type SceneTurnRow } from './scene-segmentation';
 import {
   SCENE_ENRICHMENT_SYSTEM,

@@ -13,8 +13,8 @@ import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { mockSceneEnricherOpenAi } from './test-doubles';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneVersionService } from '../src/admin/scene-version';
-import { sceneEnrichmentVersion } from '../src/admin/scene-enricher.service';
+import { SceneVersionService } from '../src/scenes/scene-version';
+import { sceneEnrichmentVersion } from '../src/scenes/scene-enricher.service';
 
 const CONV = 'proj:scene-enrich';
 const USER = 'scene2_user';

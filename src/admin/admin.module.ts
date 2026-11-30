@@ -58,16 +58,9 @@ import { SegmentBackfillService } from './segment-backfill.service';
 import { NameKeyBackfillService } from './name-key-backfill.service';
 import { StemBackfillService } from './stem-backfill.service';
 import { AdminScenesController } from './admin-scenes.controller';
-import { SceneComposerService } from './scene-composer.service';
 import { SceneMaintenanceService } from './scene-maintenance.service';
-import { SceneEnricherService } from './scene-enricher.service';
-import { SceneSummaryWorkService } from './scene-summary-work.service';
-import { BeliefStatementWorkService } from './belief-statement-work.service';
-import { SceneBacklinkService } from './scene-backlink.service';
-import { BeliefPromotionService } from './belief-promotion.service';
-import { SceneEvidenceLinkerService } from './scene-evidence-linker.service';
-import { SceneVersionService } from './scene-version';
-import { SceneGistEmbeddingService } from './scene-gist-embedding.service';
+import { ScenesModule } from '../scenes/scenes.module';
+import { BeliefsModule } from '../beliefs/beliefs.module';
 import { HnswMaintenanceService } from './hnsw-maintenance.service';
 import { AdminEntityConsolidationController } from './admin-entity-consolidation.controller';
 import { HnswProvisionService } from './hnsw-provision.service';
@@ -122,6 +115,10 @@ import { PlatformSettingsService } from './platform-settings.service';
     // AdminPolicyController's simulation + registry services (moved out of
     // the @Global PolicyModule, #1002).
     AdminPolicyModule,
+    // The scene and belief writers (#1002): AdminScenesController and
+    // SceneMaintenanceService drive them.
+    ScenesModule,
+    BeliefsModule,
   ],
   controllers: [
     AdminResidencyController,
@@ -167,16 +164,10 @@ import { PlatformSettingsService } from './platform-settings.service';
     SegmentBackfillService,
     NameKeyBackfillService,
     StemBackfillService,
-    SceneComposerService,
+    // The scene and belief writers are ScenesModule / BeliefsModule
+    // providers (#1002); the scheduled pass that drives them, segments
+    // included, stays here.
     SceneMaintenanceService,
-    SceneEnricherService,
-    SceneSummaryWorkService,
-    BeliefStatementWorkService,
-    SceneBacklinkService,
-    BeliefPromotionService,
-    SceneEvidenceLinkerService,
-    SceneVersionService,
-    SceneGistEmbeddingService,
     AdminInfraService,
     HealthComponentsService,
     LiveSnapshotService,

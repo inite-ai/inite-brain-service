@@ -19,8 +19,8 @@ import {
   readSceneBaselineRef,
   stampSupersededFrom,
   type BeliefSupersededRef,
-} from '../src/admin/scene-baseline-ref';
-import { baselineRefPayload } from '../src/admin/scene-prediction-baseline';
+} from '../src/scenes/scene-baseline-ref';
+import { baselineRefPayload } from '../src/scenes/scene-prediction-baseline';
 
 /** Legacy-A, produced by the REAL enricher payload builder (#473). */
 const expectation = () =>

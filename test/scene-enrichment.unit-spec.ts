@@ -21,11 +21,11 @@ import {
   SCENE_ENRICHMENT_SYSTEM_V2,
   SCENE_SCORER_LLM_VERSION,
   SCENE_ENRICH_MAX_PER_RUN,
-} from '../src/admin/scene-enricher.service';
-import { SCENE_BASELINE_VERSION } from '../src/admin/scene-prediction-baseline';
-import { matchFactsToScene } from '../src/admin/scene-backlink.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
-import type { SceneVersionService } from '../src/admin/scene-version';
+} from '../src/scenes/scene-enricher.service';
+import { SCENE_BASELINE_VERSION } from '../src/scenes/scene-prediction-baseline';
+import { matchFactsToScene } from '../src/scenes/scene-backlink.service';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import { DEFAULT_CHAT_MODEL } from '../src/ai/openai-client';
 
 const WELL_FORMED = {

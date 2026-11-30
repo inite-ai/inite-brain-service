@@ -18,9 +18,10 @@ import {
   sceneSegmentationEnabled,
   sceneMaintenanceSettleMs,
 } from '../common/scene-flags';
-import { SceneComposerService } from './scene-composer.service';
+import { SceneComposerService } from '../scenes/scene-composer.service';
+import { getActiveRetrievalProfile } from '../search/retrieval-profile';
 import { SegmentComposerService } from './segment-composer.service';
-import { BeliefPromotionService } from './belief-promotion.service';
+import { BeliefPromotionService } from '../beliefs/belief-promotion.service';
 import {
   POST_PASS_KEY,
   emptyBatchOutcome,
@@ -65,6 +66,13 @@ export interface SceneMaintenanceRunResult {
 }
 
 /** Lock key for both the local and the distributed guard. */
+/**
+ * Whether the asking tenant serves the scene lane, read from the request's
+ * stamped retrieval profile (the boot default outside a request). The
+ * composer lives in scenes/, below search/, so its callers hand it this.
+ */
+export const sceneLaneLive = (): boolean => getActiveRetrievalProfile().sceneLane;
+
 const LOCK_KEY = 'scene_maintenance_all';
 
 /**
@@ -300,6 +308,7 @@ export class SceneMaintenanceService {
     // times for no extra output.
     const composed = await this.composer.run(companyId, {
       conversationIds: dirty.map((d) => d.conversationId),
+      sceneLaneLive,
     });
 
     // The raw windows (episode_segment) are the other projection a turn

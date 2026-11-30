@@ -7,9 +7,9 @@
  * the three summary writers are covered in compaction.unit-spec.ts /
  * recompose.unit-spec.ts next to their episode-stamp siblings.
  */
-import { SceneBacklinkService } from '../src/admin/scene-backlink.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
-import type { SceneVersionService } from '../src/admin/scene-version';
+import { SceneBacklinkService } from '../src/scenes/scene-backlink.service';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import { FactResolverService } from '../src/ingest/fact-resolver.service';
 import type { SurrealService } from '../src/db/surreal.service';
 

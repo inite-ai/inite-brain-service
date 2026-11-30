@@ -3,18 +3,18 @@ import { SegmentLaneService } from '../src/synthesize/segment-lane.service';
 import { MentionScanService } from '../src/synthesize/mention-scan.service';
 import { runSegmentLegs } from '../src/search/internals/segment-leg';
 import { SegmentComposerService } from '../src/admin/segment-composer.service';
-import { SceneComposerService } from '../src/admin/scene-composer.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
+import { SceneComposerService } from '../src/scenes/scene-composer.service';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { EmbedderService } from '../src/ai/embedder.service';
 import type { FactEmbeddingService } from '../src/ingest/fact-embedding.service';
 import type { ProjectionRegistryService } from '../src/episodes/projection-registry.service';
-import type { SceneEnricherService } from '../src/admin/scene-enricher.service';
-import type { SceneBacklinkService } from '../src/admin/scene-backlink.service';
-import type { SceneEvidenceLinkerService } from '../src/admin/scene-evidence-linker.service';
-import type { SceneGistEmbeddingService } from '../src/admin/scene-gist-embedding.service';
-import type { SceneVersionService } from '../src/admin/scene-version';
+import type { SceneEnricherService } from '../src/scenes/scene-enricher.service';
+import type { SceneBacklinkService } from '../src/scenes/scene-backlink.service';
+import type { SceneEvidenceLinkerService } from '../src/scenes/scene-evidence-linker.service';
+import type { SceneGistEmbeddingService } from '../src/scenes/scene-gist-embedding.service';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 
 /**
  * Mixed-user scope fence (migration 0117, PRIVACY_SEGMENT_USER_FENCE).

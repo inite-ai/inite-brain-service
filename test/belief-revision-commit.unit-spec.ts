@@ -12,8 +12,8 @@
  * rethrown.
  */
 import type { Logger } from '@nestjs/common';
-import { commitRevision } from '../src/admin/belief-revision';
-import type { BeliefDb, FoldedBelief } from '../src/admin/belief-promotion.service';
+import { commitRevision } from '../src/beliefs/belief-revision';
+import type { BeliefDb, FoldedBelief } from '../src/beliefs/belief-promotion.service';
 
 const belief = (): FoldedBelief => ({
   userId: 'u1',

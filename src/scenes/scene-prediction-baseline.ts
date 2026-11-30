@@ -1,5 +1,5 @@
 import { predicateIdFromFieldName } from '../common/attribute-names';
-import { sceneSingleUser, type PromotableSceneHead } from './belief-promotion.service';
+import { sceneSingleUser, type PromotableSceneHead } from '../beliefs/belief-promotion.service';
 import type { SceneTurnRow } from './scene-segmentation';
 
 /**

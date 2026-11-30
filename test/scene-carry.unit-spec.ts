@@ -3,7 +3,7 @@
  * Before, every settle of a conversation re-enriched its whole history
  * (LLM spend audit, 2026-10-28).
  */
-import { carrySceneEnrichment, sceneMemberHash } from '../src/admin/scene-carry';
+import { carrySceneEnrichment, sceneMemberHash } from '../src/scenes/scene-carry';
 
 const h = sceneMemberHash(['episode:1', 'episode:2']);
 

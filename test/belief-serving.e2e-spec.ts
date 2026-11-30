@@ -32,7 +32,7 @@ import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { mockSynthesizeOpenAi } from './test-doubles';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneVersionService } from '../src/admin/scene-version';
+import { SceneVersionService } from '../src/scenes/scene-version';
 
 // Each test reads what the generator and verifier were given for a query
 // the suite repeats; a cached answer skips both, so the cache is off here.

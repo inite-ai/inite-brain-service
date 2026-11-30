@@ -31,8 +31,8 @@ import {
   promoterVersionFor,
   type PromotableSceneHead,
 } from './belief-scene-selection';
-import { stampSupersededFrom } from './scene-baseline-ref';
-import { SceneVersionService } from './scene-version';
+import { stampSupersededFrom } from '../scenes/scene-baseline-ref';
+import { SceneVersionService } from '../scenes/scene-version';
 import {
   beliefRecordString,
   commitRevision,

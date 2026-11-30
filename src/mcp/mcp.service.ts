@@ -68,12 +68,12 @@ import {
 import { ExtractionWorkService } from '../documents/extraction-work.service';
 import { DreamsWorkService } from '../dreams/dreams-work.service';
 import { FactSourceTurnsService } from '../facts/fact-source-turns.service';
-import { SceneSummaryWorkService } from '../admin/scene-summary-work.service';
+import { SceneSummaryWorkService } from '../scenes/scene-summary-work.service';
 import { FactResolutionService } from '../dreams/fact-resolution.service';
 import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { BeliefLaneService } from '../synthesize/belief-lane.service';
 import { CrossEncoderService } from '../ai/cross-encoder.service';
-import { BeliefStatementWorkService } from '../admin/belief-statement-work.service';
+import { BeliefStatementWorkService } from '../beliefs/belief-statement-work.service';
 import { PredicateSemanticsWorkService } from '../ai/predicate-semantics-work.service';
 
 /**
@@ -184,7 +184,7 @@ export class McpService {
     // The coarse level of profile / timeline: beliefs and scenes.
     @Optional() private readonly beliefsRead?: BeliefsService,
     @Optional() private readonly scenesRead?: ScenesService,
-    // The scene work lives in AdminModule, which imports McpModule:
+    // The harness work services (scenes, beliefs, media, affect) are
     // resolved per call, not injected.
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
@@ -233,7 +233,7 @@ export class McpService {
     };
   }
 
-  /** A harness work service of AdminModule (which imports McpModule), resolved per call. */
+  /** A harness work service of another module, resolved per call. */
   /** The evidence services the media tools read and write with, resolved per call. */
   private mediaDeps(): MediaToolDeps {
     return {

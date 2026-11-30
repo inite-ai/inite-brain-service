@@ -8,7 +8,7 @@
  */
 import type { ConfigService } from '@nestjs/config';
 import type { SurrealService } from '../src/db/surreal.service';
-import type { SceneVersionService } from '../src/admin/scene-version';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import {
   BELIEF_NEGATION_VALUE,
   BELIEF_PROMOTER_VERSION,
@@ -19,7 +19,7 @@ import {
   renderBeliefStatement,
   sceneSingleUser,
   type PromotableSceneHead,
-} from '../src/admin/belief-promotion.service';
+} from '../src/beliefs/belief-promotion.service';
 import { predicateIdFromFieldName } from '../src/common/attribute-names';
 import {
   SUPPORT_EDGE_WRITERS,

@@ -120,7 +120,7 @@ describe('entity-forget scenes cascade (0106)', () => {
     const files = [
       join(__dirname, '..', 'src', 'entities', 'entity-forget.service.ts'),
       join(__dirname, '..', 'src', 'entities', 'user-forget.service.ts'),
-      join(__dirname, '..', 'src', 'admin', 'scene-composer.service.ts'),
+      join(__dirname, '..', 'src', 'scenes', 'scene-composer.service.ts'),
       join(__dirname, '..', 'src', 'documents', 'scene-candidate-writer.service.ts'),
     ];
     for (const file of files) {
