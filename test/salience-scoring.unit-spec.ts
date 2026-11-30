@@ -1,6 +1,6 @@
 import { scoreRows } from '../src/search/internals/scoring';
 import type { FusedRow } from '../src/search/internals/types';
-import { buildDeriverSystem, SALIENCE_GRADING_SYSTEM } from '../src/admin/window-deriver.service';
+import { buildDeriverSystem, SALIENCE_GRADING_SYSTEM } from '../src/derive/window-deriver.service';
 import { resolveExtractionProfile } from '../src/ai/extraction-profile';
 import {
   resolveRetrievalProfile,

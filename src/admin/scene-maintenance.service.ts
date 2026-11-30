@@ -20,7 +20,7 @@ import {
 } from '../common/scene-flags';
 import { SceneComposerService } from '../scenes/scene-composer.service';
 import { getActiveRetrievalProfile } from '../search/retrieval-profile';
-import { SegmentComposerService } from './segment-composer.service';
+import { SegmentComposerService } from '../derive/segment-composer.service';
 import { BeliefPromotionService } from '../beliefs/belief-promotion.service';
 import {
   POST_PASS_KEY,

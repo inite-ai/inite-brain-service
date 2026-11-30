@@ -4,7 +4,7 @@ import {
   renderSegmentText,
   SegmentComposerService,
   SEGMENT_RECORDER,
-} from '../src/admin/segment-composer.service';
+} from '../src/derive/segment-composer.service';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { EmbedderService } from '../src/ai/embedder.service';

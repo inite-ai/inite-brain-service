@@ -32,7 +32,7 @@ import { StringRecordId } from 'surrealdb';
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
-import { newRunToken, promoteStaging, stagingNamespace } from '../src/admin/derive-staging';
+import { newRunToken, promoteStaging, stagingNamespace } from '../src/derive/derive-staging';
 
 const ENTITY_ID = 'knowledge_entity:staleness_evt';
 

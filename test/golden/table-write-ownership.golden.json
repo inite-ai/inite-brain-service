@@ -48,7 +48,7 @@
     "affect"
   ],
   "conversation_digest": [
-    "admin"
+    "derive"
   ],
   "corroborate_checked": [
     "dreams"
@@ -77,7 +77,7 @@
     "ingest"
   ],
   "episode_segment": [
-    "admin",
+    "derive",
     "entities"
   ],
   "episode_subscription": [
@@ -144,6 +144,7 @@
     "admin",
     "code-memory",
     "compaction",
+    "derive",
     "entities",
     "facts",
     "ingest",

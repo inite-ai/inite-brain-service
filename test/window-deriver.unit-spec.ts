@@ -10,7 +10,7 @@ import {
   DERIVER_ASSISTANT_SECTION,
   WINDOW_DERIVER_VERSION,
   type EpisodeRow,
-} from '../src/admin/window-deriver.service';
+} from '../src/derive/window-deriver.service';
 import { chatCallParams, isReasoningModel, offlineServiceTier } from '../src/ai/openai-client';
 import { buildBaseWhere } from '../src/search/internals/where-builder';
 import type { SurrealService } from '../src/db/surreal.service';

@@ -289,7 +289,7 @@ describe('migration 0085 (pairwise closure + competing re-admission)', () => {
 
 describe('window-deriver targeted re-derive (audit F2)', () => {
   it('revives cross-conversation losers before the scoped delete', () => {
-    const src = readFileSync(join(__dirname, '../src/admin/window-deriver.service.ts'), 'utf-8');
+    const src = readFileSync(join(__dirname, '../src/derive/window-deriver.service.ts'), 'utf-8');
     expect(src).toContain('validUntil = priorValidUntil');
     expect(src).toContain('supersededBy IN (');
     expect(src).toContain('source.conversationId != $conv');

@@ -3,7 +3,7 @@ import {
   WindowDeriverService,
   DERIVER_COMPLETION_PROMPT,
   propositionKey,
-} from '../src/admin/window-deriver.service';
+} from '../src/derive/window-deriver.service';
 import { SurrealService } from '../src/db/surreal.service';
 import { FactEmbeddingService } from '../src/ingest/fact-embedding.service';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';

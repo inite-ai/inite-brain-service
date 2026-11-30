@@ -26,11 +26,11 @@ import {
   LANG_HIGH_CONFIDENCE,
   langStampConfidenceGateEnabled,
 } from '../src/ai/locale/language-detector';
-import { buildDerivedRows } from '../src/admin/derive-row-builder';
+import { buildDerivedRows } from '../src/derive/derive-row-builder';
 import { FactResolverService } from '../src/ingest/fact-resolver.service';
 import { MetricsService } from '../src/metrics/metrics.service';
 import type { EpisodeRow } from '../src/episodes/session-window';
-import type { DerivedProposition } from '../src/admin/deriver-client';
+import type { DerivedProposition } from '../src/derive/deriver-client';
 
 // Production turns this switch on; this suite covers the path with it
 // off, and the tests that need it on set it.

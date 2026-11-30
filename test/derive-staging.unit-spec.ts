@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
-import { WindowDeriverService, WINDOW_DERIVER_VERSION } from '../src/admin/window-deriver.service';
+import { WindowDeriverService, WINDOW_DERIVER_VERSION } from '../src/derive/window-deriver.service';
 import {
   STAGING_SUFFIX,
   acquireDeriveLease,
@@ -8,7 +8,7 @@ import {
   promoteStaging,
   stagingNamespace,
   sweepStagingRows,
-} from '../src/admin/derive-staging';
+} from '../src/derive/derive-staging';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { FactEmbeddingService } from '../src/ingest/fact-embedding.service';
 import type { LeaderLeaseService } from '../src/jobs/leader-lease.service';

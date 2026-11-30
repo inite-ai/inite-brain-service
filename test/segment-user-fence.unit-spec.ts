@@ -2,7 +2,7 @@ import { segmentUserGate } from '../src/auth/segment-scope';
 import { SegmentLaneService } from '../src/synthesize/segment-lane.service';
 import { MentionScanService } from '../src/synthesize/mention-scan.service';
 import { runSegmentLegs } from '../src/search/internals/segment-leg';
-import { SegmentComposerService } from '../src/admin/segment-composer.service';
+import { SegmentComposerService } from '../src/derive/segment-composer.service';
 import { SceneComposerService } from '../src/scenes/scene-composer.service';
 import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
 import { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';

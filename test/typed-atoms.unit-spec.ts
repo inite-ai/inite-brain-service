@@ -1,4 +1,8 @@
-import { buildDeriverSystem, DERIVER_TYPED_SECTION, TYPED_ATOM_KINDS } from './deriver-client';
+import {
+  buildDeriverSystem,
+  DERIVER_TYPED_SECTION,
+  TYPED_ATOM_KINDS,
+} from '../src/derive/deriver-client';
 
 describe('DERIVER_TYPED_ATOMS (multiworld §10 — typed single-pass derive)', () => {
   it('system prompt gains the atom-types section only under the flag', () => {
