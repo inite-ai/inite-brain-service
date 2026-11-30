@@ -1,7 +1,7 @@
 import { Controller, Get, HttpCode, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { HealthService } from './health.service';
-import { SERVICE_VERSION } from './service-version';
+import { SERVICE_VERSION } from '../common/service-version';
 
 /**
  * Liveness and readiness, exempt from rate limiting.

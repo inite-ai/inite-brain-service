@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MetricsService } from '../src/metrics/metrics.service';
-import { CapabilityProbeService } from '../src/metrics/capability-probe.service';
+import { CapabilityProbeService } from '../src/health/capability-probe.service';
 import {
   CAPABILITY_COVERAGE,
   CAPABILITY_NAMES,
@@ -590,7 +590,7 @@ describe('capability coverage gate', () => {
    * measurements next to the checks (`ReadinessDetail`) are not gates and
    * are not enumerated here.
    */
-  const health = readFileSync(join(__dirname, '..', 'src', 'common', 'health.service.ts'), 'utf8');
+  const health = readFileSync(join(__dirname, '..', 'src', 'health', 'health.service.ts'), 'utf8');
 
   function readinessChecks(): string[] {
     const block = /export interface ReadinessChecks \{([\s\S]*?)\n\}/.exec(health);

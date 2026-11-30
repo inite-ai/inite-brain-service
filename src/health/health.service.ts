@@ -1,7 +1,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { SurrealService } from '../db/surreal.service';
 import { EmbedderService, type EmbedderWarmupStatus } from '../ai/embedder.service';
-import { evidenceStorageScheme } from './evidence-flags';
+import { evidenceStorageScheme } from '../common/evidence-flags';
 import {
   EVIDENCE_STORAGE_ADAPTERS,
   type EvidenceStorageRegistry,

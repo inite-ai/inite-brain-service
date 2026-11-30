@@ -16,8 +16,8 @@ import {
   evidenceStorageScheme,
   validateEvidenceStorageEnv,
 } from '../src/common/evidence-flags';
-import { HealthService } from '../src/common/health.service';
-import { CapabilityProbeService } from '../src/metrics/capability-probe.service';
+import { HealthService } from '../src/health/health.service';
+import { CapabilityProbeService } from '../src/health/capability-probe.service';
 import { MetricsService } from '../src/metrics/metrics.service';
 import { FsEvidenceStorageAdapter } from '../src/evidence/storage/fs-storage.adapter';
 import { parseS3StorageRef } from '../src/evidence/storage/s3-storage.adapter';

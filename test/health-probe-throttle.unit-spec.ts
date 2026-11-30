@@ -9,7 +9,7 @@
  * the container.
  */
 import { THROTTLER_SKIP } from '@nestjs/throttler/dist/throttler.constants';
-import { HealthController } from '../src/common/health.controller';
+import { HealthController } from '../src/health/health.controller';
 
 describe('health probes and the throttler', () => {
   it('exempts the whole controller, so liveness and readiness both answer under load', () => {

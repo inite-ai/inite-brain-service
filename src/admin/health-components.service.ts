@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { envFlagNotDisabled } from '../common/env-validation';
-import { HealthService, type ReadinessReport } from '../common/health.service';
+import { HealthService, type ReadinessReport } from '../health/health.service';
 import type { WarmupStatus } from '../common/warmup-status';
 import { EmbedderService } from '../ai/embedder.service';
-import { CapabilityProbeService, type LastProbeReport } from '../metrics/capability-probe.service';
+import { CapabilityProbeService, type LastProbeReport } from '../health/capability-probe.service';
 import { isConclusive } from '../metrics/capability-probe';
 import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { ChangefeedConsumerService } from '../audit/changefeed-consumer.service';

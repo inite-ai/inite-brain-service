@@ -1,6 +1,5 @@
 import { Module } from '@nestjs/common';
 import { DATA_MIGRATIONS, type DataMigration } from './data-migration';
-import { DataMigrationRunnerService } from './data-migration-runner.service';
 import { EdgeResolutionCheckedMigration } from './edge-resolution-checked.migration';
 import { EdgeValidFromCreatedMigration } from './edge-valid-from-created.migration';
 import { EdgeValidUntilFromInvalidatedMigration } from './edge-valid-until-from-invalidated.migration';
@@ -11,6 +10,9 @@ import { EdgeValidUntilFromInvalidatedMigration } from './edge-valid-until-from-
  * (usually extending IdBatchMigration), listed as a provider and in the
  * DATA_MIGRATIONS `inject` below — the runner never names one. The order
  * of `inject` is the run order within a tenant.
+ *
+ * The runner that executes them is a background job and lives in jobs/
+ * (DataMigrationRunnerModule): db/ ranks below auth/ and jobs/ (#1002).
  */
 @Module({
   providers: [
@@ -28,8 +30,7 @@ import { EdgeValidUntilFromInvalidatedMigration } from './edge-valid-until-from-
         EdgeValidFromCreatedMigration,
       ],
     },
-    DataMigrationRunnerService,
   ],
-  exports: [DataMigrationRunnerService],
+  exports: [DATA_MIGRATIONS],
 })
 export class DataMigrationsModule {}

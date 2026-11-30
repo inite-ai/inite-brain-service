@@ -9,7 +9,7 @@ import {
 import { SurrealService } from '../db/surreal.service';
 import { ApiKeyService } from '../auth/api-key.service';
 import { EmbedderService } from '../ai/embedder.service';
-import { MetricsService } from './metrics.service';
+import { MetricsService } from '../metrics/metrics.service';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { evidenceStorageScheme } from '../common/evidence-flags';
 import {
@@ -23,7 +23,7 @@ import {
   probeErrorDetail,
   type CapabilityName,
   type ProbeReport,
-} from './capability-probe';
+} from '../metrics/capability-probe';
 
 /** The last thing the probe saw for one capability, for the health surfaces. */
 export interface LastProbeReport extends ProbeReport {

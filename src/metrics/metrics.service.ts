@@ -136,7 +136,7 @@ export class MetricsService implements OnModuleInit {
     registers: [this.registry],
   });
 
-  // ── Capability probes (src/metrics/capability-probe.service.ts) ──────
+  // ── Capability probes (src/health/capability-probe.service.ts) ──────
   // The ACTIVE signal for "the service reports healthy while a whole
   // capability is dead" — the class behind #502 (scoped pool anonymous
   // after ~59 min, /health green), #503 (/ready green through embedder

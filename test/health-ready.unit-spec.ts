@@ -11,8 +11,8 @@
  * making /health (== /ready) flap on cold boot. Now warmup is fire-
  * and-forget; /ready waits on isReady() instead.
  */
-import { HealthController } from '../src/common/health.controller';
-import { HealthService } from '../src/common/health.service';
+import { HealthController } from '../src/health/health.controller';
+import { HealthService } from '../src/health/health.service';
 import { ServiceUnavailableException } from '@nestjs/common';
 
 /** The HealthService the controller was built with — the shutdown flag lives there. */
