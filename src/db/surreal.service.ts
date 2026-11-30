@@ -27,6 +27,8 @@ import { SESSION_REAUTH_MARGIN_MS, SurrealSessionKeeper } from './session-keeper
 import { envFlagNotDisabled } from '../common/env-validation';
 import { getPolicyContext } from '../common/request-context';
 import { compileDenyPushdown } from '../policy/db-fence';
+import { connState, type ScopedBindings } from './pooled-conn-state';
+import { withTenantLease, type OpenedConn } from './tenant-lease';
 
 // Re-export the error-classification + retry helpers from their dedicated
 // module so existing `from './surreal.service'` import sites keep working.
@@ -63,8 +65,10 @@ export interface SurrealServiceOptions {
  * because B's `use()` ran between A's `use()` and A's query.
  *
  * Each request acquires an idle connection, switches it to its tenant's
- * database, runs its query, and releases. Connections are never shared
- * mid-flight, so the `use()` state is stable for the duration of `fn`.
+ * database, runs its query, and releases. A connection is shared mid-flight
+ * only by scopes of the SAME request with the same tenant, role and caller
+ * bindings (tenant-lease.ts), so the `use()` state is the same for every
+ * sharer and stable for the duration of `fn`.
  *
  * Tenancy: NS=brain, DB=co_<companyId>. Cross-tenant queries are
  * physically impossible from outside `withCompany`.
@@ -207,17 +211,35 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
    * why writes never showed the expiry bug, at the KDF's cost on every
    * query); the scoped pool skipped the liveness probe. Returns the
    * connection to use — callers MUST use the returned reference.
+   *
+   * #1001: step 1's probe is skipped when the connection's last observed
+   * round trip succeeded under `PROBE_FRESH_MS` ago (pooled-conn-state.ts).
+   * Only round trips this service made count (probe, signin, USE, LET) —
+   * not a callback returning normally, which may have swallowed a DB error.
+   * A signin or any failure forgets the connection's whole state. Readiness
+   * passes `forceProbe`: its whole point is the authorization-gated call.
    */
-  private async ensureSession(conn: Surreal, role: PoolRole): Promise<Surreal> {
+  private async ensureSession(
+    conn: Surreal,
+    role: PoolRole,
+    opts?: { forceProbe?: boolean },
+  ): Promise<Surreal> {
     const keeper = role === 'root' ? this.rootSessions : this.scopedSessions;
+    const state = connState(conn);
     try {
       if (conn.isConnected && conn.accessToken && !keeper.needsSignin(conn)) {
-        await withTimeout(conn.query('RETURN 1'), SESSION_PROBE_TIMEOUT_MS, `${role} probe`);
+        if (opts?.forceProbe || !state.probeIsFresh()) {
+          await withTimeout(conn.query('RETURN 1'), SESSION_PROBE_TIMEOUT_MS, `${role} probe`);
+          state.markOk();
+        }
       } else {
+        state.invalidate();
         await this.signin(conn, role);
+        state.markOk();
       }
       return conn;
     } catch (e) {
+      state.invalidate();
       this.logger.warn(
         `${role} session check failed (${(e as Error).message?.slice(0, 120)}) — rebuilding conn`,
       );
@@ -226,6 +248,7 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     try {
       await withTimeout(fresh.connect(this.surrealUrl), 5000, 'connect');
       await this.signin(fresh, role);
+      connState(fresh).markOk();
     } catch (rebuildErr) {
       await withTimeout(fresh.close(), 1000, 'close').catch(() => undefined);
       throw rebuildErr;
@@ -439,7 +462,7 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     try {
       // ensureSession already ran the authorization-gated probe (or a fresh
       // signin) on this connection — that IS the readiness check.
-      conn = await this.ensureSession(conn, 'scoped');
+      conn = await this.ensureSession(conn, 'scoped', { forceProbe: true });
       return true;
     } catch {
       return false;
@@ -473,19 +496,49 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     // as long as the wait lasts, which is how one cold tenant used to
     // exhaust the pool for the whole process.
     await this.ensureSchema(database);
+    // One connection per (tenant, role) for the whole request — nested and
+    // concurrent scopes share it (tenant-lease.ts). The work inside runs for
+    // this tenant (tenant-context.ts): a model call it makes is charged to it.
+    return withTenantLease(
+      { role: 'root', companyId },
+      () => this.openRoot(database),
+      (conn) => runWithTenant(companyId, () => fn(conn)),
+    );
+  }
+
+  /**
+   * Acquire a root connection ready for `database`. On failure the slot goes
+   * straight back with its remembered state forgotten.
+   */
+  private async openRoot(database: string, bindings?: ScopedBindings): Promise<OpenedConn> {
     let conn = await this.acquireRoot();
     try {
       // ensureSession may hand back a rebuilt connection — always use the
       // returned reference.
       conn = await this.ensureSession(conn, 'root');
-      await conn.use({ namespace: this.namespace, database });
-      // The work inside runs for this tenant (tenant-context.ts): a model
-      // call it makes is charged to it.
-      const live = conn;
-      return await runWithTenant(companyId, () => fn(live));
-    } finally {
+      await this.selectDatabase(conn, database);
+      if (bindings) await this.bindCaller(conn, bindings);
+    } catch (e) {
+      connState(conn).invalidate();
       this.releaseRoot(conn);
+      throw e;
     }
+    const live = conn;
+    return { conn: live, release: () => this.releaseRoot(live) };
+  }
+
+  /** Same as openRoot on the scoped pool; acquireScoped already fails closed. */
+  private async openScoped(database: string, bindings: ScopedBindings): Promise<OpenedConn> {
+    const conn = await this.acquireScoped();
+    try {
+      await this.selectDatabase(conn, database);
+      await this.bindCaller(conn, bindings);
+    } catch (e) {
+      connState(conn).invalidate();
+      this.releaseScoped(conn);
+      throw e;
+    }
+    return { conn, release: () => this.releaseScoped(conn) };
   }
 
   /**
@@ -507,8 +560,11 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     let conn = await this.acquireRoot();
     try {
       conn = await this.ensureSession(conn, 'root');
-      await conn.use({ namespace: this.namespace, database });
+      await this.selectDatabase(conn, database);
       return await fn(conn);
+    } catch (e) {
+      connState(conn).invalidate();
+      throw e;
     } finally {
       this.releaseRoot(conn);
     }
@@ -536,16 +592,6 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     scopes: readonly string[],
     fn: (db: Surreal) => Promise<T>,
   ): Promise<T> {
-    if (!this.scopedEnabled) {
-      // Soft fallback: route to root pool but still set $caller_scopes
-      // so any defensive PERMISSIONS clauses checking it behave as if
-      // the scope binding was honoured. Root will bypass PERMISSIONS,
-      // so the actual gate is the app-layer filter.
-      return this.withCompany(companyId, async (db) => {
-        await db.query(`LET $caller_scopes = $scopes`, { scopes: [...scopes] });
-        return fn(db);
-      });
-    }
     // ABAC DB fence (migration 0057, flag default off): compile the
     // request's pushdown-safe deny rules off the AsyncLocalStorage policy
     // context and bind them for the knowledge_fact field PERMISSIONS. NOTE
@@ -561,27 +607,24 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     }
     await this.residency.assert(companyId);
     const database = `co_${companyId}`;
-    // Before the scoped pool, for the reason spelled out in withCompany:
-    // schema apply never runs on the caller's connection anyway, and a
-    // pool slot held across it blocks every other scoped read.
+    // Before the pool, for the reason spelled out in withCompany: schema
+    // apply never runs on the caller's connection anyway, and a pool slot
+    // held across it blocks every other read.
     await this.ensureSchema(database);
-    const conn = await this.acquireScoped();
-    try {
-      await conn.use({ namespace: this.namespace, database });
-      // Bind scopes + policy-deny for this request. The variables live
-      // until the next LET on this connection — releasing back to the
-      // pool doesn't reset them, but the next withScopedCompany call
-      // overwrites BOTH before the user-fn runs, so cross-request
-      // contamination is impossible ($caller_policy_deny is always
-      // re-bound, [] when the fence is off or no rules push down).
-      await conn.query(`LET $caller_scopes = $scopes; LET $caller_policy_deny = $policyDeny`, {
-        scopes: [...scopes],
-        policyDeny,
-      });
-      return await runWithTenant(companyId, () => fn(conn));
-    } finally {
-      this.releaseScoped(conn);
-    }
+    const bindings: ScopedBindings = { scopes, policyDeny };
+    // The bindings are part of the lease key: two credentials in one request
+    // never share a connection, so neither runs under the other's binding.
+    // With the scoped pool disabled this runs on the root pool, still bound
+    // (identical effective enforcement: root bypasses PERMISSIONS, the
+    // app-layer filter is the gate either way).
+    return withTenantLease(
+      { role: this.scopedEnabled ? 'scoped' : 'root', companyId, bindings },
+      () =>
+        this.scopedEnabled
+          ? this.openScoped(database, bindings)
+          : this.openRoot(database, bindings),
+      (conn) => runWithTenant(companyId, () => fn(conn)),
+    );
   }
 
   /**
@@ -596,14 +639,54 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     let conn = await this.acquireRoot();
     try {
       conn = await this.ensureSession(conn, 'root');
-      await conn.use({ namespace: this.namespace, database });
+      await this.selectDatabase(conn, database);
       await conn.query(`REMOVE DATABASE ${database};`);
       this.knownDatabases.delete(database);
       this.migrationBackoff.forget(database);
       this.logger.warn(`Dropped database ${this.namespace}/${database}`);
+    } catch (e) {
+      connState(conn).invalidate();
+      throw e;
     } finally {
+      // The selected database no longer exists.
+      connState(conn).forgetSelection();
       this.releaseRoot(conn);
     }
+  }
+
+  /**
+   * Point `conn` at `ns/database`, skipping the `USE` round trip when the
+   * connection already has exactly that selected (#1001, pooled-conn-state.ts).
+   * The selection is forgotten BEFORE the call, so a `use()` that fails
+   * half-way can never leave a stale "already selected" behind.
+   */
+  private async selectDatabase(conn: Surreal, database: string): Promise<void> {
+    const state = connState(conn);
+    if (state.isSelected(conn, this.namespace, database)) return;
+    state.forgetSelection();
+    await conn.use({ namespace: this.namespace, database });
+    state.recordSelected(this.namespace, database);
+    state.markOk();
+  }
+
+  /**
+   * Bind the caller's scopes + policy-deny on a scoped connection. Skipped
+   * only when the connection holds these exact values (full structural
+   * compare — never a hash or a reference, so two callers cannot alias).
+   * Any other value re-binds BOTH variables ($caller_policy_deny is always
+   * bound, [] when the fence is off or no rules push down), and any error on
+   * the connection forgets the record, so the next caller re-binds too.
+   */
+  private async bindCaller(conn: Surreal, bindings: ScopedBindings): Promise<void> {
+    const state = connState(conn);
+    if (state.holdsBindings(bindings)) return;
+    state.forgetBindings();
+    await conn.query(`LET $caller_scopes = $scopes; LET $caller_policy_deny = $policyDeny`, {
+      scopes: [...bindings.scopes],
+      policyDeny: bindings.policyDeny,
+    });
+    state.recordBindings(bindings);
+    state.markOk();
   }
 
   /** Test-only: stats for monitoring tests / debugging. */
@@ -863,7 +946,12 @@ export class SurrealService implements OnModuleInit, OnApplicationShutdown {
     try {
       conn = await this.ensureSession(conn, 'root');
       return await readMigrationLedgerIds(conn, this.namespace, `co_${companyId}`);
+    } catch (e) {
+      connState(conn).invalidate();
+      throw e;
     } finally {
+      // The ledger read switches NS/DB itself, outside selectDatabase.
+      connState(conn).forgetSelection();
       this.releaseRoot(conn);
     }
   }

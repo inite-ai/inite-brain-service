@@ -10,7 +10,7 @@ import { withSpan } from '../common/tracing';
 import { SUMMARY_GENERATOR } from '../compaction/compaction.service';
 import type { FactToSummarize, SummaryGenerator } from '../compaction/summary-generator';
 import { labelPropagationFromEdges } from './label-propagation';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
 

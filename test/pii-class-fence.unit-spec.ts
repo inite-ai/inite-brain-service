@@ -12,7 +12,7 @@ import {
 } from '../src/ai/predicate-registry-internals/types';
 import { deserializeFromRow } from '../src/ai/predicate-registry-internals/db-mapping';
 import { makeRowPolicyFilter } from '../src/policy/row-filter';
-import { policyFor } from '../src/ingest/conflict-resolver';
+import { policyFor } from '../src/ai/predicate-policy';
 import { beliefClassReadable } from '../src/beliefs/beliefs.service';
 import { RELATIONSHIP_PACK } from '../src/ai/domain-packs/relationship.pack';
 

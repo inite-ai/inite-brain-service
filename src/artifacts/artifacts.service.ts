@@ -13,7 +13,7 @@ import {
   queryRows,
   queryFirst,
 } from '../db/surreal.service';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import type { FactSource } from '../ingest/dto/ingest-fact.dto';
 import { BrainScope } from '../auth/api-key.types';
 import { scopeFenceSql } from '../auth/scope-visibility';

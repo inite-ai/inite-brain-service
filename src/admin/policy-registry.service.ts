@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import { PII_CLASSES } from '../ai/predicate-registry-internals/types';
 import { SourcesService } from '../sources/sources.service';
-import { ACTIONS, ActionFamily } from './action-registry';
-import { POLICY_ATTRIBUTES, PolicyMacro, POLICY_MACROS } from './policy.types';
+import { ACTIONS, ActionFamily } from '../policy/action-registry';
+import { POLICY_ATTRIBUTES, PolicyMacro, POLICY_MACROS } from '../policy/policy.types';
 
 export interface PolicyRegistryPayload {
   actions: Array<{

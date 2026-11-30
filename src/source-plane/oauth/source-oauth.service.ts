@@ -6,7 +6,7 @@ import type {
   SourceOAuthProviderState,
 } from '../../contracts/source-plane/source-plane.schema';
 import { SurrealService, queryFirst, queryRows } from '../../db/surreal.service';
-import { idTailOf } from '../../ingest/ingest-utils';
+import { idTailOf } from '../../common/record-ref';
 import { safeFetch } from '../connectors/safe-fetch';
 import {
   CredentialCipherError,

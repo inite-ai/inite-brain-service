@@ -435,7 +435,7 @@ security hole:
   match — so cues are what makes a pack visible to conversational memory.
 - **Belief promotion of pack deltas**
   (`src/episodes/pack-scene-projection.ts` →
-  `src/admin/belief-promotion.service.ts`) — a projected `state_delta`,
+  `src/beliefs/belief-promotion.service.ts`) — a projected `state_delta`,
   from EITHER producer, carries `field` =
   `<packId>__<stateModel.field ?? stateModel.id>` alongside its
   `stateModelId`, and under `SCENES_PACK_DELTA_PROMOTION` the belief pass

@@ -20,7 +20,7 @@
  * `_registeredTools` (a record keyed by tool name). We cast to read
  * it for the test only — production code never touches it.
  */
-import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import { ACTIONS } from '../src/policy/action-registry';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BrainScope } from '../src/auth/api-key.types';
@@ -38,27 +38,7 @@ function buildWithScopes(
   scopes: BrainScope[],
   reader: object = stubPackToolsReader,
 ): Promise<McpServer> {
-  const svc = new McpService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubEmbedder as never,
-    {} as never,
-    {} as never, // feedback
-    {} as never, // policyGate — unused without a policy context
-    reader as never,
-    {} as never, // packToolProxy — no external tools in these fixtures
-  );
+  const svc = mcpServiceWith({ embedder: stubEmbedder, packToolsReader: reader });
   return svc.buildServer('co_test', scopes);
 }
 
@@ -243,27 +223,7 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
 
 describe('McpService.health — unauthenticated probe payload', () => {
   it('returns ok, version, the read-baseline tools, and embedder hint', () => {
-    const svc = new McpService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      stubEmbedder as never,
-      {} as never,
-      {} as never, // feedback
-      {} as never, // policyGate — unused without a policy context
-      stubPackToolsReader as never,
-      {} as never, // packToolProxy
-    );
+    const svc = mcpServiceWith({ embedder: stubEmbedder, packToolsReader: stubPackToolsReader });
     const health = svc.health();
     expect(health.ok).toBe(true);
     expect(health.version).toMatch(/^\d+\.\d+\.\d+$/);

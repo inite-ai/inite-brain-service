@@ -15,6 +15,7 @@
  */
 import { ForbiddenException } from '@nestjs/common';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type {
   ToolObservationInput,
@@ -49,29 +50,7 @@ const stubPolicyGate = {
 };
 
 function svcWith(recorder?: ToolObservationService): McpService {
-  return new McpService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubPolicyGate as never,
-    {} as never,
-    {} as never,
-    undefined, // metrics
-    recorder as never,
-  );
+  return mcpServiceWith({ policyGate: stubPolicyGate, toolObservations: recorder });
 }
 
 /** Apply the exact buildServer patch sequence, then register one tool. */
@@ -186,29 +165,12 @@ describe('MCP tool-observation wrapper ordering', () => {
       };
       const stubReader = { isActive: async () => false, installedPackTools: async () => [] };
       const build = () =>
-        new McpService(
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          {} as never,
-          stubEmbedder as never,
-          {} as never,
-          {} as never,
-          stubPolicyGate as never,
-          stubReader as never,
-          {} as never,
-          undefined,
-          stubRecorder as never,
-        ).buildServer('co_obs', []);
+        mcpServiceWith({
+          embedder: stubEmbedder,
+          policyGate: stubPolicyGate,
+          packToolsReader: stubReader,
+          toolObservations: stubRecorder,
+        }).buildServer('co_obs', []);
       process.env.TOOL_OBSERVATIONS_ENABLED = '0';
       await build();
       expect(applied).toEqual([]);

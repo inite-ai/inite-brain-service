@@ -6,7 +6,7 @@ import {
   activeFactWhere,
 } from '../src/entities/entity-read.helpers';
 import { makeRowPolicyFilter } from '../src/policy/row-filter';
-import { PREDICATE_POLICIES } from '../src/ingest/conflict-resolver';
+import { PREDICATE_POLICIES } from '../src/ai/predicate-policy';
 import { BrainScope } from '../src/auth/api-key.types';
 
 const PII: BrainScope = 'brain:read_pii';

@@ -3,8 +3,8 @@ import { Throttle } from '@nestjs/throttler';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { PolicyKeysService } from '../policy/policy-keys.service';
-import { PolicyRegistryService } from '../policy/policy-registry.service';
-import { PolicySimulationService, SimulationSubject } from '../policy/policy-simulation.service';
+import { PolicyRegistryService } from './policy-registry.service';
+import { PolicySimulationService, SimulationSubject } from './policy-simulation.service';
 import type {
   PolicyRegistryResponse,
   PreviewRuleResponse,

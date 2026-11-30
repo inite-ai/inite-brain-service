@@ -9,10 +9,11 @@ import {
   createOpenAiClient,
 } from '../ai/openai-client';
 import { Semaphore } from '../common/semaphore';
+import { cosineOrNull } from '../common/vector-math';
 import { withGenAiCall } from '../common/gen-ai-observability';
 import { MetricsService } from '../metrics/metrics.service';
 import { withSpan } from '../common/tracing';
-import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
+import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
 import { serverModelsRefused } from '../common/model-source';
@@ -560,19 +561,10 @@ function intervalsOverlap(
   return aFrom < bUntil && bFrom < aUntil;
 }
 
+/** Cosine, or -1 for a pair with no comparable vectors (missing, empty,
+ *  different widths, zero magnitude), so it fails the threshold even when
+ *  an operator sets it to 0. */
 function cosine(a: number[], b: number[]): number {
-  if (!a?.length || !b?.length || a.length !== b.length) return -1;
-  let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length; i++) {
-    // a.length === b.length (checked above) ⇒ both indices are in-bounds.
-    const ai = a[i]!;
-    const bi = b[i]!;
-    dot += ai * bi;
-    na += ai * ai;
-    nb += bi * bi;
-  }
-  if (na === 0 || nb === 0) return -1;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+  if (!a?.length || !b?.length) return -1;
+  return cosineOrNull(a, b) ?? -1;
 }

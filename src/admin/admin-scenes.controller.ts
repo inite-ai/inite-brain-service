@@ -21,15 +21,19 @@ import {
   sceneLlmEnrichmentEnabled,
   sceneSegmentationEnabled,
 } from '../common/scene-flags';
-import { SceneComposerService, SceneRunResult } from './scene-composer.service';
-import { SceneEnricherService, SceneEnrichResult } from './scene-enricher.service';
-import { SceneBacklinkService, SceneBacklinkResult } from './scene-backlink.service';
-import { BeliefPromotionService, BeliefPromotionResult } from './belief-promotion.service';
+import { SceneComposerService, SceneRunResult } from '../scenes/scene-composer.service';
+import { sceneLaneLive } from './scene-maintenance.service';
+import { SceneEnricherService, SceneEnrichResult } from '../scenes/scene-enricher.service';
+import { SceneBacklinkService, SceneBacklinkResult } from '../scenes/scene-backlink.service';
+import { BeliefPromotionService, BeliefPromotionResult } from '../beliefs/belief-promotion.service';
 import {
   SceneEvidenceLinkerService,
   SceneEvidenceLinkResult,
-} from './scene-evidence-linker.service';
-import { SceneGistEmbeddingService, SceneGistEmbedResult } from './scene-gist-embedding.service';
+} from '../scenes/scene-evidence-linker.service';
+import {
+  SceneGistEmbeddingService,
+  SceneGistEmbedResult,
+} from '../scenes/scene-gist-embedding.service';
 import { parseBatchKeys } from '../common/batch-outcome';
 
 /** Retry-selector belt: conversation ids, bounded like the nightly page. */
@@ -128,10 +132,14 @@ export class AdminScenesController {
       throw new BadRequestException('pass either conversationId or keys, not both');
     }
     const tenant = this.resolveTenant(req, body.tenant);
-    if (keys !== undefined) return this.composer.run(tenant, { conversationIds: keys });
+    if (keys !== undefined) {
+      return this.composer.run(tenant, { conversationIds: keys, sceneLaneLive });
+    }
     return this.composer.run(
       tenant,
-      body.conversationId !== undefined ? { conversationId: body.conversationId } : {},
+      body.conversationId !== undefined
+        ? { conversationId: body.conversationId, sceneLaneLive }
+        : { sceneLaneLive },
     );
   }
 

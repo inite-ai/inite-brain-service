@@ -27,7 +27,7 @@ import {
   serializeForInsert,
 } from '../src/ai/predicate-registry-internals/db-mapping';
 import type { PredicateDefinition } from '../src/ai/predicate-registry-internals/types';
-import { policyFor } from '../src/ingest/conflict-resolver';
+import { policyFor } from '../src/ai/predicate-policy';
 import type OpenAI from 'openai';
 
 const cite = (predicate: string, factId = `knowledge_fact:${predicate}`): Citation => ({

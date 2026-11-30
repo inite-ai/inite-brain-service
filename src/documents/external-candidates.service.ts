@@ -8,7 +8,7 @@ import {
 import { IndexerRouterService } from '../indexers/indexer-router.service';
 import { classifyEntityType, parseEventTime } from '../ai/extractor-internals/grounding';
 import { PACK_NAMESPACE_SEP } from '../ai/domain-packs/manifest';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { RETRACT_ADMIN_PREDICATES } from '../facts/facts.service';
 import { envFlagEnabled, envFlagNotDisabled } from '../common/env-validation';
 import {

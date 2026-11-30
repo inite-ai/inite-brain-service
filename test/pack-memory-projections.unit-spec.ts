@@ -14,7 +14,7 @@ import {
   PACK_SCENE_PROJECTOR,
 } from '../src/documents/scene-candidate-writer.service';
 import { validateScenes, validateStateDeltas } from '../src/documents/external-candidates.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
 import type { PackMemoryModel } from '../src/ai/domain-packs/manifest';
 import type {
   SubmittedScene,

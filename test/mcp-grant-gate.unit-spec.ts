@@ -6,6 +6,7 @@
  * recorder carries the acting client id. Mirrors mcp-policy-gate spec.
  */
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { registerWriteTools } from '../src/mcp/write-tools';
 import { resolveToolProfile } from '../src/mcp/tool-profiles';
@@ -23,27 +24,11 @@ const stubPolicyGate = {
 const stubPackToolsReader = { isActive: async () => false, installedPackTools: async () => [] };
 
 function service(): McpService {
-  return new McpService(
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    stubEmbedder as never,
-    {} as never,
-    {} as never,
-    stubPolicyGate as never,
-    stubPackToolsReader as never,
-    {} as never,
-  );
+  return mcpServiceWith({
+    embedder: stubEmbedder,
+    policyGate: stubPolicyGate,
+    packToolsReader: stubPackToolsReader,
+  });
 }
 
 function build(opts: { mcpGrantedActions?: string[]; policy?: PolicyContext }): Promise<McpServer> {

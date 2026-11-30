@@ -7,7 +7,7 @@ import { spaceStamp } from '../ai/embedder/embedding-space';
 import { scopeForUser, withSourceScope } from '../auth/scope-tags';
 import { privacyComposerUserScopeEnabled } from '../common/privacy-flags';
 import { emptyBatchOutcome, foldBatchOutcome, type BatchOutcome } from '../common/batch-outcome';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 
 /**
  * The shared skeleton of the write-time insight composers (aggregates,

@@ -16,7 +16,7 @@ import {
   WindowDeriverService,
   DeriveRunResult,
   WINDOW_DERIVER_VERSION,
-} from './window-deriver.service';
+} from '../derive/window-deriver.service';
 import { parseBatchKeys } from '../common/batch-outcome';
 
 /** Retry-selector belt: conversation ids. */

@@ -4,7 +4,7 @@ import { SurrealService } from '../db/surreal.service';
 import { evidenceDocumentBridgeEnabled, evidenceMaxBytes } from '../common/evidence-flags';
 import { batchInstructions, workExpiry, workNonce, type HarnessWork } from '../common/harness-work';
 import { mintWorkToken, type MediaTokenPayload } from '../common/harness-work-token';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { JobClaimService } from '../jobs/job-claim.service';
 import type { DomainPackManifest } from '../ai/domain-packs';
 import type { EvidenceModality } from '../common/evidence-taxonomy';

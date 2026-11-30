@@ -1,6 +1,6 @@
 import { leaseName, tenantLeaseName } from '../src/common/lease-name';
 import { tenantLeaseKey } from '../src/common/distributed-lease.guard';
-import { deriveLeaseName } from '../src/admin/derive-staging';
+import { deriveLeaseName } from '../src/derive/derive-staging';
 import { migrationLeaseName } from '../src/db/migration-lock';
 
 const SAFE = /^[a-z0-9_]+$/;

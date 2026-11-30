@@ -21,7 +21,7 @@ import { DemoPipelineService } from './demo-pipeline.service';
 import { DemoStateService } from './demo-state.service';
 import { DemoChatService } from './demo-chat.service';
 import { rethrowDemoChatError } from './demo-upstream-guard';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import type { SearchHit } from '../search/search.types';
 
 /**

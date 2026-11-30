@@ -16,7 +16,7 @@ import { assertPublicHttpUrl, EgressDeniedError } from '../common/egress-guard';
 import { sourceEgressAllowPrivate } from '../common/source-plane-flags';
 import { scopeForUser } from '../auth/scope-tags';
 import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { SourcesService } from '../sources/sources.service';
 import type { SourceType } from '../contracts/sources/sources.schema';
 import {

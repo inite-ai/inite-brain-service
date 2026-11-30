@@ -11,9 +11,9 @@
 import {
   SceneEvidenceLinkerService,
   evidenceLinkTargets,
-} from '../src/admin/scene-evidence-linker.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
-import type { SceneVersionService } from '../src/admin/scene-version';
+} from '../src/scenes/scene-evidence-linker.service';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import type { SurrealService } from '../src/db/surreal.service';
 
 interface QueryCall {

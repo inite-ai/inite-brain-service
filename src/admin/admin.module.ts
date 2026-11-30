@@ -36,6 +36,7 @@ import { ThrottlerObservabilityInterceptor } from './throttler-observability.int
 import { AdminPacksController } from './admin-packs.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
 import { AdminPolicyController } from './admin-policy.controller';
+import { AdminPolicyModule } from './admin-policy.module';
 import { AdminPolicyDecisionsController } from './admin-policy-decisions.controller';
 import { AdminMemoryDecisionsController } from './admin-memory-decisions.controller';
 import { MemoryDecisionsReadService } from '../outcomes/memory-decisions-read.service';
@@ -49,24 +50,15 @@ import { AggregateComposerService } from './aggregate-composer.service';
 import { ArcComposerService } from './arc-composer.service';
 import { AdminDeriveController } from './admin-derive.controller';
 import { ProjectionsController } from './projections.controller';
-import { WindowDeriverService } from './window-deriver.service';
 import { AdminSegmentsController } from './admin-segments.controller';
 import { AdminNameKeysController } from './admin-name-keys.controller';
-import { SegmentComposerService } from './segment-composer.service';
 import { SegmentBackfillService } from './segment-backfill.service';
 import { NameKeyBackfillService } from './name-key-backfill.service';
 import { StemBackfillService } from './stem-backfill.service';
 import { AdminScenesController } from './admin-scenes.controller';
-import { SceneComposerService } from './scene-composer.service';
 import { SceneMaintenanceService } from './scene-maintenance.service';
-import { SceneEnricherService } from './scene-enricher.service';
-import { SceneSummaryWorkService } from './scene-summary-work.service';
-import { BeliefStatementWorkService } from './belief-statement-work.service';
-import { SceneBacklinkService } from './scene-backlink.service';
-import { BeliefPromotionService } from './belief-promotion.service';
-import { SceneEvidenceLinkerService } from './scene-evidence-linker.service';
-import { SceneVersionService } from './scene-version';
-import { SceneGistEmbeddingService } from './scene-gist-embedding.service';
+import { ScenesModule } from '../scenes/scenes.module';
+import { BeliefsModule } from '../beliefs/beliefs.module';
 import { HnswMaintenanceService } from './hnsw-maintenance.service';
 import { AdminEntityConsolidationController } from './admin-entity-consolidation.controller';
 import { HnswProvisionService } from './hnsw-provision.service';
@@ -75,6 +67,7 @@ import { CodeMemoryModule } from '../code-memory/code-memory.module';
 import { RegistryModule } from '../registry/registry.module';
 import { IndexersModule } from '../indexers/indexers.module';
 import { McpModule } from '../mcp/mcp.module';
+import { DeriveModule } from '../derive/derive.module';
 import { DomainPackInstallService } from './domain-pack-install.service';
 import { PackEvalService } from './pack-eval.service';
 import { ScenarioRunnerService } from './scenario-runner.service';
@@ -118,6 +111,16 @@ import { PlatformSettingsService } from './platform-settings.service';
     // DomainPackInstallService invalidates the MCP pack-tools reader
     // cache on install/uninstall (PackToolsReaderService export).
     McpModule,
+    // AdminPolicyController's simulation + registry services (moved out of
+    // the @Global PolicyModule, #1002).
+    AdminPolicyModule,
+    // The scene and belief writers (#1002): AdminScenesController and
+    // SceneMaintenanceService drive them.
+    ScenesModule,
+    BeliefsModule,
+    // The window deriver and the segment composer (#1002): the derive and
+    // segment routes and SceneMaintenanceService drive them.
+    DeriveModule,
   ],
   controllers: [
     AdminResidencyController,
@@ -158,21 +161,13 @@ import { PlatformSettingsService } from './platform-settings.service';
     VectorCorpusService,
     AggregateComposerService,
     ArcComposerService,
-    WindowDeriverService,
-    SegmentComposerService,
     SegmentBackfillService,
     NameKeyBackfillService,
     StemBackfillService,
-    SceneComposerService,
+    // The scene and belief writers are ScenesModule / BeliefsModule
+    // providers (#1002); the scheduled pass that drives them, segments
+    // included, stays here.
     SceneMaintenanceService,
-    SceneEnricherService,
-    SceneSummaryWorkService,
-    BeliefStatementWorkService,
-    SceneBacklinkService,
-    BeliefPromotionService,
-    SceneEvidenceLinkerService,
-    SceneVersionService,
-    SceneGistEmbeddingService,
     AdminInfraService,
     HealthComponentsService,
     LiveSnapshotService,

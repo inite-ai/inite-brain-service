@@ -24,9 +24,20 @@
  * is computed here. Same result either way.
  */
 export function cosineSimilarity(a: number[], b: number[], aNorm?: number): number {
-  if (a.length === 0 || b.length === 0) return 0;
-  if (a.length !== b.length) return 0;
-  if (aNorm !== undefined && aNorm === 0) return 0;
+  return cosineOrNull(a, b, aNorm) ?? 0;
+}
+
+/**
+ * `cosineSimilarity` that says "no score" instead of 0 for a pair it cannot
+ * compare: an empty vector, a width mismatch, or a zero magnitude. For a
+ * caller whose threshold an operator sets, where a 0 would pass a
+ * threshold of 0 (the dreams corroboration pass maps null to its own
+ * sentinel, -1). Same formula, same bits.
+ */
+export function cosineOrNull(a: number[], b: number[], aNorm?: number): number | null {
+  if (a.length === 0 || b.length === 0) return null;
+  if (a.length !== b.length) return null;
+  if (aNorm !== undefined && aNorm === 0) return null;
   const len = a.length;
   let dot = 0;
   let na = 0;
@@ -40,7 +51,7 @@ export function cosineSimilarity(a: number[], b: number[], aNorm?: number): numb
     nb += bi * bi;
   }
   const denom = (aNorm ?? Math.sqrt(na)) * Math.sqrt(nb);
-  return denom === 0 ? 0 : dot / denom;
+  return denom === 0 ? null : dot / denom;
 }
 
 /** ‖v‖ — hoist this out of a scoring loop and pass it as `aNorm`. */

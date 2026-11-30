@@ -120,7 +120,7 @@ describe('entity-forget scenes cascade (0106)', () => {
     const files = [
       join(__dirname, '..', 'src', 'entities', 'entity-forget.service.ts'),
       join(__dirname, '..', 'src', 'entities', 'user-forget.service.ts'),
-      join(__dirname, '..', 'src', 'admin', 'scene-composer.service.ts'),
+      join(__dirname, '..', 'src', 'scenes', 'scene-composer.service.ts'),
       join(__dirname, '..', 'src', 'documents', 'scene-candidate-writer.service.ts'),
     ];
     for (const file of files) {
@@ -776,10 +776,10 @@ describe('SurrealDB 3.2.4 DELETE-WHERE planner no-op guards', () => {
     // (conversationId, derivedVersion) is exactly digest_conv_version_idx
     // UNIQUE — the risky compound shape. The version-only DELETEs
     // (second field of the compound, planner cannot use it) stay.
-    const digestPersist = read('admin', 'digest-persist.ts');
+    const digestPersist = read('derive', 'digest-persist.ts');
     expect(digestPersist).not.toMatch(/DELETE conversation_digest\s+WHERE conversationId/);
     expect(digestPersist).toContain('SELECT VALUE id FROM conversation_digest');
-    const staging = read('admin', 'derive-staging.ts');
+    const staging = read('derive', 'derive-staging.ts');
     expect(staging).not.toMatch(
       /DELETE conversation_digest\s+WHERE derivedVersion = \$final AND conversationId/,
     );

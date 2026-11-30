@@ -17,7 +17,7 @@ import {
   scenePredictionBaselineEnabled,
 } from '../common/scene-flags';
 import { type SceneTurnRow } from './scene-segmentation';
-import { sceneSingleUser } from './belief-promotion.service';
+import { sceneSingleUser } from '../beliefs/belief-promotion.service';
 import { selectSceneMentions, stableEntityIds } from './scene-entity-links';
 import {
   baselineRefPayload,
