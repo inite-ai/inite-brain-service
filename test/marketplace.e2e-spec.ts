@@ -206,7 +206,7 @@ describe('registry marketplace (e2e)', () => {
       const product = billing.products.find((p) => p.code === `pack_${PAID_ID}`);
       expect(product).toBeDefined();
       expect(product!.metadata).toEqual({
-        entitlements: [`domain_pack:${PAID_ID}`],
+        entitlements: [`brain:domain_pack:${PAID_ID}`],
       });
     });
 

@@ -9,6 +9,7 @@ import { PackPurchaseGateService } from '../src/registry/pack-purchase-gate.serv
 import { BillingRequestError, BillingUnavailableError } from '../src/billing/billing-errors';
 import type { RegistryMetaService } from '../src/registry/registry-meta.service';
 import type { BillingClientService } from '../src/billing/billing-client.service';
+import { packEntitlementKey, packEntitlementKeys } from '../src/billing/billing-client.service';
 import type { PackMarketplaceMeta } from '../src/registry/marketplace-meta';
 
 function paidMeta(over: Partial<PackMarketplaceMeta> = {}): PackMarketplaceMeta {
@@ -121,5 +122,43 @@ describe('PackPurchaseGateService.assertInstallable', () => {
         entitled: new BillingRequestError(400, 'bad user'),
       }).assertInstallable(install),
     ).rejects.toBeInstanceOf(BadGatewayException);
+  });
+});
+
+describe('the pack key, old and new (billing #311 namespace rule, 30.11.2026)', () => {
+  function heldGate(held: string[]): PackPurchaseGateService {
+    const meta = { getMeta: async () => paidMeta() } as unknown as RegistryMetaService;
+    const billing = {
+      enabled: () => true,
+      hasEntitlement: async ({ key }: { key: string }) => held.includes(key),
+    } as unknown as BillingClientService;
+    return new PackPurchaseGateService(meta, billing);
+  }
+
+  it('sells the pack under brain:domain_pack:<id>', () => {
+    expect(packEntitlementKey('fintech')).toBe('brain:domain_pack:fintech');
+    expect(packEntitlementKeys('fintech')).toEqual([
+      'brain:domain_pack:fintech',
+      'domain_pack:fintech',
+    ]);
+  });
+
+  it('opens the pack for a buyer holding the new key', async () => {
+    await expect(
+      heldGate(['brain:domain_pack:fintech']).assertInstallable(install),
+    ).resolves.toBeUndefined();
+  });
+
+  it('keeps it open for a buyer from before, holding the bare key', async () => {
+    await expect(
+      heldGate(['domain_pack:fintech']).assertInstallable(install),
+    ).resolves.toBeUndefined();
+  });
+
+  it("asks for payment from a company holding neither, or another pack's key", async () => {
+    await expect(heldGate([]).assertInstallable(install)).rejects.toMatchObject({ status: 402 });
+    await expect(
+      heldGate(['brain:domain_pack:other']).assertInstallable(install),
+    ).rejects.toMatchObject({ status: 402 });
   });
 });
