@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { LRUCache } from '../common/lru-cache';
 import { envFlagNotDisabled } from '../common/env-validation';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { SurrealService, queryRows } from '../db/surreal.service';
 import { evaluateRow, toRowView } from './policy-engine';
 import { PolicyContext, PolicyRowView } from './policy.types';

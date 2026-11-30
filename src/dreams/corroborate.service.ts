@@ -12,7 +12,7 @@ import { Semaphore } from '../common/semaphore';
 import { withGenAiCall } from '../common/gen-ai-observability';
 import { MetricsService } from '../metrics/metrics.service';
 import { withSpan } from '../common/tracing';
-import { PREDICATE_POLICIES } from '../ingest/conflict-resolver';
+import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
 import { serverModelsRefused } from '../common/model-source';

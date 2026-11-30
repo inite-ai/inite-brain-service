@@ -12,8 +12,8 @@ import {
 import { AdminKeysController } from '../src/admin/admin-keys.controller';
 import { AdminPolicyController } from '../src/admin/admin-policy.controller';
 import { AdminPolicyDecisionsController } from '../src/admin/admin-policy-decisions.controller';
-import { PolicyRegistryService } from '../src/policy/policy-registry.service';
-import { PolicySimulationService } from '../src/policy/policy-simulation.service';
+import { PolicyRegistryService } from '../src/admin/policy-registry.service';
+import { PolicySimulationService } from '../src/admin/policy-simulation.service';
 import { PolicyDecisionsService } from '../src/policy/policy-decisions.service';
 import type { PolicyKeysService } from '../src/policy/policy-keys.service';
 import type { PredicateRegistryService } from '../src/ai/predicate-registry.service';

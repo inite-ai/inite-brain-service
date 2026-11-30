@@ -11,7 +11,7 @@ import type { SubmitCandidatesDto } from '../../documents/dto/submit-candidates.
 import { ExternalCandidatesService } from '../../documents/external-candidates.service';
 import { retireDroppedClaims } from '../../documents/revision-closure';
 import { RETRACT_ADMIN_PREDICATES } from '../../facts/facts.service';
-import { policyFor } from '../../ingest/conflict-resolver';
+import { policyFor } from '../../ai/predicate-policy';
 import { idTailOf } from '../../ingest/ingest-utils';
 import type { ConnectorConnectionView, ItemDescriptor, RecordEnvelope } from '../connector';
 import {

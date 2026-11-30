@@ -36,6 +36,7 @@ import { ThrottlerObservabilityInterceptor } from './throttler-observability.int
 import { AdminPacksController } from './admin-packs.controller';
 import { AdminPoliciesController } from './admin-policies.controller';
 import { AdminPolicyController } from './admin-policy.controller';
+import { AdminPolicyModule } from './admin-policy.module';
 import { AdminPolicyDecisionsController } from './admin-policy-decisions.controller';
 import { AdminMemoryDecisionsController } from './admin-memory-decisions.controller';
 import { MemoryDecisionsReadService } from '../outcomes/memory-decisions-read.service';
@@ -118,6 +119,9 @@ import { PlatformSettingsService } from './platform-settings.service';
     // DomainPackInstallService invalidates the MCP pack-tools reader
     // cache on install/uninstall (PackToolsReaderService export).
     McpModule,
+    // AdminPolicyController's simulation + registry services (moved out of
+    // the @Global PolicyModule, #1002).
+    AdminPolicyModule,
   ],
   controllers: [
     AdminResidencyController,

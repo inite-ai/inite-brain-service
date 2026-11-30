@@ -3,7 +3,7 @@
 // registry-backed `policyResolver` and this import is bypassed for
 // decay resolution (the conflict-resolver doc comment: hot paths SHOULD
 // use PredicateRegistryService.policyFor(companyId, predicate)).
-import { policyFor } from '../../ingest/conflict-resolver';
+import { policyFor } from '../../ai/predicate-policy';
 import type { FusedRow, ScoredRow, EntityBucket } from './types';
 import { diversityKey } from './diversity-key';
 import { activationDecay } from './activation';

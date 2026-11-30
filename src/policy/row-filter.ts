@@ -1,4 +1,4 @@
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { getPolicyContext, getPolicyRowRecorder } from '../common/request-context';
 import { evaluateRow, toRowView } from './policy-engine';
 import { PolicyContext } from './policy.types';

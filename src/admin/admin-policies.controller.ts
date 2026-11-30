@@ -22,7 +22,7 @@ import {
   explainRow,
   toRowView,
 } from '../policy/policy-engine';
-import { policyFor } from '../ingest/conflict-resolver';
+import { policyFor } from '../ai/predicate-policy';
 import { CompiledPolicySet, PolicyContext } from '../policy/policy.types';
 import type {
   PolicyBindingsResponse,
