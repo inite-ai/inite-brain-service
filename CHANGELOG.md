@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.1](https://github.com/inite-ai/inite-brain-service/compare/v2.15.0...v2.15.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **affect:** contest and erase retry a SurrealDB transaction conflict instead of answering 500 ([#1023](https://github.com/inite-ai/inite-brain-service/issues/1023)) ([d0e63b4](https://github.com/inite-ai/inite-brain-service/commit/d0e63b40d049b56698d2073de77710292b28d53f)), closes [#1019](https://github.com/inite-ai/inite-brain-service/issues/1019)
+* **billing:** a paid pack's key is brain:domain_pack:&lt;id&gt;; the bare key still opens it ([e77a242](https://github.com/inite-ai/inite-brain-service/commit/e77a242b871bb800ee285897a87f222fcb8b0fd4))
+* **billing:** a paid pack's key is brain:domain_pack:&lt;id&gt;; the bare key still opens it ([8a5d403](https://github.com/inite-ai/inite-brain-service/commit/8a5d40306418897277a9f749e02708beba9783f7))
+
+
+### Performance Improvements
+
+* **db:** a tenant scope skips the probe, USE and LETs its connection already paid for ([#1025](https://github.com/inite-ai/inite-brain-service/issues/1025)) ([e638c40](https://github.com/inite-ai/inite-brain-service/commit/e638c401139431e4dddc243ab705d91ec95170fc))
+* **db:** scopes of one request share one tenant connection per role and caller ([#1029](https://github.com/inite-ai/inite-brain-service/issues/1029)) ([31cb8d4](https://github.com/inite-ai/inite-brain-service/commit/31cb8d430eed4db4035de9a231bb9c2acb6f1933))
+
 ## [2.15.0](https://github.com/inite-ai/inite-brain-service/compare/v2.14.0...v2.15.0) (2026-11-30)
 
 
