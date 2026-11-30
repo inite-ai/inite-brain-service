@@ -33,6 +33,7 @@ const READY: ReadinessReport = {
     scopedEnabled: true,
     scopedLatencyMs: 4,
     embedder: { ready: true, failures: 0, inFlight: false },
+    embedderServedByModelHost: false,
     // The default store: local disk, nothing remote to ask.
     evidenceStore: { scheme: 'fs', probed: false, latencyMs: 0, error: null },
   },

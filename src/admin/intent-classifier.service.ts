@@ -8,6 +8,13 @@ import { LRUCache } from '../common/lru-cache';
 import { envFlagEnabled, envFlagNotDisabled } from '../common/env-validation';
 import type { WarmupStatus } from '../common/warmup-status';
 import { applyTransformersCacheDir } from '../ai/transformers-cache';
+import { ModelServiceClient } from '../ai/model-service/model-service.client';
+import {
+  modelPath,
+  type NliClassifyResponse,
+  type NliEntailResponse,
+  type NliRequest,
+} from '../ai/model-service/model-service.protocol';
 
 /**
  * Zero-shot intent classifier — multilingual NLI without enumerated
@@ -54,6 +61,11 @@ import { applyTransformersCacheDir } from '../ai/transformers-cache';
  * No hardcoded phrase lists, no wh-pronoun catalogues, no
  * "interrogative cues" tables — every signal is derived from the
  * model's pretrained understanding of natural language.
+ *
+ * MODEL_SERVICE_URL set: the model host runs the model and this process
+ * loads none (model-service.client.ts). Same degrade contract — while the
+ * host's NLI is cold or unreachable, and on any failed call, classify()
+ * answers from punctuation and nli()/entails() answer undefined.
  */
 
 type ZeroShotPipeline = (
@@ -120,8 +132,15 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   /** Earliest time the next warmup may start (backoff or classify-timeout latch). */
   private nextWarmupAt = 0;
   private stopped = false;
+  /** The model host, when it (not this process) runs the model. */
+  private readonly remote: ModelServiceClient | null;
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    // Always provided in the DI graph; optional for unit fixtures.
+    modelService?: ModelServiceClient,
+  ) {
+    this.remote = modelService?.enabled ? modelService : null;
     this.enabled = envFlagNotDisabled(this.config.get<string>('CHAT_ROUTE_NLI_ENABLED'));
     this.modelId = this.config.get<string>('CHAT_ROUTE_NLI_MODEL', DEFAULT_MODEL);
     this.askThreshold = parseFloat(this.config.get<string>('CHAT_ROUTE_NLI_ASK_THRESHOLD', '0.6'));
@@ -138,6 +157,10 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       this.logger.log(
         'NLI intent classifier disabled (CHAT_ROUTE_NLI_ENABLED=false) — punctuation-only intent',
       );
+      return;
+    }
+    if (this.remote) {
+      this.logger.log('NLI served by the model host; no model loads in this process');
       return;
     }
     // Fire-and-forget warmup. The route handler never awaits this —
@@ -166,6 +189,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   }
 
   isReady(): boolean {
+    if (this.remote && this.classifier === null) return this.enabled && this.remote.ready('nli');
     return this.classifier !== null || this.workerReady;
   }
 
@@ -187,6 +211,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
 
   /** Warmup bookkeeping for the health surfaces (the embedder's shape). */
   warmupStatus(): WarmupStatus {
+    if (this.remote && this.classifier === null) return this.remoteWarmupStatus(this.remote);
     const status: WarmupStatus = {
       ready: this.isReady(),
       failures: this.warmupFailures,
@@ -196,6 +221,24 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
     if (this.nextWarmupAt > Date.now())
       status.nextRetryAt = new Date(this.nextWarmupAt).toISOString();
     return status;
+  }
+
+  /** The host's view of the model, in the same vocabulary. */
+  private remoteWarmupStatus(remote: ModelServiceClient): WarmupStatus {
+    const status: WarmupStatus = { ready: this.isReady(), failures: 0, inFlight: false };
+    const lastError = remote.unavailableReason() ?? remote.status('nli')?.lastError;
+    if (lastError !== undefined) status.lastError = lastError;
+    return status;
+  }
+
+  /**
+   * Load the model again if it is enabled, local and not warm — the model
+   * host calls this, since no request reaches a cold model there to
+   * trigger the load (a crashed worker, a classify-timeout latch). The
+   * backoff / latch in warmup() still decides whether a load starts.
+   */
+  ensureWarm(): void {
+    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
   }
 
   /** Test-only seam — injects a mock pipeline so unit tests can drive
@@ -228,21 +271,22 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       return { ...cached, source: 'cache' };
     }
     try {
-      const result = this.classifier
-        ? await this.classifier(trimmed, NLI_LABELS, {
-            hypothesis_template: HYPOTHESIS_TEMPLATE,
-          })
-        : await this.rpc<{ labels: string[]; scores: number[] }>('classify', {
-            text: trimmed,
-            labels: NLI_LABELS,
-            hypothesisTemplate: HYPOTHESIS_TEMPLATE,
-          });
+      const result =
+        this.remote && !this.classifier
+          ? await this.remoteCall<NliClassifyResponse>({
+              op: 'classify',
+              text: trimmed,
+              labels: NLI_LABELS,
+              hypothesisTemplate: HYPOTHESIS_TEMPLATE,
+              budgetMs: this.classifyTimeoutMs,
+            })
+          : await this.zeroShot(trimmed, NLI_LABELS, HYPOTHESIS_TEMPLATE);
       const value = this.toIntent(result);
       this.cache.set(trimmed, value);
       return { ...value, source: 'nli' };
     } catch (e) {
       this.logger.warn(
-        `NLI classify failed for "${trimmed.slice(0, 80)}": ${(e as Error).message}; falling back to punctuation`,
+        `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
       );
       return { intent: 'tell', confidence: 0.7, source: 'punctuation' };
     }
@@ -269,6 +313,16 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
     const unknown = hypotheses.map((): NliLabel | undefined => undefined);
     if (hypotheses.length === 0 || !this.hasNliRuntime()) return unknown;
     try {
+      if (this.remote && !this.classifier) {
+        const res = await this.remoteCall<NliEntailResponse>({
+          op: 'entail',
+          premise,
+          hypotheses,
+          budgetMs: this.classifyTimeoutMs,
+        });
+        if (!Array.isArray(res.labels) || res.labels.length !== hypotheses.length) return unknown;
+        return res.labels.map((l) => l ?? undefined);
+      }
       return this.classifier
         ? await nliLabels(this.classifier as unknown as NliPipelineParts, premise, hypotheses)
         : await this.rpc<NliLabel[]>('entail', { premise, hypotheses });
@@ -278,11 +332,38 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
     }
   }
 
+  /**
+   * The model's raw zero-shot answer, on this process's own runtime (the
+   * in-thread pipeline or the worker) — never the model host's. Classify
+   * and the model host's endpoint both run through it. Throws when no
+   * local runtime can answer.
+   */
+  async zeroShot(
+    text: string,
+    labels: string[],
+    hypothesisTemplate: string,
+  ): Promise<{ labels: string[]; scores: number[] }> {
+    if (this.classifier) {
+      return this.classifier(text, labels, { hypothesis_template: hypothesisTemplate });
+    }
+    return this.rpc<{ labels: string[]; scores: number[] }>('classify', {
+      text,
+      labels,
+      hypothesisTemplate,
+    });
+  }
+
+  /** One call to the model host; the caller maps a failure onto its fallback. */
+  private remoteCall<T>(body: NliRequest): Promise<T> {
+    return this.remote!.post<T>(modelPath('nli'), body, this.classifyTimeoutMs);
+  }
+
   /** Whether an NLI backend can serve this request right now: the
    *  in-thread pipeline (or test seam), or a warmed worker outside the
    *  failure latch. */
   private hasNliRuntime(): boolean {
     if (this.classifier !== null) return true;
+    if (this.remote) return this.isReady();
     return this.workerReady && Date.now() >= this.nextWarmupAt;
   }
 

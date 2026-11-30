@@ -9,7 +9,7 @@ import { JobWorkerPool } from '../jobs/job-worker-pool.service';
 import { withSpan } from '../common/tracing';
 import { SUMMARY_GENERATOR } from '../compaction/compaction.service';
 import type { FactToSummarize, SummaryGenerator } from '../compaction/summary-generator';
-import { buildAdjacency, labelPropagation } from './label-propagation';
+import { labelPropagationFromEdges } from './label-propagation';
 import { policyFor } from '../ingest/conflict-resolver';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
@@ -207,7 +207,7 @@ export class CommunityBuilderService {
         );
       }
     }
-    return labelPropagation(buildAdjacency(lpEdges), this.maxIterations);
+    return labelPropagationFromEdges(lpEdges, this.maxIterations);
   }
 
   /**

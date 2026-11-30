@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyTransformersCacheDir } from '../transformers-cache';
 import { scorePairs, type PairScorer } from './score-pairs';
+import { CrossEncoderScorer } from './cross-encoder-scorer';
 
 /**
  * Local cross-encoder reranker via `@xenova/transformers`
@@ -53,7 +54,7 @@ const FAIL_RETRY_MS = 5 * 60_000;
  */
 const SCORE_MARGIN_MS = 250;
 
-export class LocalCrossEncoderProvider {
+export class LocalCrossEncoderProvider extends CrossEncoderScorer {
   readonly modelId: string;
   private readonly logger = new Logger(LocalCrossEncoderProvider.name);
   private readonly useWorker: boolean;
@@ -75,6 +76,7 @@ export class LocalCrossEncoderProvider {
   private failedUntil = 0;
 
   constructor(cfg: LocalCrossEncoderConfig) {
+    super();
     this.modelId = cfg.modelId;
     this.useWorker = cfg.useWorker !== false;
     this.scoreTimeoutMs = cfg.scoreTimeoutMs ?? DEFAULT_SCORE_TIMEOUT_MS;

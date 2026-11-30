@@ -70,6 +70,15 @@ interface ReadinessDetail {
   scopedLatencyMs: number;
   /** Warmup bookkeeping behind `embedderReady`: attempts, last error, next retry. */
   embedder: EmbedderWarmupStatus;
+  /**
+   * The embedder is the model host's (MODEL_SERVICE_URL). Then
+   * `embedderReady` is reported but does not gate `ready`: a down host
+   * degrades this replica (no vectors; hybrid search falls back to
+   * lexical) instead of pulling every replica out of the balancer. The
+   * deploy gate probes the host's own /ready, and brain_model_host_ready
+   * is what alerts.
+   */
+  embedderServedByModelHost: boolean;
   /** The live probe behind `evidenceStoreOk`: which store, whether asked, what it said. */
   evidenceStore: EvidenceStoreDetail;
 }
@@ -150,6 +159,7 @@ export class HealthService {
     const scopedLatencyMs = Date.now() - scopedStarted;
     const embedderReady = this.embedder.isReady();
     const embedder = this.embedder.warmupStatus();
+    const embedderServedByModelHost = this.embedder.servedByModelHost();
     const evidenceStore = await this.evidenceStore();
     const evidenceStoreOk = evidenceStore.error === null;
     return {
@@ -158,8 +168,20 @@ export class HealthService {
       embedderReady,
       evidenceStoreOk,
       // A shutting-down replica is not ready however green its checks are.
-      ready: !this.shuttingDown && dbOk && scopedOk && embedderReady && evidenceStoreOk,
-      detail: { dbLatencyMs, scopedEnabled, scopedLatencyMs, embedder, evidenceStore },
+      ready:
+        !this.shuttingDown &&
+        dbOk &&
+        scopedOk &&
+        (embedderReady || embedderServedByModelHost) &&
+        evidenceStoreOk,
+      detail: {
+        dbLatencyMs,
+        scopedEnabled,
+        scopedLatencyMs,
+        embedder,
+        embedderServedByModelHost,
+        evidenceStore,
+      },
     };
   }
 

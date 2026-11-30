@@ -1,5 +1,4 @@
-import { Injectable } from '@nestjs/common';
-import { applyTransformersCacheDir } from '../../../ai/transformers-cache';
+import { Injectable, OnApplicationShutdown } from '@nestjs/common';
 import {
   evidenceAsrEnabled,
   evidenceAsrModel,
@@ -10,6 +9,7 @@ import { EVIDENCE_UPLOAD_MEDIA_TYPES, normalizeUploadMediaType } from '../../upl
 import type { ProcessorAdapter, ProcessorInput, ProcessorOutput } from '../processor-adapter';
 import { openAssetBytes, withDeadline } from './adapter-io';
 import { ASR_SAMPLE_RATE, decodeToPcm, ffmpegPath } from './audio-decode';
+import { ParseThread, resolveModule, transferOf } from './parse-thread';
 
 /** One timed piece of transcript, as Whisper returns it (seconds; end null at the tail). */
 export interface AsrChunk {
@@ -33,34 +33,12 @@ const WINDOW_MS = 60_000;
 const CHUNK_S = 30;
 const STRIDE_S = 5;
 
-let transcriber: Promise<Transcriber> | undefined;
-
-/** The Whisper pipeline, loaded once per process on first use. */
-function loadTranscriber(model: string): Promise<Transcriber> {
-  transcriber ??= (async () => {
-    const transformers = await import('@xenova/transformers');
-    applyTransformersCacheDir(transformers);
-    const asr = (await transformers.pipeline('automatic-speech-recognition', model)) as unknown as (
-      a: Float32Array,
-      o: Record<string, unknown>,
-    ) => Promise<{ chunks?: AsrChunk[]; text?: string }>;
-    return async (samples, opts) => {
-      const out = await asr(samples, {
-        chunk_length_s: CHUNK_S,
-        stride_length_s: STRIDE_S,
-        return_timestamps: true,
-        task: 'transcribe',
-        ...(opts.language ? { language: opts.language } : {}),
-      });
-      return out.chunks ?? (out.text ? [{ timestamp: [0, null], text: out.text }] : []);
-    };
-  })();
-  return transcriber;
-}
+/** A test double for the transcriber; production never sets it. */
+let testTranscriber: Transcriber | undefined;
 
 /** Test seam: the transcriber the adapter uses (a real model is never loaded in unit tests). */
 export function setTranscriberForTesting(t: Transcriber | undefined): void {
-  transcriber = t ? Promise.resolve(t) : undefined;
+  testTranscriber = t;
 }
 
 /**
@@ -80,11 +58,26 @@ export function setTranscriberForTesting(t: Transcriber | undefined): void {
  * fact can cite "this minute of this recording"; the words carry into
  * memory through the evidence → document bridge (asr carries words).
  * Empty speech fails the run rather than storing nothing as a reading.
+ *
+ * OFF THE EVENT LOOP (#1005). Whisper runs in this adapter's own worker
+ * thread (asr.worker-job.ts via ParseThread), loaded there once and kept;
+ * the samples are transferred, not copied. The deadline terminates that
+ * thread — a CPU-bound decode on the main thread could not be stopped at
+ * all, only abandoned while it kept the loop.
  */
 @Injectable()
-export class AsrAdapter implements ProcessorAdapter {
+export class AsrAdapter implements ProcessorAdapter, OnApplicationShutdown {
   readonly capability = 'asr' as const;
   readonly version = 'audio-asr-whisper-v1';
+
+  private readonly thread = new ParseThread({
+    modulePath: resolveModule(__dirname, 'asr.worker-job'),
+    label: 'speech recognition',
+  });
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.thread.close();
+  }
 
   configParts(input?: ProcessorInput): string[] {
     return [
@@ -108,13 +101,15 @@ export class AsrAdapter implements ProcessorAdapter {
       deadlineMs: DECODE_DEADLINE_MS,
     });
     const seconds = samples.length / ASR_SAMPLE_RATE;
-    const transcribe = await loadTranscriber(evidenceAsrModel());
-    const chunks = await withDeadline(transcribe(samples, { language: input.tenantLang }), {
-      // CPU Whisper small runs at about half real time; four times the
-      // duration plus model warm-up is a generous bound.
-      ms: 120_000 + seconds * 4_000,
-      label: 'speech recognition',
-    });
+    // CPU Whisper small runs at about half real time; four times the
+    // duration plus model warm-up is a generous bound.
+    const deadlineMs = 120_000 + seconds * 4_000;
+    const chunks = testTranscriber
+      ? await withDeadline(testTranscriber(samples, { language: input.tenantLang }), {
+          ms: deadlineMs,
+          label: 'speech recognition',
+        })
+      : await this.transcribe(samples, { language: input.tenantLang, deadlineMs });
     const outputs = windows(chunks, seconds * 1000).map((w) => ({
       kind: 'asr' as const,
       content: w.text,
@@ -124,6 +119,24 @@ export class AsrAdapter implements ProcessorAdapter {
     }));
     if (outputs.length === 0) throw new Error('no speech recognised in the recording');
     return outputs;
+  }
+
+  /** Whisper in the ASR thread; `samples` is transferred and unusable after. */
+  private async transcribe(
+    samples: Float32Array,
+    opts: { language: string | undefined; deadlineMs: number },
+  ): Promise<AsrChunk[]> {
+    const { chunks } = await this.thread.run<{ chunks: AsrChunk[] }>(
+      {
+        samples,
+        model: evidenceAsrModel(),
+        language: opts.language,
+        chunkS: CHUNK_S,
+        strideS: STRIDE_S,
+      },
+      { deadlineMs: opts.deadlineMs, transfer: transferOf(samples) },
+    );
+    return chunks;
   }
 }
 

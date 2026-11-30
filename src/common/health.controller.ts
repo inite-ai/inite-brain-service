@@ -88,7 +88,7 @@ export class HealthController {
           // while the scoped session has gone anonymous, which is exactly
           // the failure /ready used to miss.
           scopedPool: scopedOk ? 'ok' : 'unauthorized',
-          embedder: embedderReady ? 'ok' : 'warming',
+          embedder: embedderCheck(embedderReady, detail.embedderServedByModelHost),
           // The SELECTED blob store: fs is local disk and always ok here;
           // s3 is a live HeadBucket. Its own message rides along below so
           // the 503 names WHICH bucket and WHY instead of sending the
@@ -100,7 +100,19 @@ export class HealthController {
     }
     return {
       ready: true,
-      checks: { surrealdb: 'ok', scopedPool: 'ok', embedder: 'ok', evidenceStore: 'ok' },
+      checks: {
+        surrealdb: 'ok',
+        scopedPool: 'ok',
+        // With the model host, ready while it is down: say so.
+        embedder: embedderCheck(embedderReady, detail.embedderServedByModelHost),
+        evidenceStore: 'ok',
+      },
     };
   }
+}
+
+/** The embedder's line in /ready: a local one warms, the model host's can be unavailable. */
+function embedderCheck(ready: boolean, servedByModelHost: boolean): string {
+  if (ready) return 'ok';
+  return servedByModelHost ? 'model host unavailable' : 'warming';
 }

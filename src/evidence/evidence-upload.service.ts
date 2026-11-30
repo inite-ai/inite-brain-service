@@ -16,8 +16,8 @@ import {
 import type { EvidenceModality } from '../common/evidence-taxonomy';
 import type { MediaPiiClass } from '../common/media-pii';
 import type { UploadedEvidenceBlob } from './blob-upload.interceptor';
+import { EvidenceDispatchQueueService } from './evidence-dispatch-queue.service';
 import { EvidenceStoreService } from './evidence-store.service';
-import { EvidenceProcessorBrokerService } from './processor-broker.service';
 import { EvidenceQuarantineService } from './quarantine.service';
 import {
   EVIDENCE_STORAGE_ADAPTERS,
@@ -116,14 +116,16 @@ export class EvidenceUploadService {
 
   // Four collaborators because the pipeline IS the composition of four
   // seams (store / blob storage / quarantine / broker); splitting it
-  // would only move the wiring somewhere less obvious.
+  // would only move the wiring somewhere less obvious. The broker is
+  // reached through EvidenceDispatchQueueService, which owns both the
+  // queued and the in-process dispatch (#1005).
   // eslint-disable-next-line max-params
   constructor(
     private readonly store: EvidenceStoreService,
     @Inject(EVIDENCE_STORAGE_ADAPTERS)
     private readonly adapters: EvidenceStorageRegistry,
     private readonly quarantine: EvidenceQuarantineService,
-    private readonly broker: EvidenceProcessorBrokerService,
+    private readonly dispatcher: EvidenceDispatchQueueService,
   ) {}
 
   async upload(
@@ -276,21 +278,16 @@ export class EvidenceUploadService {
    * successful ingestion into an error. Returns whether a dispatch was
    * started, not whether it will succeed. Off (EVIDENCE_PROCESSOR_BROKER)
    * or with no packId ⇒ nothing is scheduled at all.
+   *
+   * In queue mode the dispatch is an `evidence_dispatch` job (#1005), so a
+   * PDF parse or a transcription runs on the worker role, not in the API
+   * process that took the upload (EvidenceDispatchQueueService). A failed
+   * enqueue is logged like a failed dispatch: the operator sweep reaches
+   * the asset later.
    */
   private dispatch(companyId: string, assetId: string, packId: string | undefined): boolean {
     if (packId === undefined || packId.trim() === '' || !processorBrokerEnabled()) return false;
-    void this.broker
-      .dispatchForPack(companyId, { packId, assetId })
-      .then((res) => {
-        for (const denial of res.denied) {
-          this.logger.debug(`dispatch ${assetId}/${denial.capability} denied: ${denial.reason}`);
-        }
-      })
-      .catch((e: unknown) => {
-        this.logger.warn(
-          `post-upload dispatch for ${assetId} (pack ${packId}) failed: ${(e as Error).message}`,
-        );
-      });
+    this.dispatcher.startDispatch(companyId, { assetId, packId });
     return true;
   }
 }

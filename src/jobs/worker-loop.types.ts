@@ -53,4 +53,11 @@ export interface PollControl {
    * the brain_worker_jobs_in_flight gauge by WorkerLoopService.
    */
   onInFlight?: (jobType: JobType, inFlight: number) => void;
+  /**
+   * The name of a registered claim gate that is closed right now, or null
+   * when every gate is open (WorkerLoopService.registerClaimGate). While
+   * one is closed the loop takes no claim and backs off as on an empty
+   * queue — leadership and the loop itself stay.
+   */
+  claimsBlockedBy?: () => string | null;
 }

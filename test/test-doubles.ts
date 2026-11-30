@@ -35,6 +35,7 @@ export class StubEmbedder implements Pick<
   | 'primaryDimensions'
   | 'isReady'
   | 'warmupStatus'
+  | 'servedByModelHost'
   | 'cacheStats'
   | 'embedUncached'
   | 'primarySpaceId'
@@ -93,6 +94,11 @@ export class StubEmbedder implements Pick<
 
   warmupStatus(): EmbedderWarmupStatus {
     return { ready: true, failures: 0, inFlight: false };
+  }
+
+  /** In-process, like the default deployment: readiness gates on it. */
+  servedByModelHost(): boolean {
+    return false;
   }
 
   /** What the admin health grid names the embedder row by. */
