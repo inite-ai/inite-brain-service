@@ -1416,6 +1416,22 @@ out of the caller's work — forgets all three, so the next acquire probes,
 re-selects and re-binds; a rebuilt connection starts with no memory.
 `/ready` (`pingScoped`) always probes.
 
+Inside one HTTP request, scopes also share a connection (the per-request
+tenant lease, `src/db/tenant-lease.ts`): every `withCompany` /
+`withScopedCompany` for the same tenant, role and caller bindings — nested
+or running side by side in a `Promise.all`, like the evidence lanes of one
+answer — runs on ONE pooled connection instead of taking a slot each.
+surrealdb-js multiplexes concurrent queries over the connection's single
+websocket, and everything connection-wide (the selected database, the
+session, the bindings) is identical for every sharer by construction; two
+credentials with different scopes or policy-deny in one request always get
+separate connections. The lease goes back to the pool when its last user
+ends; an error inside poisons it (nobody new joins, its remembered state is
+forgotten). Work outside a request — cron, jobs, boot — takes one
+connection per scope, as before. The effect on capacity: one synthesize
+holds one slot per role and tenant rather than ten-plus, so two concurrent
+answers no longer fill an 8-slot pool.
+
 | Connection                                                                                  | Identity                                                                                                                                                                                                                                                                          | On failure                                                                                                                                                                                                     |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Root pool (`withCompany`, `withAdminDb`, `dropCompanyDatabase`) and the migrator connection | root                                                                                                                                                                                                                                                                              | Error propagates.                                                                                                                                                                                              |
