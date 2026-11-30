@@ -12,7 +12,12 @@ import {
 import type { Response } from 'express';
 import { ModelHostService } from './model-host.service';
 import { ModelHostAuthGuard } from './model-host-auth.guard';
-import { MODEL_PRIORITY_HEADER, type ModelHostReadiness } from './model-service.protocol';
+import {
+  MODEL_COLD_WAIT_HEADER,
+  MODEL_PRIORITY_HEADER,
+  MODEL_PROBE_HEADER,
+  type ModelHostReadiness,
+} from './model-service.protocol';
 
 /**
  * The model host's whole HTTP surface (PROCESS_ROLE=models). Registered
@@ -22,7 +27,8 @@ import { MODEL_PRIORITY_HEADER, type ModelHostReadiness } from './model-service.
  * (model-host-auth.guard.ts); the rest carry none.
  *
  *   GET  /health          liveness (the container healthcheck)
- *   GET  /ready           the embedder warm → 200, else 503 (NLI, NER and
+ *   GET  /ready           the embedder servable → 200 (warm, or cold after
+ *                         it has loaded once), else 503 (NLI, NER and
  *                         rerank degrade instead); the body is the
  *                         per-model report either way
  *   GET  /metrics         process metrics (MetricsController, same module)
@@ -50,9 +56,17 @@ export class ModelHostController {
   serve(
     @Param('kind') kind: string,
     @Body() body: unknown,
-    @Headers(MODEL_PRIORITY_HEADER) priority: string | undefined,
+    @Headers() headers: Record<string, string | undefined>,
   ): Promise<unknown> {
     // Unlabelled callers are served as request traffic, as before priorities.
-    return this.host.serve(kind, body, priority === 'background' ? 'background' : 'request');
+    const priority = headers[MODEL_PRIORITY_HEADER] === 'background' ? 'background' : 'request';
+    const coldWait = Number(headers[MODEL_COLD_WAIT_HEADER]);
+    return this.host.serve(kind, body, {
+      priority,
+      probe: headers[MODEL_PROBE_HEADER] === '1',
+      ...(headers[MODEL_COLD_WAIT_HEADER] !== undefined && Number.isFinite(coldWait)
+        ? { coldWaitMs: coldWait }
+        : {}),
+    });
   }
 }

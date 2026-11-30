@@ -30,8 +30,9 @@ export class RemoteCrossEncoderScorer extends CrossEncoderScorer {
     super();
   }
 
+  /** Warm or cold-loadable on the host: a cold call starts the load and degrades. */
   isReady(): boolean {
-    return this.client.ready('rerank');
+    return this.client.available('rerank');
   }
 
   /** The host warms the model; nothing loads here. */
@@ -53,7 +54,9 @@ export class RemoteCrossEncoderScorer extends CrossEncoderScorer {
         typeof v === 'number' && Number.isFinite(v) ? v : Number.NEGATIVE_INFINITY,
       );
     } catch (e) {
-      this.logger.warn(`model host rerank failed: ${(e as Error).message} — fusion order kept`);
+      if (this.client.shouldWarn('rerank', e)) {
+        this.logger.warn(`model host rerank failed: ${(e as Error).message} — fusion order kept`);
+      }
       return [];
     }
   }

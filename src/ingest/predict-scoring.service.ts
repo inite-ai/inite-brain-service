@@ -29,7 +29,7 @@ export class PredictScoringService {
 
   /** Embed the candidate `predicate: object` for the slot gate. */
   async embedCandidate(predicate: string, object: string): Promise<number[]> {
-    return this.embedder.embed(`${predicate}: ${object}`);
+    return this.embedder.embed(`${predicate}: ${object}`, 'write');
   }
 
   /**

@@ -2,7 +2,8 @@
  * The model host's request path (ModelHostService) and its per-model
  * adapters (hosted-models.ts), with every model service faked — no ONNX,
  * no worker_thread. Pinned:
- *   - /ready is green iff every ENABLED model is warm;
+ *   - /ready gates on the embedder only (the lifecycle — cold, failed,
+ *     idle unload — is pinned in model-host-lifecycle.unit-spec.ts);
  *   - admission is bounded (a full queue answers 503 at once) and every
  *     call has a deadline (504); a request whose deadline passed while it
  *     waited never reaches the model;
@@ -48,6 +49,9 @@ function fake(
     kind,
     maxConcurrent: opts.maxConcurrent ?? 1,
     status: () => ({ enabled: true, ready: true, model: kind, ...opts.status }),
+    load: async () => undefined,
+    unload: async () => undefined,
+    loadBlocked: () => false,
     parse: (body: unknown) => {
       if (typeof body !== 'object' || body === null) throw new RequestRejected('bad');
       return body as { budgetMs?: number };
@@ -64,7 +68,7 @@ const deferred = () => {
 };
 
 describe('ModelHostService', () => {
-  it('is ready iff the embedder is warm; other models only report', () => {
+  it('is ready iff the embedder can serve; other models only report', () => {
     const host = new ModelHostService([
       fake('embed'),
       fake('ner', { status: { enabled: false, ready: false } }),
@@ -88,20 +92,34 @@ describe('ModelHostService', () => {
     expect(noEmbed.readiness().ready).toBe(true);
   });
 
-  it('asks a cold, enabled model to warm again — on readiness reads and on a refused call', async () => {
-    const rewarm = jest.fn();
-    const cold = { ...fake('ner', { status: { ready: false }, serve: async () => null }), rewarm };
-    const disabled = { ...fake('nli', { status: { enabled: false } }), rewarm: jest.fn() };
-    const host = new ModelHostService([cold, disabled]);
+  it('retries a FAILED model from readiness reads, but never reloads a cold one that way', async () => {
+    const failing = fake('ner', { status: { ready: false } });
+    const load = jest.spyOn(failing, 'load');
+    const host = new ModelHostService([failing]);
+    // Boot: the load ends not warm → failed.
+    host.onApplicationBootstrap();
+    await new Promise((r) => setImmediate(r));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(host.readiness().models.ner.state).toBe('failed');
+    // Retries are spaced (30 s); a burst of readiness reads is one retry at most.
     host.readiness();
-    expect(rewarm).toHaveBeenCalledTimes(1);
-    await expect(host.serve('ner', {})).rejects.toBeInstanceOf(ServiceUnavailableException);
-    expect(rewarm.mock.calls.length).toBeGreaterThanOrEqual(2);
-    expect(disabled.rewarm).not.toHaveBeenCalled();
+    host.readiness();
+    expect(load.mock.calls.length).toBeLessThanOrEqual(2);
+    host.onModuleDestroy();
+
+    const idle = fake('nli', { status: { ready: false } });
+    const idleLoad = jest.spyOn(idle, 'load');
+    const quiet = new ModelHostService([idle]);
+    expect(quiet.readiness().models.nli.state).toBe('cold');
+    quiet.readiness();
+    expect(idleLoad).not.toHaveBeenCalled();
   });
 
   it('publishes brain_model_host_ready per enabled model', () => {
-    const metrics = { modelHostReady: { set: jest.fn(), remove: jest.fn() } };
+    const metrics = {
+      modelHostReady: { set: jest.fn(), remove: jest.fn() },
+      modelHost: { state: { set: jest.fn(), remove: jest.fn() } },
+    };
     const host = new ModelHostService(
       [
         fake('embed'),
@@ -112,8 +130,12 @@ describe('ModelHostService', () => {
     );
     host.readiness();
     expect(metrics.modelHostReady.set).toHaveBeenCalledWith({ model: 'embed' }, 1);
-    expect(metrics.modelHostReady.set).toHaveBeenCalledWith({ model: 'ner' }, 0);
+    // Cold is usable (a call loads it): 1. Only failed / unreachable is 0.
+    expect(metrics.modelHostReady.set).toHaveBeenCalledWith({ model: 'ner' }, 1);
     expect(metrics.modelHostReady.remove).toHaveBeenCalledWith({ model: 'nli' });
+    expect(metrics.modelHost.state.set).toHaveBeenCalledWith({ model: 'embed', state: 'warm' }, 1);
+    expect(metrics.modelHost.state.set).toHaveBeenCalledWith({ model: 'ner', state: 'cold' }, 1);
+    expect(metrics.modelHost.state.set).toHaveBeenCalledWith({ model: 'ner', state: 'warm' }, 0);
   });
 
   it('maps unknown kinds, bad bodies, disabled models and "not now" onto 404/400/503', async () => {
@@ -176,7 +198,7 @@ describe('hosted-model adapters', () => {
       primarySpaceId: () => over.space ?? BGE_SPACE,
       primaryDimensions: () => 1024,
       isReady: () => over.ready ?? true,
-      warmupStatus: () => ({ ready: true, failures: 0, inFlight: false }),
+      warmupStatus: () => ({ ready: over.ready ?? true, failures: 0, inFlight: false }),
       embedManyUncachedForWrite: jest.fn(async (t: string[]) => t.map(() => [0.1, 0.2])),
     };
   }
@@ -211,7 +233,9 @@ describe('hosted-model adapters', () => {
       isReady: () => true,
       stats: () => ({ enabled: true, model: 'mdeberta' }),
       warmupStatus: () => ({}),
-      ensureWarm: jest.fn(),
+      load: jest.fn(async () => undefined),
+      unload: jest.fn(async () => undefined),
+      loadBlocked: () => false,
       zeroShot: jest.fn(async () => ({ labels: ['question'], scores: [0.8] })),
       nli: jest.fn(async (_p: string, h: string[]) => h.map(() => 'neutral' as const)),
     };

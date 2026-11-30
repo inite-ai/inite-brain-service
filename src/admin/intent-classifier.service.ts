@@ -189,7 +189,8 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   }
 
   isReady(): boolean {
-    if (this.remote && this.classifier === null) return this.enabled && this.remote.ready('nli');
+    if (this.remote && this.classifier === null)
+      return this.enabled && this.remote.available('nli');
     return this.classifier !== null || this.workerReady;
   }
 
@@ -232,13 +233,42 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   }
 
   /**
-   * Load the model again if it is enabled, local and not warm — the model
-   * host calls this, since no request reaches a cold model there to
-   * trigger the load (a crashed worker, a classify-timeout latch). The
-   * backoff / latch in warmup() still decides whether a load starts.
+   * Load the model if it is enabled, local and not warm — the model host
+   * calls this (its boot warmup, a call on a model it unloaded, a failed
+   * model's retry), since no request reaches a cold model there to trigger
+   * it. The backoff / latch in warmup() still decides whether a load
+   * starts. Settles when the attempt ends; never rejects.
    */
-  ensureWarm(): void {
-    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
+  load(): Promise<void> {
+    if (!this.enabled || this.remote || this.isReady()) return Promise.resolve();
+    return this.warmup();
+  }
+
+  /** The backoff / timeout latch refuses a load right now. */
+  loadBlocked(): boolean {
+    return !this.warmupPromise && Date.now() < this.nextWarmupAt;
+  }
+
+  /**
+   * Terminate the worker and drop the model (the model host, after
+   * MODEL_IDLE_UNLOAD_MS_NLI of no calls): ORT never shrinks its arena,
+   * so only ending the thread returns the memory. The next load() starts
+   * cold. A no-op while a load is in flight.
+   */
+  async unload(): Promise<void> {
+    if (this.warmupPromise) return;
+    if (this.warmupTimer) {
+      clearTimeout(this.warmupTimer);
+      this.warmupTimer = null;
+    }
+    this.classifier = null;
+    const w = this.worker;
+    this.worker = null;
+    this.workerReady = false;
+    if (w) {
+      this.failAllPending(new Error('worker unloaded'));
+      await w.terminate().catch(() => undefined);
+    }
   }
 
   /** Test-only seam — injects a mock pipeline so unit tests can drive
@@ -285,9 +315,11 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       this.cache.set(trimmed, value);
       return { ...value, source: 'nli' };
     } catch (e) {
-      this.logger.warn(
-        `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
-      );
+      if (this.remote?.shouldWarn('nli', e) ?? true) {
+        this.logger.warn(
+          `NLI classify failed (${trimmed.length} chars): ${(e as Error).message}; falling back to punctuation`,
+        );
+      }
       return { intent: 'tell', confidence: 0.7, source: 'punctuation' };
     }
   }
@@ -327,7 +359,9 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
         ? await nliLabels(this.classifier as unknown as NliPipelineParts, premise, hypotheses)
         : await this.rpc<NliLabel[]>('entail', { premise, hypotheses });
     } catch (e) {
-      this.logger.warn(`NLI entailment failed: ${(e as Error).message}`);
+      if (this.remote?.shouldWarn('nli', e) ?? true) {
+        this.logger.warn(`NLI entailment failed: ${(e as Error).message}`);
+      }
       return unknown;
     }
   }

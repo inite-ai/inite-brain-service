@@ -26,6 +26,11 @@ const POLL_READY_MS = 10_000;
 const PROBE_TIMEOUT_MS = 2_000;
 /** Minimum gap between two "model host unreachable" warnings. */
 const WARN_THROTTLE_MS = 30_000;
+/**
+ * Minimum gap between two "degraded: the host's model is loading" warnings
+ * per model — about one per cold spell instead of one per call.
+ */
+const COLD_WARN_THROTTLE_MS = 5 * 60_000;
 /** First wait after a background call met a full queue (429); doubles, capped. */
 const BACKPRESSURE_BASE_MS = 100;
 const BACKPRESSURE_MAX_MS = 2_000;
@@ -85,6 +90,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   private last: ModelHostReadiness | null = null;
   private lastError: string | undefined;
   private lastWarnAt = 0;
+  private readonly coldWarnedAt = new Map<ModelKind, number>();
   private pollTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   /** request (api, all) or background (worker), from PROCESS_ROLE. */
@@ -149,6 +155,41 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   ready(kind: ModelKind): boolean {
     const s = this.status(kind);
     return !!s && s.enabled && s.ready;
+  }
+
+  /**
+   * `kind` can be called now: enabled on a reachable host and warm or
+   * COLD — the host unloads idle models and a call starts the load
+   * (background calls wait for it, request calls degrade while it runs).
+   * Only a latched load failure (`failed`) makes it unavailable. Every
+   * caller gates on this, not on ready(): gating on warm would never send
+   * the call that warms an unloaded model, and the worker's claim gate
+   * would stay shut for good.
+   */
+  available(kind: ModelKind): boolean {
+    const s = this.status(kind);
+    if (!s?.enabled) return false;
+    // The host's own readiness predicate: warm, or cold AFTER a first
+    // successful load. Cold before it is the host still booting — a 503
+    // `/ready` — and must not open the worker's claim gate. A host without
+    // lifecycle fields (an older image) reports only `ready`.
+    if (s.state === undefined || s.loadedOnce === undefined) return s.ready;
+    return s.state === 'warm' || (s.state === 'cold' && s.loadedOnce);
+  }
+
+  /**
+   * Whether a caller should log the failure `e` of a `kind` call. A 503
+   * from the host — the model is cold and loading, the call degraded — is
+   * expected after every idle spell, so it is logged once per
+   * COLD_WARN_THROTTLE_MS per model; every other failure is logged.
+   */
+  shouldWarn(kind: ModelKind, e: unknown): boolean {
+    if (!(e instanceof ModelServiceError) || e.status !== 503) return true;
+    const now = Date.now();
+    const last = this.coldWarnedAt.get(kind);
+    if (last !== undefined && now - last < COLD_WARN_THROTTLE_MS) return false;
+    this.coldWarnedAt.set(kind, now);
+    return true;
   }
 
   /** Why the host is not usable, for the health surfaces. */
@@ -265,7 +306,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
       const st = this.status(kind);
       // A model the deploy did not enable is not a failure: no series.
       if (st && !st.enabled) this.metrics.modelHostReady.remove({ model: kind });
-      else this.metrics.modelHostReady.set({ model: kind }, this.ready(kind) ? 1 : 0);
+      else this.metrics.modelHostReady.set({ model: kind }, this.available(kind) ? 1 : 0);
     }
   }
 

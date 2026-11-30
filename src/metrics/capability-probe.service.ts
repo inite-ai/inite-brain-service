@@ -380,9 +380,14 @@ export class CapabilityProbeService implements OnApplicationBootstrap, OnApplica
     try {
       const expected = embedder.primaryDimensions();
       const vector = await withDeadline(
-        embedder.embedUncached(EMBED_PROBE_TEXT),
+        embedder.embedForProbe(EMBED_PROBE_TEXT),
         PROBE_DEADLINE_MS,
       );
+      // The model host's embedder is idle-unloaded and loadable: serving
+      // (the next real embed loads it). Probing it must not keep it loaded.
+      if (vector === null) {
+        return { capability: 'embed', outcome: 'serving', detail: 'model host embedder idle' };
+      }
       if (vector.length !== expected) {
         return {
           capability: 'embed',

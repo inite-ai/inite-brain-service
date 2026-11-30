@@ -765,7 +765,7 @@ export class PredicateRegistryService {
     // EDC similarity search over active predicates' embeddings.
     let queryEmb: number[] | null = null;
     try {
-      queryEmb = await this.embedder.embed(contextText);
+      queryEmb = await this.embedder.embed(contextText, 'write');
     } catch (e) {
       this.logger.warn(
         `canonicalize: failed to embed novel predicate '${predicate}': ${(e as Error).message}`,

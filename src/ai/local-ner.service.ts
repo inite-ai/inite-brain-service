@@ -68,6 +68,8 @@ const DEFAULT_MODEL = 'Xenova/bert-base-multilingual-cased-ner-hrl';
 const WORKER_WARMUP_TIMEOUT_MS = 120_000;
 const DEFAULT_EXTRACT_TIMEOUT_MS = 3_000;
 const FAIL_RETRY_MS = 5 * 60_000;
+/** How long a worker's NER call waits for the model host to load a cold NER. */
+const BACKGROUND_COLD_WAIT_MS = 60_000;
 
 @Injectable()
 export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
@@ -144,18 +146,38 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   }
 
   isReady(): boolean {
-    if (this.remote && this.classifier === null) return this.enabled && this.remote.ready('ner');
+    if (this.remote && this.classifier === null)
+      return this.enabled && this.remote.available('ner');
     return this.classifier !== null || this.workerReady;
   }
 
   /**
-   * Load the model again if it is enabled, local and not warm — the model
-   * host calls this, since no request reaches a cold model there to
-   * trigger the load. The failure latch (FAIL_RETRY_MS) still decides
-   * whether a load starts.
+   * Load the model if it is enabled, local and not warm — the model host
+   * calls this (its boot warmup, a call on a model it unloaded, a failed
+   * model's retry), since no request reaches a cold model there to
+   * trigger it. The failure latch (FAIL_RETRY_MS) still decides whether a
+   * load starts. Settles when the attempt ends; never rejects.
    */
-  ensureWarm(): void {
-    if (this.enabled && !this.remote && !this.isReady()) void this.warmup();
+  load(): Promise<void> {
+    if (!this.enabled || this.remote || this.isReady()) return Promise.resolve();
+    return this.warmup();
+  }
+
+  /** The failure latch refuses a load right now. */
+  loadBlocked(): boolean {
+    return !this.warmupPromise && Date.now() < this.failedUntil;
+  }
+
+  /**
+   * Terminate the worker and drop the model (the model host, after
+   * MODEL_IDLE_UNLOAD_MS_NER of no calls): ORT never shrinks its arena,
+   * so only ending the thread returns the memory. The next load() starts
+   * cold. A no-op while a load is in flight.
+   */
+  async unload(): Promise<void> {
+    if (this.warmupPromise) return;
+    this.classifier = null;
+    await this.onApplicationShutdown();
   }
 
   /** Test seam — drive the NER code path without loading the real model. */
@@ -328,20 +350,23 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
    */
   private async extractRemote(trimmed: string): Promise<LocalEntity[]> {
     if (!this.isReady()) return [];
-    const body: NerRequest = { text: trimmed, budgetMs: this.extractTimeoutMs };
+    // A worker (background) waits out a cold host's NER load like its
+    // embeds do: extraction that degraded to [] would persist facts without
+    // their local entities. A request caller degrades at once.
+    const coldWait = this.remote!.priority === 'background' ? BACKGROUND_COLD_WAIT_MS : 0;
+    const budgetMs = this.extractTimeoutMs + coldWait;
+    const body: NerRequest = { text: trimmed, budgetMs };
     try {
-      const res = await this.remote!.post<NerResponse>(
-        modelPath('ner'),
-        body,
-        this.extractTimeoutMs,
-      );
+      const res = await this.remote!.post<NerResponse>(modelPath('ner'), body, budgetMs);
       const entities = (Array.isArray(res.entities) ? res.entities : []).filter(
         (s) => s.score >= this.minScore,
       );
       this.cache.set(trimmed, entities);
       return entities;
     } catch (e) {
-      this.logger.warn(`model host NER failed: ${(e as Error).message}; returning []`);
+      if (this.remote!.shouldWarn('ner', e)) {
+        this.logger.warn(`model host NER failed: ${(e as Error).message}; returning []`);
+      }
       return [];
     }
   }

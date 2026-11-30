@@ -29,7 +29,7 @@ type Stubs = {
   surreal: { withScopedCompany: jest.Mock };
   /** The fan-out roster as ApiKeyService.fanOutRoster() would hand it over: sorted. */
   apiKeys: { fanOutRoster: jest.Mock };
-  embedder: { primaryDimensions: jest.Mock; embedUncached: jest.Mock; activeSpaceId: jest.Mock };
+  embedder: { primaryDimensions: jest.Mock; embedForProbe: jest.Mock; activeSpaceId: jest.Mock };
 };
 
 function makeStubs(overrides: Partial<Stubs> = {}): Stubs {
@@ -38,7 +38,7 @@ function makeStubs(overrides: Partial<Stubs> = {}): Stubs {
     apiKeys: { fanOutRoster: jest.fn().mockReturnValue(['acme']) },
     embedder: {
       primaryDimensions: jest.fn().mockReturnValue(1024),
-      embedUncached: jest.fn().mockResolvedValue(new Array(1024).fill(0.1)),
+      embedForProbe: jest.fn().mockResolvedValue(new Array(1024).fill(0.1)),
       activeSpaceId: jest.fn().mockReturnValue('bge-m3/1024'),
     },
     ...overrides,
@@ -287,7 +287,7 @@ describe('capability probe — embed', () => {
     // every vector came back 1536 wide for a 1024-wide corpus. A probe
     // that asks the component the same question inherits its bugs.
     const stubs = makeStubs();
-    stubs.embedder.embedUncached.mockResolvedValue(new Array(1536).fill(0.1));
+    stubs.embedder.embedForProbe.mockResolvedValue(new Array(1536).fill(0.1));
     const { svc, metrics } = build(stubs);
 
     const reports = await svc.runOnce();
@@ -310,7 +310,7 @@ describe('capability probe — embed', () => {
     // all: serveProvider refuses first. That is the production path; the
     // width measurement above is the flag-off path. Same outcome.
     const stubs = makeStubs();
-    stubs.embedder.embedUncached.mockRejectedValue(new Error(STRICT_GUARD_503));
+    stubs.embedder.embedForProbe.mockRejectedValue(new Error(STRICT_GUARD_503));
     const { svc, metrics } = build(stubs);
 
     const embed = (await svc.runOnce()).find((r) => r.capability === 'embed');
@@ -322,6 +322,17 @@ describe('capability probe — embed', () => {
     expect(classifyProbeFailure(new Error(STRICT_GUARD_503))).toBe('degraded');
   });
 
+  it('reports serving for a model-host embedder that is idle-unloaded (null), without a vector', async () => {
+    // The probe must not keep the host's embedder loaded: an idle, loadable
+    // embedder answers null from embedForProbe and that is "serving".
+    const stubs = makeStubs();
+    stubs.embedder.embedForProbe.mockResolvedValue(null);
+    const { svc, metrics } = build(stubs);
+    const embed = (await svc.runOnce()).find((r) => r.capability === 'embed');
+    expect(embed).toMatchObject({ outcome: 'serving', detail: 'model host embedder idle' });
+    expect(await ok(metrics, 'embed')).toBe(1);
+  });
+
   it('never lets a cached answer stand in for a live one', async () => {
     const stubs = makeStubs();
     const { svc } = build(stubs);
@@ -329,7 +340,7 @@ describe('capability probe — embed', () => {
     await svc.runOnce();
     // Through embed() a fixed probe string would be an LRU hit from the
     // second tick on, and the probe would be measuring the cache.
-    expect(stubs.embedder.embedUncached).toHaveBeenCalledTimes(2);
+    expect(stubs.embedder.embedForProbe).toHaveBeenCalledTimes(2);
   });
 
   it('skips rather than fails when no embedder is wired into the process', async () => {

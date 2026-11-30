@@ -21,10 +21,24 @@ export interface HostedModel {
   /** Answer one parsed request; `null` means "cannot answer now" (503). */
   serve(request: unknown): Promise<unknown>;
   /**
-   * Ask the service to load the model again (fire-and-forget). Its own
-   * failure latch / backoff decides whether a load actually starts.
+   * Start a load of the model, or join the one in flight. Settles (never
+   * rejects) when that attempt ends; `status().ready` then says whether it
+   * worked. The service's own failure latch / backoff decides whether an
+   * attempt actually starts.
    */
-  rewarm?(): void;
+  load(): Promise<void>;
+  /**
+   * The model's own failure latch / backoff refuses a load right now, so a
+   * `load()` would end without trying (counted as `skipped`, not `failed`).
+   */
+  loadBlocked(): boolean;
+  /**
+   * Terminate the model's worker_thread and drop its references, so the
+   * ORT arena (which never shrinks while the session lives) goes back to
+   * the OS. The model is cold afterwards, and only an explicit `load()`
+   * brings it back — the service's own readiness re-arm stays quiet.
+   */
+  unload(): Promise<void>;
 }
 
 /** A body that is not a request for this model (400). */
@@ -50,5 +64,7 @@ export interface NliRuntime {
     hypothesisTemplate: string,
   ): Promise<{ labels: string[]; scores: number[] }>;
   nli(premise: string, hypotheses: string[]): Promise<Array<NliLabel | undefined>>;
-  ensureWarm(): void;
+  load(): Promise<void>;
+  loadBlocked(): boolean;
+  unload(): Promise<void>;
 }

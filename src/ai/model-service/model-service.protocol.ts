@@ -35,6 +35,31 @@ export type ModelPriority = 'request' | 'background';
 export const MODEL_PRIORITY_HEADER = 'x-model-priority';
 
 /**
+ * How long a call on a COLD model may wait for it to load, in ms. The
+ * host unloads a model that has been idle (MODEL_IDLE_UNLOAD_MS_*), and a
+ * call on it starts the load either way; this says whether the caller
+ * waits for it. Absent: a `background` call waits within its budget, a
+ * `request` call does not wait (it degrades while the model loads). The
+ * embed client sets it per call class (model-service-embedder.provider.ts).
+ */
+export const MODEL_COLD_WAIT_HEADER = 'x-model-cold-wait-ms';
+/**
+ * A capability-probe call (`1`): the host serves it without counting it
+ * as use — it neither pushes back the model's idle clock nor loads a cold
+ * model; on a cold model that has loaded before it answers
+ * `{ standby: true }` (available, idle) instead. A probe every 60 s per
+ * pod would otherwise keep the embedder loaded for ever.
+ */
+export const MODEL_PROBE_HEADER = 'x-model-probe';
+/** The host's answer to a probe of an idle-unloaded, loadable model. */
+export interface ProbeStandby {
+  standby: true;
+}
+
+/** Upper bound on any cold wait the host honours. */
+export const MAX_COLD_WAIT_MS = 120_000;
+
+/**
  * The host's JSON body limit, set explicitly in its bootstrap (main.ts)
  * rather than inherited from MAX_BODY_SIZE, so the callers can size their
  * requests under it.
@@ -52,12 +77,35 @@ export function modelPath(kind: ModelKind): string {
   return `/internal/${kind}`;
 }
 
+/**
+ * A hosted model's lifecycle on the host:
+ *   - `warm`: loaded; the next call runs it;
+ *   - `cold`: not loaded (never yet, unloaded after idling, or its thread
+ *     died) and loadable — a call starts the load;
+ *   - `failed`: the last load attempt failed; latched until a load
+ *     succeeds (the host keeps retrying behind the model's own backoff).
+ */
+export const MODEL_STATES = ['warm', 'cold', 'failed'] as const;
+export type ModelState = (typeof MODEL_STATES)[number];
+
 /** One model's state as the host reports it on `/ready`. */
 export interface ModelStatus {
   /** This deployment configured the model (provider, flag, no vendor key). */
   enabled: boolean;
   /** Warm: the next call would run the model. */
   ready: boolean;
+  /**
+   * The host's lifecycle state (enabled models only). Absent from an
+   * adapter's own status; the host fills it in. A caller treats `cold` as
+   * usable: its call starts the load (model-service.client.ts available()).
+   */
+  state?: ModelState;
+  /** A load is in progress right now. */
+  loading?: boolean;
+  /** The model has loaded successfully at least once since the host booted. */
+  loadedOnce?: boolean;
+  /** Idle time after which the host unloads it; 0 = never. */
+  idleUnloadMs?: number;
   /** The model id the host loaded. */
   model: string;
   /**
@@ -74,7 +122,10 @@ export interface ModelStatus {
   lastError?: string;
 }
 
-/** `/ready` body. `ready` = every ENABLED model is warm. */
+/**
+ * `/ready` body. `ready` = the embedder can serve: warm, or cold after it
+ * has loaded once since boot (model-host.service.ts readiness()).
+ */
 export interface ModelHostReadiness {
   ready: boolean;
   role: 'models';

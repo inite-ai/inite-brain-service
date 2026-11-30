@@ -5,8 +5,11 @@
  * behind the adapters are fakes (no ONNX, no worker_thread, no download).
  *
  * What it proves end to end:
- *   - /health is liveness; /ready is 503 until every enabled model is warm
+ *   - /health is liveness; /ready is 503 until the embedder has loaded
  *     and 200 after, with the per-model report as the body either way;
+ *   - load on demand: an idle model is unloaded, a request call on it
+ *     degrades while the call's load runs, a background call waits for it,
+ *     and an unloaded embedder keeps /ready green;
  *   - EmbedderService with MODEL_SERVICE_URL embeds through the host:
  *     parallel single embeds coalesce into one request, and the host's
  *     space reaches the client;
@@ -24,6 +27,7 @@ import { ConfigService } from '@nestjs/config';
 import { MetricsService } from '../src/metrics/metrics.service';
 import { ModelHostController } from '../src/ai/model-service/model-host.controller';
 import { HOSTED_MODELS, ModelHostService } from '../src/ai/model-service/model-host.service';
+import { MODEL_IDLE_UNLOAD, modelIdleUnloadMs } from '../src/ai/model-service/model-idle-unload';
 import { EmbedHostedModel } from '../src/ai/model-service/embed-hosted-model';
 import { NerHostedModel } from '../src/ai/model-service/ner-hosted-model';
 import { NliHostedModel } from '../src/ai/model-service/nli-hosted-model';
@@ -55,6 +59,8 @@ function fakes(space = BGE_SPACE) {
     primaryDimensions: () => BGE.dim,
     isReady: () => state.warm,
     warmupStatus: () => ({ ready: state.warm, failures: 0, inFlight: false }),
+    loadPrimary: async () => undefined,
+    unloadPrimary: async () => undefined,
     embedManyUncachedForWrite: async (texts: string[]) => {
       embedBatches.push(texts);
       return texts.map((t) => new Array(BGE.dim).fill(t.length / 100));
@@ -64,13 +70,17 @@ function fakes(space = BGE_SPACE) {
     isReady: () => state.warm && state.nliWarm,
     stats: () => ({ enabled: true, model: 'mdeberta' }),
     warmupStatus: () => ({}),
-    ensureWarm: () => undefined,
+    load: async () => undefined,
+    unload: async () => undefined,
+    loadBlocked: () => false,
     zeroShot: async () => ({ labels: ['question', 'statement'], scores: [0.92, 0.08] }),
     nli: async (_p: string, h: string[]) => h.map(() => 'entailment' as const),
   };
   const ner = {
     stats: () => ({ enabled: true, ready: state.warm, model: 'bert-ner' }),
-    ensureWarm: () => undefined,
+    load: async () => undefined,
+    unload: async () => undefined,
+    loadBlocked: () => false,
     extractUncached: async (text: string) => [
       { text: text.slice(0, 5), type: 'PER', start: 0, end: 5, score: 0.99 },
     ],
@@ -79,6 +89,8 @@ function fakes(space = BGE_SPACE) {
     modelId: 'bge-reranker-base',
     isReady: () => state.warm,
     warmup: async () => undefined,
+    terminate: async () => undefined,
+    loadBlocked: () => false,
     score: async (_q: string, docs: string[], deadlineAt?: number) => {
       // Slow enough that a tiny budget is visibly enforced by the host.
       if (deadlineAt !== undefined && deadlineAt - Date.now() < 30) {
@@ -91,7 +103,7 @@ function fakes(space = BGE_SPACE) {
 }
 
 async function startHost(
-  f: ReturnType<typeof fakes>,
+  f: { embedder: unknown; nli: unknown; ner: unknown; scorer: unknown },
   env: Record<string, string> = {},
 ): Promise<{ app: INestApplication; url: string }> {
   const mod = await Test.createTestingModule({
@@ -100,11 +112,12 @@ async function startHost(
       ModelHostService,
       { provide: ConfigService, useValue: cfg(env) },
       MetricsService,
+      { provide: MODEL_IDLE_UNLOAD, useFactory: modelIdleUnloadMs, inject: [ConfigService] },
       {
         provide: HOSTED_MODELS,
         useValue: [
           new EmbedHostedModel(f.embedder as never, 4),
-          new NliHostedModel(f.nli, 2),
+          new NliHostedModel(f.nli as never, 2),
           new NerHostedModel(f.ner as never, 2),
           new RerankHostedModel({ isLocalOnly: () => true } as never, f.scorer as never, 2),
         ],
@@ -135,7 +148,7 @@ describe('model host over HTTP', () => {
     await host.app.close();
   });
 
-  it('answers liveness at once and readiness only once every model is warm', async () => {
+  it('answers liveness at once and readiness only once the embedder has loaded', async () => {
     const live = await fetch(`${host.url}/health`);
     expect(live.status).toBe(200);
     expect(await live.json()).toEqual({ status: 'ok', role: 'models' });
@@ -299,6 +312,128 @@ describe('a model host with MODEL_SERVICE_TOKEN', () => {
     } finally {
       good.onModuleDestroy();
       bad.onModuleDestroy();
+      await host.app.close();
+    }
+  });
+});
+
+describe('a model host that loads on demand and unloads idle models', () => {
+  const LOAD_MS = 300;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  /** Fakes whose load takes LOAD_MS and whose unload really makes them cold. */
+  function onDemand() {
+    const warm = { embed: false, nli: false, ner: false, rerank: false };
+    const counts = { loads: 0, unloads: 0 };
+    const loader = (k: keyof typeof warm) => async () => {
+      counts.loads++;
+      await sleep(LOAD_MS);
+      warm[k] = true;
+    };
+    const unloader = (k: keyof typeof warm) => async () => {
+      counts.unloads++;
+      warm[k] = false;
+    };
+    const embedder = {
+      primarySpaceId: () => BGE_SPACE,
+      primaryDimensions: () => BGE.dim,
+      isReady: () => warm.embed,
+      warmupStatus: () => ({ ready: warm.embed, failures: 0, inFlight: false }),
+      loadPrimary: loader('embed'),
+      unloadPrimary: unloader('embed'),
+      embedManyUncachedForWrite: async (texts: string[]) =>
+        texts.map(() => new Array(BGE.dim).fill(0.5)),
+    };
+    const nli = {
+      isReady: () => warm.nli,
+      stats: () => ({ enabled: true, model: 'mdeberta' }),
+      warmupStatus: () => ({}),
+      load: loader('nli'),
+      unload: unloader('nli'),
+      loadBlocked: () => false,
+      zeroShot: async () => ({ labels: ['question', 'statement'], scores: [0.92, 0.08] }),
+      nli: async (_p: string, h: string[]) => h.map(() => 'entailment' as const),
+    };
+    const ner = {
+      stats: () => ({ enabled: true, ready: warm.ner, model: 'bert-ner' }),
+      load: loader('ner'),
+      unload: unloader('ner'),
+      loadBlocked: () => false,
+      extractUncached: async () => [{ text: 'Maria', type: 'PER', start: 0, end: 5, score: 0.99 }],
+    };
+    const scorer = {
+      modelId: 'bge-reranker-base',
+      isReady: () => warm.rerank,
+      warmup: loader('rerank'),
+      terminate: unloader('rerank'),
+      loadBlocked: () => false,
+      score: async (_q: string, docs: string[]) => docs.map((d) => d.length),
+    };
+    return { warm, counts, embedder, nli, ner, scorer };
+  }
+
+  it('unloads idle models, keeps /ready green, degrades request calls and serves background ones', async () => {
+    const f = onDemand();
+    const host = await startHost(f, {
+      MODEL_IDLE_UNLOAD_MS_EMBED: '800',
+      MODEL_IDLE_UNLOAD_MS_NLI: '800',
+      MODEL_IDLE_UNLOAD_MS_NER: '800',
+      MODEL_IDLE_UNLOAD_MS_RERANK: '0',
+    });
+    const api = new ModelServiceClient(cfg({ MODEL_SERVICE_URL: host.url }));
+    const worker = new ModelServiceClient(
+      cfg({ MODEL_SERVICE_URL: host.url, PROCESS_ROLE: 'worker' }),
+    );
+    try {
+      // Boot: every model loads once; /ready waits for the embedder's load.
+      expect((await fetch(`${host.url}/ready`)).status).toBe(503);
+      await sleep(LOAD_MS + 200);
+      expect((await fetch(`${host.url}/ready`)).status).toBe(200);
+      expect(f.counts.loads).toBe(4);
+
+      // Idle past 800 ms: embed, NLI and NER unload; rerank (0) never does.
+      await sleep(1_400);
+      const res = await fetch(`${host.url}/ready`);
+      expect(res.status).toBe(200);
+      const report = (await res.json()) as {
+        models: Record<string, { state: string; loadedOnce: boolean }>;
+      };
+      expect(report.models.embed).toMatchObject({ state: 'cold', loadedOnce: true });
+      expect(report.models.nli!.state).toBe('cold');
+      expect(report.models.rerank!.state).toBe('warm');
+      expect(f.counts.unloads).toBe(3);
+
+      // The capability probe on the idle embedder: serving, nothing loaded.
+      await api.refresh();
+      const probed = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, api);
+      expect(await probed.embedForProbe('capability probe')).toBeNull();
+      expect(f.warm.embed).toBe(false);
+      expect(f.counts.loads).toBe(4);
+
+      // An api call on cold NLI degrades to punctuation and starts the load…
+      await api.refresh();
+      const nli = new IntentClassifierService(cfg({}), api);
+      expect((await nli.classify('tell me the plan')).source).toBe('punctuation');
+      await sleep(LOAD_MS + 300);
+      // …so the next one is answered by the model.
+      expect((await nli.classify('tell me the plan')).source).toBe('nli');
+
+      // A worker (background) call on cold NER waits for its load.
+      await worker.refresh();
+      const ner = new LocalNerService(
+        cfg({ EXTRACTOR_LOCAL_NER_ENABLED: 'true', EXTRACTOR_LOCAL_NER_TIMEOUT_MS: '3000' }),
+        worker,
+      );
+      expect(await ner.extract('Maria Ivanova')).toHaveLength(1);
+
+      // A write embed on the api waits for the cold embedder rather than 503.
+      const embedder = new EmbedderService(cfg({ EMBEDDER_PROVIDER: 'bge-m3' }), undefined, api);
+      expect(embedder.isReady()).toBe(true);
+      expect(await embedder.embedForWrite('a fact')).toHaveLength(1024);
+      expect(f.warm.embed).toBe(true);
+    } finally {
+      api.onModuleDestroy();
+      worker.onModuleDestroy();
       await host.app.close();
     }
   });

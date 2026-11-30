@@ -34,7 +34,9 @@ export class EmbedHostedModel implements HostedModel {
     const warm = this.embedder.warmupStatus();
     return {
       enabled: this.enabled(),
-      ready: this.enabled() && this.embedder.isReady(),
+      // warmupStatus().ready, not isReady(): a status read must not re-arm
+      // a warmup — the host decides when an unloaded embedder loads.
+      ready: this.enabled() && warm.ready,
       model: space.model,
       spaceId: this.embedder.primarySpaceId(),
       dim: this.embedder.primaryDimensions(),
@@ -42,9 +44,23 @@ export class EmbedHostedModel implements HostedModel {
     };
   }
 
+  load(): Promise<void> {
+    return this.embedder.loadPrimary();
+  }
+
+  unload(): Promise<void> {
+    return this.embedder.unloadPrimary();
+  }
+
+  /** In its retry backoff, with no attempt running. */
+  loadBlocked(): boolean {
+    const w = this.embedder.warmupStatus();
+    return !w.inFlight && w.nextRetryAt !== undefined;
+  }
+
   async serve(request: unknown): Promise<EmbedResponse | null> {
     const req = request as EmbedRequest;
-    if (!this.enabled() || !this.embedder.isReady()) return null;
+    if (!this.enabled() || !this.embedder.warmupStatus().ready) return null;
     const space = declaredSpace('bge-m3');
     if (req.model !== space.model) {
       throw new RequestRejected(

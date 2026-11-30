@@ -22,4 +22,8 @@ export abstract class CrossEncoderScorer {
    */
   abstract score(query: string, documents: string[], deadlineAt?: number): Promise<number[]>;
   abstract terminate(): Promise<void>;
+  /** Its failure latch refuses a load right now (the model host's metrics). */
+  loadBlocked(): boolean {
+    return false;
+  }
 }
