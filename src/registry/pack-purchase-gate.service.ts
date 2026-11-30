@@ -6,7 +6,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { BillingClientService } from '../billing/billing-client.service';
+import { BillingClientService, packEntitlementKeys } from '../billing/billing-client.service';
 import { BillingRequestError, BillingUnavailableError } from '../billing/billing-errors';
 import { RegistryMetaService } from './registry-meta.service';
 import type { PaymentRequiredHint } from '../contracts/registry/marketplace.schema';
@@ -63,10 +63,14 @@ export class PackPurchaseGateService {
     if (!this.billing.enabled()) return;
     let entitled: boolean;
     try {
-      entitled = await this.billing.hasEntitlement({
-        companyId: args.companyId,
-        key: `domain_pack:${args.packId}`,
-      });
+      // The current key or the bare one sold before it (packEntitlementKeys); the second read is the cache's.
+      entitled = false;
+      for (const key of packEntitlementKeys(args.packId)) {
+        if (await this.billing.hasEntitlement({ companyId: args.companyId, key })) {
+          entitled = true;
+          break;
+        }
+      }
     } catch (e) {
       if (e instanceof BillingUnavailableError) {
         this.logger.warn(`Entitlement check for ${args.packId} failed closed: ${e.message}`);

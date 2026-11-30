@@ -40,6 +40,24 @@ const DEFAULT_ENTITLEMENT_CACHE_TTL_MS = 60_000;
  *     checkout creation) get none — the billing side dedupes checkout
  *     via the forwarded idempotency-key instead.
  */
+/**
+ * The entitlement a paid pack grants: in brain's own namespace, so billing's
+ * rule for a service's catalogue (inite-billing-service #311: a key starts
+ * with the service's code or a prefix it already grants) takes it.
+ */
+export function packEntitlementKey(packId: string): string {
+  return `brain:domain_pack:${packId}`;
+}
+
+/**
+ * Every key that means a company bought the pack: the current one, then the
+ * bare `domain_pack:<packId>` products granted before 30.11.2026, so a buyer
+ * from then keeps access.
+ */
+export function packEntitlementKeys(packId: string): string[] {
+  return [packEntitlementKey(packId), `domain_pack:${packId}`];
+}
+
 @Injectable()
 export class BillingClientService {
   private readonly logger = new Logger(BillingClientService.name);
@@ -56,7 +74,8 @@ export class BillingClientService {
 
   /**
    * Idempotently ensure the billing catalogue carries a product for the
-   * pack (code `pack_<packId>`, entitlement key `domain_pack:<packId>`)
+   * pack (code `pack_<packId>`, entitlement key `brain:domain_pack:<packId>`,
+   * packEntitlementKey)
    * and mint a NEW price for it. Billing prices are immutable, so every
    * re-price mints a fresh epoch-suffixed priceCode; old codes keep
    * resolving for sessions already in flight.
@@ -77,7 +96,7 @@ export class BillingClientService {
             code,
             name: `Domain Pack ${args.packId}`,
             type: 'one_time',
-            metadata: { entitlements: [`domain_pack:${args.packId}`] },
+            metadata: { entitlements: [packEntitlementKey(args.packId)] },
           },
         })) as BillingProduct;
       } catch (e) {
