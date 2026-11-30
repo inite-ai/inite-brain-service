@@ -170,3 +170,25 @@ describe('CrossEncoderService', () => {
     }
   });
 });
+
+describe('CrossEncoderService boot warmup by PROCESS_ROLE', () => {
+  function withLocal(role: string | undefined): { warmup: jest.Mock } {
+    const local = { warmup: jest.fn(async () => undefined), terminate: jest.fn() };
+    const env: Record<string, string | undefined> = { PROCESS_ROLE: role };
+    const cfg = {
+      get: <T>(key: string, dflt?: T) => (env[key] ?? dflt) as T,
+    } as unknown as ConfigService;
+    const s = new CrossEncoderService(cfg, local as never);
+    s.onApplicationBootstrap();
+    return local;
+  }
+
+  it('warms the local reranker on api and all', () => {
+    expect(withLocal('api').warmup).toHaveBeenCalledTimes(1);
+    expect(withLocal(undefined).warmup).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves it cold on worker: no job reranks', () => {
+    expect(withLocal('worker').warmup).not.toHaveBeenCalled();
+  });
+});

@@ -438,13 +438,15 @@ function validateProductionGuards(
  *     means inline behavior and is rejected alongside it.
  */
 function validateProcessRole(env: NodeJS.ProcessEnv, errors: string[]): void {
+  validateModelServiceUrl(env, normalizeProcessRole(env.PROCESS_ROLE), errors);
   if (env.PROCESS_ROLE === undefined) return;
   const role = normalizeProcessRole(env.PROCESS_ROLE);
   if (!isProcessRole(role)) {
-    errors.push(`PROCESS_ROLE must be one of api/worker/all (got "${env.PROCESS_ROLE}")`);
+    errors.push(`PROCESS_ROLE must be one of api/worker/all/models (got "${env.PROCESS_ROLE}")`);
     return;
   }
-  if (role === 'all') return;
+  // The model host runs no jobs at all, so the queue mode is moot there.
+  if (role === 'all' || role === 'models') return;
   const mode = (env.JOBS_QUEUE_MODE ?? 'enqueue').trim();
   if (mode !== 'enqueue') {
     errors.push(
@@ -452,6 +454,34 @@ function validateProcessRole(env: NodeJS.ProcessEnv, errors: string[]): void {
         'inline mode executes background jobs inside the API process, ' +
         'defeating the role split.',
     );
+  }
+}
+
+/**
+ * MODEL_SERVICE_URL points api/worker at the model host. Two shapes are
+ * refused at boot rather than discovered as a dark model later:
+ *   - a value that is not an absolute http(s) URL — every remote model
+ *     call would fail and each caller would quietly degrade;
+ *   - the model host itself with the URL set — it would be asked to call
+ *     itself instead of loading the models it exists to serve.
+ */
+function validateModelServiceUrl(env: NodeJS.ProcessEnv, role: string, errors: string[]): void {
+  const raw = env.MODEL_SERVICE_URL?.trim();
+  if (!raw) return;
+  if (role === 'models') {
+    errors.push(
+      'MODEL_SERVICE_URL must not be set on PROCESS_ROLE=models — the model host loads the models itself',
+    );
+    return;
+  }
+  let url: URL | null = null;
+  try {
+    url = new URL(raw);
+  } catch {
+    url = null;
+  }
+  if (!url || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    errors.push(`MODEL_SERVICE_URL must be an absolute http(s) URL (got "${raw}")`);
   }
 }
 

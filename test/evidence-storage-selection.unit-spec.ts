@@ -185,6 +185,7 @@ describe('readiness gates on the SELECTED store', () => {
   const embedder = {
     isReady: () => true,
     warmupStatus: () => ({ ready: true, failures: 0, inFlight: false }),
+    servedByModelHost: () => false,
   } as never;
 
   const adapter = (probe?: () => Promise<void>): EvidenceStorageAdapter =>

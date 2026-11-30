@@ -37,6 +37,7 @@ const DISPATCH_DRAIN_MS = 12_000;
 export class WorkerLoopService implements OnModuleInit, BeforeApplicationShutdown {
   private readonly logger = new Logger(WorkerLoopService.name);
   private readonly handlers = new Map<JobType, RegisteredHandler>();
+  private readonly claimGates = new Map<string, () => boolean>();
   private readonly enabled = envFlagNotDisabled(process.env.WORKER_LOOP_ENABLED);
   private readonly leaseRenewIntervalMs = parseInt(
     process.env.WORKER_LOOP_LEASE_RENEW_MS ?? '30000',
@@ -90,6 +91,33 @@ export class WorkerLoopService implements OnModuleInit, BeforeApplicationShutdow
       `Registered handler for jobType=${jobType}` +
         (opts?.cpuBound ? ' (cpuBound → worker pool)' : ''),
     );
+  }
+
+  /**
+   * Hold every claim while `isOpen()` is false. A dependency a job cannot
+   * run without registers here from its own layer — the model host's
+   * embedder (src/ai/model-service) does, so a worker started before the
+   * host is warm waits instead of failing (or 503-retrying) every write
+   * job it claims. Registration rather than an import keeps this layer
+   * below the ones it waits on. A throwing gate counts as closed.
+   */
+  registerClaimGate(name: string, isOpen: () => boolean): void {
+    this.claimGates.set(name, isOpen);
+    this.logger.log(`Claim gate registered: ${name}`);
+  }
+
+  /** The first closed claim gate, or null when claims may proceed. */
+  claimsBlockedBy(): string | null {
+    for (const [name, isOpen] of this.claimGates) {
+      let open = false;
+      try {
+        open = isOpen();
+      } catch {
+        open = false;
+      }
+      if (!open) return name;
+    }
+    return null;
   }
 
   registeredTypes(): JobType[] {
@@ -237,6 +265,7 @@ export class WorkerLoopService implements OnModuleInit, BeforeApplicationShutdow
       epoch: () => this.epoch,
       signal: this.abortController.signal,
       onInFlight: (jobType, inFlight) => this.metrics?.setWorkerJobsInFlight(jobType, inFlight),
+      claimsBlockedBy: () => this.claimsBlockedBy(),
     };
     this.loops = [...this.handlers.values()].map((reg) =>
       this.poller.runLoop(reg, control).catch((e: unknown) => {

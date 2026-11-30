@@ -556,6 +556,17 @@ jobs:
           # One healthy replica out of N is a failed deploy, not a deploy.
           # Workers are probed too (w1, w2, …): a worker that never becomes
           # ready is a release whose jobs do not run.
+          # Resident memory, limit, restart count and OOM flag of every
+          # brain container (api replicas and workers).
+          memory_report() {
+            local ids
+            ids="$(docker ps -aq --filter "label=com.docker.compose.project=${PROJECT_NAME}")"
+            [ -n "$ids" ] || return 0
+            echo "[mem] container usage / limit:"
+            docker stats --no-stream --format '[mem]   {{.Name}} {{.MemUsage}}' $ids || true
+            docker inspect -f '[mem]   {{.Name}} restarts={{.RestartCount}} oom_killed={{.State.OOMKilled}}' $ids || true
+          }
+
           await_all_replicas() {
             local budget="$1" path="$2" deadline pending still i
             deadline=$((SECONDS + budget))
@@ -899,8 +910,9 @@ jobs:
                 - MCP_PACK_TOOLS_ENABLED=1
                 # Deliberately NOT set (default off): DOCUMENT_ALLOW_UNGROUNDED_
                 # EXTERNAL (security opt-in — lets external indexers stage
-                # unverifiable spans) and SEARCH_CROSS_ENCODER_LOCAL (prod uses
-                # the LLM reranker; no Cohere/cross-encoder configured).
+                # unverifiable spans). With no COHERE_API_KEY the local
+                # cross-encoder serves rerank; only the api role warms it
+                # (process-role.ts roleWarmsAtBoot).
                 # ── Hybrid pipeline knobs ────────────────────────────────
                 # Chat router (Sprints 1-4.5): cache, embedding hints,
                 # collapse cache, intent classification, skip gate.
@@ -1105,10 +1117,10 @@ jobs:
               # Resource ceilings: local ONNX (BGE-M3 / NER) + worker pool
               # + LLM fan-out can balloon RSS. Without a cap an unbounded
               # container can OOM the shared host / trip the kernel OOM
-              # killer mid-job. Raised 2g -> 4g for the enablement wave:
-              # SEARCH_FACT_RERANK / SEGMENT_LANE_RERANK / NOISE_FILTER
-              # lazily load the local cross-encoder worker (~280MB
-              # bge-reranker-base) on top of BGE-M3 + NER.
+              # killer mid-job. Raised 2g -> 4g for the enablement wave,
+              # when one process held every local model (BGE-M3, NLI, NER
+              # and the cross-encoder, which serves rerank whenever no
+              # Cohere key is set).
               mem_limit: 4g
               mem_reservation: 1536m
               cpus: 2.0
@@ -1131,8 +1143,13 @@ jobs:
                 - ./role-worker.env
               labels:
                 - "traefik.enable=false"
-              mem_limit: 3g
-              mem_reservation: 1g
+              # Same budget class as the api replica: the worker warms
+              # BGE-M3, NLI and NER and then runs extraction batches on
+              # top. 3g was measured too small on 2026-11-29 — with all
+              # four models warming (the reranker included) the kernel
+              # killed it on its limit every ~35 s, before /ready.
+              mem_limit: 4g
+              mem_reservation: 1536m
               cpus: 2.0
               cpu_shares: 512
 
@@ -1228,11 +1245,18 @@ jobs:
           # replicas share it); each probe is bounded as well as the window.
           if await_all_replicas 300 /ready; then
             echo "[ok] all ${DESIRED_REPLICAS} replica(s) READY (db + scoped authorization + primary embedder)"
+            # Resident memory per container once warm: the numbers the
+            # mem_limit budget is set from.
+            memory_report || true
             exit 0
           fi
           echo "[err] /ready never went green on every replica within the readiness window."
           echo "[err] Inspect scoped DB credentials and primary embedder warmup logs; do not start reindex until /ready is 200."
           docker-compose ps
+          # A container the kernel keeps killing on its memory limit looks
+          # like "never ready" from the probe; say so plainly (2026-11-29:
+          # the worker restarted 23 times on its limit, ~35 s apart).
+          memory_report || true
           exit 1
 
       # A manual rollback's `.previous-image` was staged, not written: the
