@@ -15,7 +15,7 @@ import {
 import type { DerivedRepresentationKind, EvidenceModality } from '../common/evidence-taxonomy';
 import { carriesWords } from '../common/evidence-taxonomy';
 import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { gateProcessorDispatch } from './processing/dispatch-gate';
 import {

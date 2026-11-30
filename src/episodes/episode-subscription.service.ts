@@ -8,6 +8,7 @@ import { ApiKeyService } from '../auth/api-key.service';
 import { LeaderLeaseService } from '../jobs/leader-lease.service';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { EpisodeReadStoreService } from './episode-read-store.service';
+import { isoInstant } from '../common/surreal-date';
 
 export interface EpisodeSubscriptionRow {
   id: string;
@@ -213,8 +214,7 @@ export class EpisodeSubscriptionService {
         limit: BATCH_CAP,
       });
       if (rows.length === 0) continue;
-      const toIso = (v: Date | string): string => new Date(v as string).toISOString();
-      const watermark = toIso(rows[rows.length - 1]!.recordedAt); // rows non-empty (checked)
+      const watermark = isoInstant(rows[rows.length - 1]!.recordedAt); // rows non-empty (checked)
       const event: EpisodesAvailableEvent = {
         event: 'episodes_available',
         delivery: 'at-least-once',
@@ -223,8 +223,8 @@ export class EpisodeSubscriptionService {
           ...(r.conversationId ? { conversationId: r.conversationId } : {}),
           messageId: r.messageId,
           ...(r.speaker ? { speaker: r.speaker } : {}),
-          occurredAt: toIso(r.occurredAt),
-          recordedAt: toIso(r.recordedAt),
+          occurredAt: isoInstant(r.occurredAt),
+          recordedAt: isoInstant(r.recordedAt),
         })),
         watermark,
         ts: new Date().toISOString(),

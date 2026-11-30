@@ -3,7 +3,7 @@ import type { Surreal } from 'surrealdb';
 import type { DomainPackManifest } from '../ai/domain-packs';
 import { strictestPiiUnion } from '../common/media-pii';
 import { SurrealService, dbCreate, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { gateRawEvidence } from './raw-evidence-gate';
 import type { FragmentLocator } from './locator';
 import type { EvidenceTokenPayload } from './raw-url-token';

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { JobClaimService } from '../jobs/job-claim.service';
 import { WorkerLoopService } from '../jobs/worker-loop.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { CandidateCommitService } from './candidate-commit.service';
 import { DocumentStoreService, type StoredDocument } from './document-store.service';
 import { IndexerRunService } from './indexer-run.service';

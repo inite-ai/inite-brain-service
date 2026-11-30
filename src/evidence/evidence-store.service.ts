@@ -31,7 +31,8 @@ import {
   type DerivedRepresentationKind,
   type EvidenceModality,
 } from '../common/evidence-taxonomy';
-import { idTailOf, redactPiiWithReport } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
+import { redactPiiWithReport } from '../common/pii-redaction';
 import { validateLocator } from './locator';
 import {
   EVIDENCE_STORAGE_ADAPTERS,

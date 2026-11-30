@@ -10,9 +10,10 @@ import type {
   SourceItemInspectResponse,
 } from '../contracts/source-plane/source-plane.schema';
 import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { makeRowPolicyFilter, type PolicyFilterableRow } from '../policy/row-filter';
 import { toItemView, type SourceItemRow } from './source-item.service';
+import { isoOrNull } from '../common/surreal-date';
 
 type Db = Parameters<Parameters<SurrealService['withCompany']>[1]>[0];
 
@@ -214,7 +215,7 @@ export class SourceInspectService {
         kind: r.kind,
         producerVersion: r.producerVersion,
         chars: r.chars ?? 0,
-        createdAt: toIso(r.createdAt),
+        createdAt: isoOrNull(r.createdAt),
       })),
     };
   }
@@ -240,7 +241,7 @@ export class SourceInspectService {
         messageId: row.messageId ?? null,
         speaker: row.speaker ?? null,
         text: (row.text ?? '').slice(0, EPISODE_TEXT_MAX),
-        occurredAt: toIso(row.occurredAt),
+        occurredAt: isoOrNull(row.occurredAt),
       };
     } catch (e) {
       this.logger.warn(`episode ${episodeId} skipped: ${(e as Error).message}`);
@@ -357,7 +358,7 @@ function toDocument(d: RawDocument): SourceItemDocument {
     kind: d.kind ?? null,
     status: d.status ?? null,
     originUri: d.originUri ?? null,
-    createdAt: toIso(d.createdAt),
+    createdAt: isoOrNull(d.createdAt),
   };
 }
 
@@ -369,15 +370,9 @@ function toFact(r: RawFact): SourceItemFact {
     object: r.object,
     confidence: r.confidence,
     version: r.version ?? null,
-    staleAt: toIso(r.staleAt),
+    staleAt: isoOrNull(r.staleAt),
     staleReason: r.staleReason ?? null,
-    validUntil: toIso(r.validUntil),
+    validUntil: isoOrNull(r.validUntil),
     status: r.status,
   };
-}
-
-function toIso(v: unknown): string | null {
-  if (v === null || v === undefined) return null;
-  const d = new Date(v as string | number | Date);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }

@@ -2,12 +2,13 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import type { Surreal } from 'surrealdb';
 import { mediaPiiAllowed } from '../common/media-pii';
 import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import type {
   EvidenceGrantRow,
   GrantEvidenceAccessRequest,
 } from '../contracts/evidence/grants.schema';
 import { EvidenceStoreService } from './evidence-store.service';
+import { isoOrNull } from '../common/surreal-date';
 
 /** Bound on a caller-supplied record id before it reaches the DB. Over
  *  the cap is NOT a distinguishable error — the id is simply replaced by
@@ -185,7 +186,7 @@ export class EvidenceGrantService {
         ownerKind: asOwnerKind(r.ownerKind),
         ownerId: r.ownerId,
         ...(r.purpose !== undefined ? { purpose: r.purpose } : {}),
-        grantedAt: isoOf(r.grantedAt) ?? new Date(0).toISOString(),
+        grantedAt: isoOrNull(r.grantedAt) ?? new Date(0).toISOString(),
       })),
     };
   }
@@ -227,7 +228,7 @@ export class EvidenceGrantService {
     if (!aliveForSharing(row)) return null;
     if (!ownedByCaller(live, caller.userId)) return null;
     if (!mediaPiiAllowed(row.piiClasses, caller.scopes)) return null;
-    return { assetIdStr: String(row.id), retainUntil: isoOf(row.retainUntil) };
+    return { assetIdStr: String(row.id), retainUntil: isoOrNull(row.retainUntil) };
   }
 
   /**
@@ -287,13 +288,6 @@ function tailOf(recordId: string, table: string): string {
   if (recordId.length > RECORD_ID_MAX || !recordId.startsWith(`${table}:`)) return ABSENT_TAIL;
   const tail = idTailOf(recordId);
   return tail === '' ? ABSENT_TAIL : tail;
-}
-
-/** Datetime column → ISO string; absent/unparsable → null. */
-function isoOf(value: string | Date | null | undefined): string | null {
-  if (value == null) return null;
-  const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 /** The stored ownerKind narrowed to the wire union; 0122's ASSERT keeps

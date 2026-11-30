@@ -3,7 +3,7 @@ import { SurrealService, queryRows } from '../db/surreal.service';
 import { StringRecordId } from 'surrealdb';
 import { DocumentStoreService } from './document-store.service';
 import { CommitWriterService, episodeForSpans } from './commit-writer.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 
 export interface RawTurnsBackfillResult {
   companyId: string;

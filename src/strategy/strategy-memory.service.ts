@@ -11,6 +11,7 @@ import {
   type ToolStep,
   type VerifiedOutcome,
 } from './trajectory-digest';
+import { isoString } from '../common/surreal-date';
 
 /**
  * StrategyMemoryService — the ReasoningBank-shape strategy store
@@ -601,8 +602,8 @@ function mapStrategyRow(r: RawStrategyRow): StrategyItem {
       : 'candidate') as StrategyStatus,
     evidence: (r.evidence ?? {}) as StrategyEvidence,
     scope: (r.scope === 'global' ? 'global' : 'tenant') as StrategyScope,
-    createdAt: toIso(r.createdAt),
-    updatedAt: toIso(r.updatedAt),
+    createdAt: isoString(r.createdAt),
+    updatedAt: isoString(r.updatedAt),
   };
   // 0098: attach experience fields ONLY when the row actually carries
   // them. On the flag-off path they are never selected, so they are
@@ -642,14 +643,4 @@ function mapTrajectory(raw: unknown): ToolStep[] | undefined {
     });
   }
   return steps.length > 0 ? steps : undefined;
-}
-
-function toIso(v: unknown): string {
-  if (v == null) return '';
-  if (v instanceof Date) return v.toISOString();
-  if (typeof v === 'string') return v;
-  if (typeof (v as { toDate?: () => Date }).toDate === 'function') {
-    return (v as { toDate: () => Date }).toDate().toISOString();
-  }
-  return String(v);
 }
