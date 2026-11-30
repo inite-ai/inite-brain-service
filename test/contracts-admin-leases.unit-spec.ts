@@ -12,7 +12,9 @@
  * the schema, this fails — and the BFF would 502 in production.
  */
 import { LeasesResponseSchema } from '../src/contracts/admin/leases.schema';
-import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminSchedulerController } from '../src/admin/admin-scheduler.controller';
+import { AdminLeasesService } from '../src/admin/admin-leases.service';
+import { AdminWorkerStateService } from '../src/admin/admin-worker-state.service';
 import type { ConfigService } from '@nestjs/config';
 import type { ApiKeyService } from '../src/auth/api-key.service';
 import type { JobClaimService } from '../src/jobs/job-claim.service';
@@ -35,7 +37,7 @@ afterEach(() => {
   else process.env.BRAIN_TENANT_OVERRIDE_ENABLED = OLD_GATE;
 });
 
-function makeController(): AdminJobsController {
+function makeController(): AdminSchedulerController {
   const claim = {
     identity: () => 'pod-1#42',
     listActiveClaims: async () => [
@@ -85,26 +87,18 @@ function makeController(): AdminJobsController {
 
   const undef = undefined as unknown as never;
 
-  return new AdminJobsController(
+  return new AdminSchedulerController(
     undef,
-    undef,
-    undef,
-    undef,
-    undef,
+    new AdminLeasesService(
+      leaderLease,
+      claim,
+      new AdminWorkerStateService(workerLoop, workerPool, config),
+    ),
     apiKeys,
-    undef,
-    undef,
-    claim,
-    leaderLease,
-    workerLoop,
-    workerPool,
-    undef,
-    config,
-    undef, // 14 jobStream
   );
 }
 
-describe('AdminJobsController.leases() — wire contract', () => {
+describe('AdminSchedulerController.leases() — wire contract', () => {
   it('matches LeasesResponseSchema', async () => {
     const controller = makeController();
     const payload = await controller.leases(req(ADMIN));
@@ -122,31 +116,27 @@ describe('AdminJobsController.leases() — wire contract', () => {
   });
 
   it('handles empty leases/claims gracefully', async () => {
-    const controller = new AdminJobsController(
+    const controller = new AdminSchedulerController(
       undefined as never,
-      undefined as never,
-      undefined as never,
-      undefined as never,
-      undefined as never,
+      new AdminLeasesService(
+        { list: async () => [] } as unknown as LeaderLeaseService,
+        {
+          identity: () => 'pod-x#1',
+          listActiveClaims: async () => [],
+        } as unknown as JobClaimService,
+        new AdminWorkerStateService(
+          {
+            leader: () => false,
+            registeredTypes: () => [],
+          } as unknown as WorkerLoopService,
+          {
+            enabled: () => false,
+            stats: () => ({ size: 0, idle: 0, busy: 0, waiters: 0 }),
+          } as unknown as JobWorkerPool,
+          { get: () => 'inline' } as unknown as ConfigService,
+        ),
+      ),
       { knownCompanyIds: () => [] } as unknown as ApiKeyService,
-      undefined as never,
-      undefined as never,
-      {
-        identity: () => 'pod-x#1',
-        listActiveClaims: async () => [],
-      } as unknown as JobClaimService,
-      { list: async () => [] } as unknown as LeaderLeaseService,
-      {
-        leader: () => false,
-        registeredTypes: () => [],
-      } as unknown as WorkerLoopService,
-      {
-        enabled: () => false,
-        stats: () => ({ size: 0, idle: 0, busy: 0, waiters: 0 }),
-      } as unknown as JobWorkerPool,
-      undefined as never,
-      { get: () => 'inline' } as unknown as ConfigService,
-      undefined as never, // 14 jobStream
     );
     const payload = await controller.leases(req(ADMIN));
     const parsed = LeasesResponseSchema.safeParse(payload);
@@ -184,27 +174,19 @@ function capturingController() {
   } as unknown as ApiKeyService;
   const config = { get: () => 'enqueue' } as unknown as ConfigService;
   const undef = undefined as unknown as never;
-  const ctrl = new AdminJobsController(
+  const ctrl = new AdminSchedulerController(
     undef,
-    undef,
-    undef,
-    undef,
-    undef,
+    new AdminLeasesService(
+      leaderLease,
+      claim,
+      new AdminWorkerStateService(workerLoop, workerPool, config),
+    ),
     apiKeys,
-    undef,
-    undef,
-    claim,
-    leaderLease,
-    workerLoop,
-    workerPool,
-    undef,
-    config,
-    undef, // 14 jobStream
   );
   return { ctrl, seen };
 }
 
-describe('AdminJobsController.leases() — tenant isolation (P0)', () => {
+describe('AdminSchedulerController.leases() — tenant isolation (P0)', () => {
   it('plain brain:admin → own tenant claims only', async () => {
     const { ctrl, seen } = capturingController();
     await ctrl.leases(req(ADMIN));

@@ -6,7 +6,7 @@
  * keeps the all-tenant rollup.
  */
 import { DreamsSummaryResponseSchema } from '../src/contracts/admin/dreams-summary.schema';
-import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminDreamsController } from '../src/admin/admin-dreams.controller';
 import type { JobRunService } from '../src/jobs/job-run.service';
 import type { AuthenticatedRequest, BrainScope } from '../src/auth/api-key.types';
 import { PLATFORM_TENANT_SCOPE } from '../src/auth/tenant-scope';
@@ -24,7 +24,7 @@ afterEach(() => {
   else process.env.BRAIN_TENANT_OVERRIDE_ENABLED = OLD_GATE;
 });
 
-function makeController(): AdminJobsController {
+function makeController(): AdminDreamsController {
   const jobs = {
     list: async () => [
       {
@@ -46,23 +46,7 @@ function makeController(): AdminJobsController {
   } as unknown as JobRunService;
   const undef = undefined as unknown as never;
 
-  return new AdminJobsController(
-    jobs,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef, // 14 jobStream
-  );
+  return new AdminDreamsController(undef, jobs, undef);
 }
 
 /** Controller whose jobs.list records the filter it was called with. */
@@ -79,27 +63,11 @@ function capturingController() {
     },
   } as unknown as JobRunService;
   const undef = undefined as unknown as never;
-  const ctrl = new AdminJobsController(
-    jobs,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef,
-    undef, // 14 jobStream
-  );
+  const ctrl = new AdminDreamsController(undef, jobs, undef);
   return { ctrl, seen };
 }
 
-describe('AdminJobsController.dreamsSummary() — wire contract', () => {
+describe('AdminDreamsController.dreamsSummary() — wire contract', () => {
   it('matches DreamsSummaryResponseSchema', async () => {
     const parsed = DreamsSummaryResponseSchema.safeParse(
       await makeController().dreamsSummary(req(ADMIN)),
@@ -110,7 +78,7 @@ describe('AdminJobsController.dreamsSummary() — wire contract', () => {
   });
 });
 
-describe('AdminJobsController.dreamsSummary() — tenant isolation (P0)', () => {
+describe('AdminDreamsController.dreamsSummary() — tenant isolation (P0)', () => {
   it('plain brain:admin → own tenant only', async () => {
     const { ctrl, seen } = capturingController();
     await ctrl.dreamsSummary(req(ADMIN));

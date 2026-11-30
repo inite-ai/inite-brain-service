@@ -18,6 +18,14 @@ import { DemoWorkspaceService } from './demo-workspace.service';
 import { AdminEvalController } from './admin-eval.controller';
 import { AdminPredicatesController } from './admin-predicates.controller';
 import { AdminJobsController } from './admin-jobs.controller';
+import { AdminSchedulerController } from './admin-scheduler.controller';
+import { AdminDreamsController } from './admin-dreams.controller';
+import { AdminMaintenanceController } from './admin-maintenance.controller';
+import { AdminReindexController } from './admin-reindex.controller';
+import { AdminScenariosBatchController } from './admin-scenarios-batch.controller';
+import { AdminChangefeedController } from './admin-changefeed.controller';
+import { AdminLeasesService } from './admin-leases.service';
+import { AdminWorkerStateService } from './admin-worker-state.service';
 import { AdminConfigController } from './admin-config.controller';
 import { AdminOpsController } from './admin-ops.controller';
 import { AdminInfraController } from './admin-infra.controller';
@@ -96,7 +104,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     EntitiesModule,
     AuditModule,
     EpisodesModule,
-    // AdminJobsController injects CompactionService for the
+    // AdminMaintenanceController injects CompactionService for the
     // /admin/maintenance/compaction trigger. CompactionModule isn't
     // @Global, so without this import Nest fails to resolve the
     // controller and the whole app refuses to boot.
@@ -130,7 +138,16 @@ import { PlatformSettingsService } from './platform-settings.service';
     DemoWorkspaceController,
     AdminEvalController,
     AdminPredicatesController,
+    // The job cockpit, one controller per job family (#1002). None of their
+    // routes overlap another's, and jobs/stream stays ahead of jobs/:runId
+    // inside AdminJobsController.
     AdminJobsController,
+    AdminSchedulerController,
+    AdminDreamsController,
+    AdminMaintenanceController,
+    AdminReindexController,
+    AdminScenariosBatchController,
+    AdminChangefeedController,
     AdminConfigController,
     AdminOpsController,
     AdminInfraController,
@@ -152,6 +169,8 @@ import { PlatformSettingsService } from './platform-settings.service';
     ProjectionsController,
   ],
   providers: [
+    AdminLeasesService,
+    AdminWorkerStateService,
     ResidencyAdminService,
     AdminService,
     PredicateConsolidationService,

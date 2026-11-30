@@ -22,7 +22,10 @@ import { AdminHnswController } from '../src/admin/admin-hnsw.controller';
 import { AdminSegmentsController } from '../src/admin/admin-segments.controller';
 import { AdminAggregatesController } from '../src/admin/admin-aggregates.controller';
 import { StrategyAdminController } from '../src/strategy/strategy-admin.controller';
-import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminDreamsController } from '../src/admin/admin-dreams.controller';
+import { AdminMaintenanceController } from '../src/admin/admin-maintenance.controller';
+import { AdminReindexController } from '../src/admin/admin-reindex.controller';
+import { AdminScenariosBatchController } from '../src/admin/admin-scenarios-batch.controller';
 
 const KNOWN = ['tenant-a', 'tenant-b'];
 const apiKeys = {
@@ -329,7 +332,7 @@ describe('StrategyAdminController — tenant isolation (P0)', () => {
   });
 });
 
-describe('AdminJobsController — tenant isolation (P0)', () => {
+describe('job-family admin controllers — tenant isolation (P0)', () => {
   function make() {
     const seen = {
       compacted: [] as string[],
@@ -359,90 +362,79 @@ describe('AdminJobsController — tenant isolation (P0)', () => {
     const reindex = { run: async () => ({}) };
     const scenarios = { list: () => [], runOne: async () => ({}) };
     const u = undefined as never;
-    const ctrl = new AdminJobsController(
-      jobs as never, // 0 jobs
-      dreams as never, // 1 dreams
-      u, // 2 calibrationRefit
-      u, // 3 changefeed
-      u, // 4 scheduler
-      apiKeys, // 5 apiKeys
-      reindex as never, // 6 reindex
-      scenarios as never, // 7 scenarios
-      u, // 8 claim
-      u, // 9 leaderLease
-      u, // 10 workerLoop
-      u, // 11 workerPool
-      compaction as never, // 12 compaction
-      u, // 13 config
-      u, // 14 jobStream
-    );
+    const ctrl = {
+      maintenance: new AdminMaintenanceController(compaction as never, u, apiKeys),
+      reindex: new AdminReindexController(jobs as never, reindex as never, apiKeys),
+      dreams: new AdminDreamsController(dreams as never, jobs as never, apiKeys),
+      scenarios: new AdminScenariosBatchController(jobs as never, scenarios as never, apiKeys),
+    };
     return { ctrl, seen };
   }
 
   it('compaction: brain:admin + foreign companyId → 403', () => {
-    expect(() => make().ctrl.triggerCompaction(req(ADMIN), { companyId: 'tenant-b' })).toThrow(
-      ForbiddenException,
-    );
+    expect(() =>
+      make().ctrl.maintenance.triggerCompaction(req(ADMIN), { companyId: 'tenant-b' }),
+    ).toThrow(ForbiddenException);
   });
   it('compaction: plain brain:admin omitted → own tenant only (no all-tenant fan-out)', () => {
-    const r = make().ctrl.triggerCompaction(req(ADMIN), {});
+    const r = make().ctrl.maintenance.triggerCompaction(req(ADMIN), {});
     expect(r.tenants).toEqual(['tenant-a']);
   });
   it('compaction: platform scope + gate omitted → fans out over all tenants', () => {
     gateOn();
-    const r = make().ctrl.triggerCompaction(req(PLATFORM), {});
+    const r = make().ctrl.maintenance.triggerCompaction(req(PLATFORM), {});
     expect(r.tenants).toEqual(KNOWN);
   });
   it('compaction: platform scope + gate + foreign → that tenant', () => {
     gateOn();
-    const r = make().ctrl.triggerCompaction(req(PLATFORM), { companyId: 'tenant-b' });
+    const r = make().ctrl.maintenance.triggerCompaction(req(PLATFORM), { companyId: 'tenant-b' });
     expect(r.tenants).toEqual(['tenant-b']);
   });
 
   it('reindex: brain:admin + foreign tenant → 403', async () => {
-    await expect(make().ctrl.triggerReindex(req(ADMIN), { tenant: 'tenant-b' })).rejects.toThrow(
-      ForbiddenException,
-    );
+    await expect(
+      make().ctrl.reindex.triggerReindex(req(ADMIN), { tenant: 'tenant-b' }),
+    ).rejects.toThrow(ForbiddenException);
   });
   it('reindex: plain brain:admin omitted → own tenant only', async () => {
     const { ctrl, seen } = make();
-    await ctrl.triggerReindex(req(ADMIN), {});
+    await ctrl.reindex.triggerReindex(req(ADMIN), {});
     expect(seen.tenantFilter).toBe('tenant-a');
     expect(seen.reindexHost).toBe('tenant-a');
   });
   it('reindex: platform scope + gate omitted → all tenants (no filter)', async () => {
     gateOn();
     const { ctrl, seen } = make();
-    await ctrl.triggerReindex(req(PLATFORM), {});
+    await ctrl.reindex.triggerReindex(req(PLATFORM), {});
     expect(seen.tenantFilter).toBeNull();
   });
 
   it('dreamEmits: brain:admin + foreign companyId → 403', async () => {
-    await expect(make().ctrl.dreamEmits(req(ADMIN), 'run-1', 'tenant-b')).rejects.toThrow(
+    await expect(make().ctrl.dreams.dreamEmits(req(ADMIN), 'run-1', 'tenant-b')).rejects.toThrow(
       ForbiddenException,
     );
   });
   it('dreamEmits: plain brain:admin omitted → own tenant only', async () => {
     const { ctrl, seen } = make();
-    await ctrl.dreamEmits(req(ADMIN), 'run-1');
+    await ctrl.dreams.dreamEmits(req(ADMIN), 'run-1');
     expect(seen.emitTenants).toEqual(['tenant-a']);
   });
   it('dreamEmits: platform scope + gate omitted → scans all tenants', async () => {
     gateOn();
     const { ctrl, seen } = make();
-    await ctrl.dreamEmits(req(PLATFORM), 'run-1');
+    await ctrl.dreams.dreamEmits(req(PLATFORM), 'run-1');
     expect(seen.emitTenants).toEqual(KNOWN);
   });
 
   it('scenariosBatch: plain brain:admin books the job under its own tenant', async () => {
     const { ctrl, seen } = make();
-    await ctrl.triggerScenariosBatch(req(ADMIN, 'tenant-b'), {});
+    await ctrl.scenarios.triggerScenariosBatch(req(ADMIN, 'tenant-b'), {});
     expect(seen.reindexHost).toBe('tenant-b');
   });
   it('scenariosBatch: platform scope + gate hosts on the first tenant', async () => {
     gateOn();
     const { ctrl, seen } = make();
-    await ctrl.triggerScenariosBatch(req(PLATFORM, 'tenant-b'), {});
+    await ctrl.scenarios.triggerScenariosBatch(req(PLATFORM, 'tenant-b'), {});
     expect(seen.reindexHost).toBe(KNOWN[0]);
   });
 });

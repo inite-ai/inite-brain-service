@@ -29,6 +29,9 @@ import {
 import { adminReq, makeAdminController } from './helpers/admin-controllers';
 import { AdminOpsController } from '../src/admin/admin-ops.controller';
 import { AdminJobsController } from '../src/admin/admin-jobs.controller';
+import { AdminChangefeedController } from '../src/admin/admin-changefeed.controller';
+import { AdminDreamsController } from '../src/admin/admin-dreams.controller';
+import { AdminMaintenanceController } from '../src/admin/admin-maintenance.controller';
 import { AdminEvalController } from '../src/admin/admin-eval.controller';
 import { AdminPredicatesController } from '../src/admin/admin-predicates.controller';
 import type { AuthenticatedRequest } from '../src/auth/api-key.types';
@@ -111,23 +114,7 @@ describe('write-side wire contracts', () => {
       requestCancel: async () => true,
     } as never;
 
-    const ctl = new AdminJobsController(
-      jobs,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef, // 14 jobStream
-    );
+    const ctl = new AdminJobsController(jobs, undef, undef);
     const req = {
       brainAuth: { companyId: 'tenant-a' },
     } as unknown as AuthenticatedRequest;
@@ -135,28 +122,12 @@ describe('write-side wire contracts', () => {
     assertParses(JobCancelResponseSchema, payload, 'jobs/:runId/cancel');
   });
 
-  it('AdminJobsController.triggerDreams() matches AcceptedDreamsResponseSchema', () => {
+  it('AdminDreamsController.triggerDreams() matches AcceptedDreamsResponseSchema', () => {
     const dreams = {
       runForTenant: async () => ({}),
     } as never;
 
-    const ctl = new AdminJobsController(
-      undef,
-      dreams,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef, // 14 jobStream
-    );
+    const ctl = new AdminDreamsController(dreams, undef, undef);
     const req = {
       brainAuth: { companyId: 'tenant-a' },
     } as unknown as AuthenticatedRequest;
@@ -164,7 +135,7 @@ describe('write-side wire contracts', () => {
     assertParses(AcceptedDreamsResponseSchema, payload, 'maintenance/dreams/run');
   });
 
-  it('AdminJobsController.triggerCompaction() matches AcceptedCompactionResponseSchema', () => {
+  it('AdminMaintenanceController.triggerCompaction() matches AcceptedCompactionResponseSchema', () => {
     const apiKeys = {
       knownCompanyIds: () => ['tenant-a', 'tenant-b'],
     } as never;
@@ -172,23 +143,7 @@ describe('write-side wire contracts', () => {
       compactCompany: async () => undefined,
     } as never;
 
-    const ctl = new AdminJobsController(
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      apiKeys,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      compaction,
-      undef,
-      undef, // 14 jobStream
-    );
+    const ctl = new AdminMaintenanceController(compaction, undef, apiKeys);
     const req = {
       brainAuth: { companyId: 'tenant-a' },
     } as unknown as AuthenticatedRequest;
@@ -196,29 +151,13 @@ describe('write-side wire contracts', () => {
     assertParses(AcceptedCompactionResponseSchema, payload, 'maintenance/compaction');
   });
 
-  it('AdminJobsController.triggerCalibrationRefit() matches AcceptedCalibrationRefitResponseSchema', () => {
+  it('AdminMaintenanceController.triggerCalibrationRefit() matches AcceptedCalibrationRefitResponseSchema', () => {
     const refit = {
       refitCalibration: async () => undefined,
       refitSourceTrust: async () => undefined,
     } as never;
 
-    const ctl = new AdminJobsController(
-      undef,
-      undef,
-      refit,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef, // 14 jobStream
-    );
+    const ctl = new AdminMaintenanceController(undef, refit, undef);
     const req = {
       brainAuth: { companyId: 'tenant-a' },
     } as unknown as AuthenticatedRequest;
@@ -226,7 +165,7 @@ describe('write-side wire contracts', () => {
     assertParses(AcceptedCalibrationRefitResponseSchema, payload, 'maintenance/calibration-refit');
   });
 
-  it('AdminJobsController.drainChangefeed() matches ChangefeedDrainResponseSchema', async () => {
+  it('AdminChangefeedController.drainChangefeed() matches ChangefeedDrainResponseSchema', async () => {
     const changefeed = {
       drainNow: async () => ({
         consumed: { knowledge_fact: 42, knowledge_entity: 7 },
@@ -235,23 +174,7 @@ describe('write-side wire contracts', () => {
       }),
     } as never;
 
-    const ctl = new AdminJobsController(
-      undef,
-      undef,
-      undef,
-      changefeed,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef,
-      undef, // 14 jobStream
-    );
+    const ctl = new AdminChangefeedController(changefeed, undef);
     const payload = await ctl.drainChangefeed();
     assertParses(ChangefeedDrainResponseSchema, payload, 'changefeed/drain');
   });

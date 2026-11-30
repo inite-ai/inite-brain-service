@@ -83,23 +83,7 @@ function makeJobs(): JobRunService {
 
 function makeController(jobs: JobRunService): AdminJobsController {
   const undef = undefined as unknown as never;
-  return new AdminJobsController(
-    jobs, // 0 jobs
-    undef, // 1 dreams
-    undef, // 2 calibrationRefit
-    undef, // 3 changefeed
-    undef, // 4 scheduler
-    apiKeys, // 5 apiKeys
-    undef, // 6 reindex
-    undef, // 7 scenarios
-    undef, // 8 claim
-    undef, // 9 leaderLease
-    undef, // 10 workerLoop
-    undef, // 11 workerPool
-    undef, // 12 compaction
-    undef, // 13 config
-    undef, // 14 jobStream
-  );
+  return new AdminJobsController(jobs, apiKeys, undef);
 }
 
 /** Jobs mock that captures the filter the controller passes to list(). */
