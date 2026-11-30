@@ -110,16 +110,17 @@ describe('the generated compose runs a model host', () => {
     expect(models()).toMatch(/depends_on: \[\]/);
   });
 
-  it('gives the model host at least 4g: the floor is a measurement, not an estimate', () => {
+  it('gives the model host at least 5g: the floor is a measurement, not an estimate', () => {
     // 2026-11-29: a process warming these four models was OOM-killed at 3g
     // every ~35 s before /ready, while the api warming the same four became
-    // ready under 4g. Weight-size arithmetic (~1.3 GB of int8 on disk)
+    // ready under 4g; on the 2.14.0 rollout the warm host sat at 94% of 4g
+    // with memory.peak at the limit before any traffic. Weight-size arithmetic (~1.3 GB of int8 on disk)
     // misses one ORT arena per worker_thread. Lower this only with a
     // memory_report showing the warm host's peak well under the new limit.
     const limit = /^MODELS_MEM_LIMIT=(\d+)([mg])$/m.exec(DEPLOY);
     expect(limit).not.toBeNull();
     const mib = Number(limit![1]) * (limit![2] === 'g' ? 1024 : 1);
-    expect(mib).toBeGreaterThanOrEqual(4096);
+    expect(mib).toBeGreaterThanOrEqual(5120);
   });
 
   it('memory_report prints what the budgets are tuned from', () => {

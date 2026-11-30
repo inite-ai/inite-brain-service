@@ -9,6 +9,7 @@ import { SUMMARY_GENERATOR } from './compaction.types';
 import { ConcatSummaryGenerator, type SummaryGenerator } from './summary-generator';
 import { LlmSummaryGenerator } from '../dreams/llm-summary.generator';
 import { MetricsModule } from '../metrics/metrics.module';
+import { MetricsService } from '../metrics/metrics.service';
 import { EpisodesModule } from '../episodes/episodes.module';
 import { envFlagNotDisabled } from '../common/env-validation';
 
@@ -34,10 +35,13 @@ import { envFlagNotDisabled } from '../common/env-validation';
     RecomposeService,
     {
       provide: SUMMARY_GENERATOR,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService): SummaryGenerator => {
+      // MetricsService is passed through: a factory-built generator gets no
+      // @Optional() injection, so without it the summary metrics were never
+      // emitted (found by the DI-resolution gate, #999).
+      inject: [ConfigService, MetricsService],
+      useFactory: (config: ConfigService, metrics: MetricsService): SummaryGenerator => {
         const llmEnabled = envFlagNotDisabled(config.get<string>('DREAMS_LLM_SUMMARY_ENABLED'));
-        return llmEnabled ? new LlmSummaryGenerator(config) : new ConcatSummaryGenerator();
+        return llmEnabled ? new LlmSummaryGenerator(config, metrics) : new ConcatSummaryGenerator();
       },
     },
   ],

@@ -1,6 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type OpenAI from 'openai';
-import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { chatCallParams } from '../ai/openai-client';
 import { withGenAiCall } from '../common/gen-ai-observability';
@@ -55,6 +54,7 @@ import {
 import { buildLexMatchLeg } from '../search/internals/lex-leg';
 import { stemLangOf } from '../search/internals/stem-lang';
 import { resolveDateContext } from './evidence-union';
+import { recordIdsOf } from '../db/record-key';
 
 /**
  * G2 L3 escalation lane (docs/roadmap/sota-gap-build-2026-08.md).
@@ -586,9 +586,9 @@ export class L3EscalationService {
 
     const factEps = await this.surreal.withCompany(input.companyId, async (db) => {
       const [rows] = await db.query<[Array<{ id?: unknown; eps?: unknown }>]>(
-        `SELECT id, source.episodeIds AS eps FROM knowledge_fact
-            WHERE id INSIDE $ids AND source.episodeIds IS NOT NONE`,
-        { ids: factIds.map((id) => new StringRecordId(id)) },
+        `SELECT id, source.episodeIds AS eps FROM $ids
+            WHERE source.episodeIds IS NOT NONE`,
+        { ids: recordIdsOf('knowledge_fact', factIds) },
       );
       return rows ?? [];
     });

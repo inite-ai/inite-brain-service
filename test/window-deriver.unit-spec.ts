@@ -195,7 +195,7 @@ describe('WindowDeriverService (P3 v1 batch)', () => {
     // ever touched by the atomic flip at the end of a clean run.
     // Per-run token (audit round 3): `<version>.staging.<token>`.
     const staging = `${WINDOW_DERIVER_VERSION}.staging`;
-    const del = queries.find((q) => q.sql.includes('DELETE knowledge_fact') && q.params?.version);
+    const del = queries.find((q) => q.sql.includes('DELETE $doomedIds') && q.params?.version);
     expect(String(del?.params?.version).startsWith(`${staging}.`)).toBe(true);
     const flip = queries.find(
       (q) =>

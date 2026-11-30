@@ -88,7 +88,7 @@ const ENABLED: Cfg = {
 };
 
 function candidate(sim: number) {
-  return [[{ entityId: 'knowledge_entity:x', ename: 'Acme Corp', sim }]];
+  return [[{ entityId: 'knowledge_entity:x', canonicalName: 'Acme Corp', sim }]];
 }
 
 describe('EntityResolverService.resolveByName', () => {
@@ -206,7 +206,9 @@ describe('EntityResolverService name-candidate scan', () => {
     expect(sql).toContain('vector::similarity::cosine(embedding, $q)');
     expect(sql).not.toContain('knowledge_fact');
     expect(sql).not.toContain("predicate = 'name'");
-    expect(sql).not.toContain('<|'); // no KNN operator — entities are few
+    // A connection with no selected database cannot ask the catalogue for
+    // entity_embedding_hnsw, so it gets the exact scan (entity-name-knn.ts).
+    expect(sql).not.toContain('<|');
   });
 
   it('gates on width so a row from another space cannot raise for the whole query', async () => {

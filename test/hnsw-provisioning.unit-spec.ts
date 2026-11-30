@@ -25,7 +25,7 @@ import { HnswProvisionService } from '../src/admin/hnsw-provision.service';
  *                                            from the existence probe alone
  */
 
-const ALL = ['fact_embedding_hnsw', 'segment_embedding_hnsw'];
+const ALL = ['fact_embedding_hnsw', 'segment_embedding_hnsw', 'entity_embedding_hnsw'];
 
 type IndexState = { status: 'ready' | 'indexing'; dimension?: number };
 
@@ -73,11 +73,11 @@ const ddl = (calls: string[]) =>
 
 describe('ensure — the idempotent action provisioning is allowed to call', () => {
   it('defines only the ABSENT indexes, always CONCURRENTLY, and never REMOVEs', async () => {
-    // fact_embedding_hnsw is ready; the other three have never been built.
+    // fact_embedding_hnsw is ready; the other two have never been built.
     const db = fakeDb({ fact_embedding_hnsw: { status: 'ready' } });
     const r = await maintenance(db).apply('co1', 'ensure');
     const emitted = ddl(db.calls);
-    expect(emitted).toHaveLength(1);
+    expect(emitted).toHaveLength(2);
     for (const stmt of emitted) {
       expect(stmt).toMatch(/^DEFINE INDEX/);
       expect(stmt).toContain('CONCURRENTLY');
@@ -87,7 +87,7 @@ describe('ensure — the idempotent action provisioning is allowed to call', () 
     // is never dropped, so there is no window where the tenant is served
     // unranked rows because maintenance was running.
     expect(emitted.some((s) => s.startsWith('REMOVE'))).toBe(false);
-    expect(r.created).toEqual(['segment_embedding_hnsw']);
+    expect(r.created).toEqual(['segment_embedding_hnsw', 'entity_embedding_hnsw']);
     expect(r.concurrent).toBe(true);
   });
 

@@ -497,7 +497,12 @@ jobs:
           #     (~1.3 GB on disk) badly underestimate one ORT session arena
           #     per worker_thread. Do not lower this without a memory_report
           #     showing the warm host well under it
-          #     (test/deploy-model-host-truth.unit-spec.ts pins >= 4g).
+          #     (test/deploy-model-host-truth.unit-spec.ts pins >= 5g).
+          #     Measured on the 2.14.0 rollout (2026-11-30): warm host at
+          #     3.77 GiB of 4g (94%) with memory.peak AT the 4g limit and no
+          #     request traffic yet, so 4g left no headroom for concurrent
+          #     inference arenas. 5g / 3g; the api and worker measured
+          #     226 / 235 MiB warm (peak ~252 MiB), well inside their limits.
           #   api 1g / 384m: Node + Nest (~250-300 MB baseline), one pool
           #     thread for search shaping, the embed LRU (~20 MB) and request
           #     fan-out; no model.
@@ -508,8 +513,8 @@ jobs:
           #     4g / 1536m each, the budget from before the model host.
           INPROC_MEM_LIMIT=4g
           INPROC_MEM_RESERVATION=1536m
-          MODELS_MEM_LIMIT=4g
-          MODELS_MEM_RESERVATION=2560m
+          MODELS_MEM_LIMIT=5g
+          MODELS_MEM_RESERVATION=3g
           if [ "${BRAIN_WORKER_REPLICAS}" -ge 1 ]; then
             MODELS_REPLICAS=1
             API_MEM_LIMIT=1g

@@ -27,6 +27,17 @@ export type QueryHandle = Pick<Surreal, 'query'>;
 /** Batch size for the chunk-purge loop (a doc's chunk count is unbounded). */
 const CHUNK_PURGE_BATCH = 5000;
 
+/** Batch size for the provenance-flag loop (a doc's fact count is unbounded). */
+const PROVENANCE_FLAG_BATCH = 2000;
+
+/**
+ * Documents per round trip of the forget exclusivity check. Each document
+ * is its own indexed `=` statement (fact_source_document_idx, 0202) — not
+ * one `source.documentId INSIDE $docs`, which 0178 measured planning no
+ * IndexScan — and a round trip carries this many of them.
+ */
+export const EXCLUSIVITY_BATCH = 100;
+
 /** 'source_document:<tail>' → '<tail>' (accepts a bare tail unchanged). */
 function docTailOf(docId: string): string {
   return docId.includes(':') ? docId.slice(docId.indexOf(':') + 1) : docId;
@@ -68,30 +79,33 @@ export async function markFactsProvenancePurged(db: QueryHandle, docId: string):
   // Facts store the FULL record id string ('source_document:<tail>', see
   // commit-writer); accept a bare tail defensively.
   const fullId = docId.includes(':') ? docId : `source_document:${docId}`;
-  const [rows] = await db.query<[Array<{ n: number }>]>(
-    `SELECT count() AS n FROM knowledge_fact
-      WHERE source.documentId = $docId AND source.provenancePurged != true
-      GROUP ALL`,
-    { docId: fullId },
-  );
-  const n = (rows as Array<{ n: number }>)?.[0]?.n ?? 0;
-  if (n > 0) {
-    await db.query(
-      `UPDATE knowledge_fact SET source.provenancePurged = true
+  // Ids first, then `UPDATE $ids` (0202): source.documentId is indexed, and
+  // on SurrealDB 3.2.4 an UPDATE whose WHERE is planned through an index can
+  // be a silent no-op. Batched: a document's fact count is unbounded.
+  let flagged = 0;
+  for (;;) {
+    const [ids] = await db.query<[unknown[]]>(
+      `SELECT VALUE id FROM knowledge_fact
         WHERE source.documentId = $docId AND source.provenancePurged != true
-        RETURN NONE`,
+        LIMIT ${PROVENANCE_FLAG_BATCH}`,
       { docId: fullId },
     );
+    const batch = (ids as unknown[]) ?? [];
+    if (batch.length === 0) break;
+    await db.query(`UPDATE $ids SET source.provenancePurged = true RETURN NONE`, { ids: batch });
+    flagged += batch.length;
+    // A partial batch means every fact of the document is flagged.
+    if (batch.length < PROVENANCE_FLAG_BATCH) break;
   }
-  return n;
+  return flagged;
 }
 
 /**
  * Identifies the forget subject inside a knowledge_fact WHERE clause.
  * `predicate` is a SurrealQL boolean expression over knowledge_fact rows
  * (e.g. `userId = $u` or `entityId = type::record('knowledge_entity', $rid)`);
- * `params` are its bindings. MUST NOT bind `$doc` or `$docs` — those names
- * are reserved by the cascade queries below.
+ * `params` are its bindings. MUST NOT bind `$doc`, `$docs` or `$xdoc_<n>` —
+ * those names are reserved by the cascade queries below.
  */
 export interface ForgetSubjectKey {
   predicate: string;
@@ -130,14 +144,31 @@ export interface DocumentCascadePlan {
 /**
  * The exclusivity test for one document: counts committed facts that
  * reference the doc but do NOT belong to the subject. count = 0 →
- * EXCLUSIVE (full purge); count > 0 → SHARED (doc survives).
- * Exported as a pure builder so the shape is unit-testable.
+ * EXCLUSIVE (full purge); count > 0 → SHARED (doc survives). `param` names
+ * the binding that holds the document id. Exported as a pure builder so
+ * the shape is unit-testable.
  */
-export function exclusivityCountQuery(subjectPredicate: string): string {
+export function exclusivityCountQuery(subjectPredicate: string, param = 'doc'): string {
   return (
     `SELECT count() AS n FROM knowledge_fact ` +
-    `WHERE source.documentId = $doc AND !(${subjectPredicate}) GROUP ALL`
+    `WHERE source.documentId = $${param} AND !(${subjectPredicate}) GROUP ALL`
   );
+}
+
+/**
+ * One round trip of exclusivity tests: one statement per document, each
+ * bound to its own `$xdoc_<i>`, results in the same order as `docIds`.
+ */
+export function exclusivityBatch(
+  subject: ForgetSubjectKey,
+  docIds: string[],
+): { sql: string; params: Record<string, unknown> } {
+  const params: Record<string, unknown> = { ...subject.params };
+  const statements = docIds.map((docId, i) => {
+    params[`xdoc_${i}`] = docId;
+    return exclusivityCountQuery(subject.predicate, `xdoc_${i}`);
+  });
+  return { sql: statements.join(';\n'), params };
 }
 
 /**
@@ -173,16 +204,14 @@ export async function planDocumentCascade(
 
   const exclusiveDocIds: string[] = [];
   const sharedDocIds: string[] = [];
-  for (const docId of docIds) {
-    const [rows] = await db.query<[Array<{ n: number }>]>(
-      exclusivityCountQuery(subject.predicate),
-      {
-        ...subject.params,
-        doc: docId,
-      },
-    );
-    const others = (rows as Array<{ n: number }>)?.[0]?.n ?? 0;
-    (others === 0 ? exclusiveDocIds : sharedDocIds).push(docId);
+  for (let start = 0; start < docIds.length; start += EXCLUSIVITY_BATCH) {
+    const slice = docIds.slice(start, start + EXCLUSIVITY_BATCH);
+    const { sql, params } = exclusivityBatch(subject, slice);
+    const results = await db.query<Array<Array<{ n: number }>>>(sql, params);
+    slice.forEach((docId, i) => {
+      const others = (results as Array<Array<{ n: number }>>)?.[i]?.[0]?.n ?? 0;
+      (others === 0 ? exclusiveDocIds : sharedDocIds).push(docId);
+    });
   }
 
   const exclusiveDocRefs = exclusiveDocIds.map((id) => new StringRecordId(id));

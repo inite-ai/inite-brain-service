@@ -153,7 +153,7 @@ describe('EpisodeLaneService.sourceExcerpts (A1 provenance lane)', () => {
       '[2023-06-01] Melanie: later turn',
     ]);
     // Fact fetch uses record-id binding, not string interpolation.
-    expect(queries[0]!.sql).toContain('INSIDE $ids');
+    expect(queries[0]!.sql).toContain('FROM $ids'); // by id, not a table scan (0202 spec)
     expect(String((queries[0]!.params.ids as unknown[])[0])).toBe('knowledge_fact:f1');
     // Episode fetch got the deduped id set.
     expect((queries[1]!.params.ids as unknown[]).map(String)).toEqual(['episode:e2', 'episode:e1']);

@@ -459,10 +459,11 @@ export class HnswProvisionService implements OnModuleInit {
  * `mismatch` outranks everything: an index at a foreign width is worse than
  * a missing one (it also rejects writes), and no automatic action fixes it.
  * `partial` exists because a concurrent build finishes per index, and
- * because the two indexes serve different legs (the fact legs, the dedup
- * seed and inline entity resolution all ride fact_embedding_hnsw; the
- * segment index serves the segment legs, the segment lane and the
- * coverage-scan lane), so one missing index degrades one lane, not all.
+ * because the indexes serve different readers (the fact legs ride
+ * fact_embedding_hnsw; the segment index serves the segment legs, the
+ * segment lane and the coverage-scan lane; inline entity resolution and the
+ * dreams dedup ride entity_embedding_hnsw), so one missing index degrades
+ * one reader, not all — each falls back to its exact scan.
  */
 function foldState(r: HnswMaintenanceResult): HnswProvisionState {
   if (r.mismatched.length > 0) return 'mismatch';
