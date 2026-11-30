@@ -480,7 +480,7 @@ generated compose, all on the same digest:
 | ---------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------- |
 | `inite-brain-service`        | `api` (`role-api.env`), behind Traefik                                                         | `BRAIN_REPLICAS`                    | 1g / 384m                  |
 | `inite-brain-service-worker` | `worker` (`role-worker.env`), no edge route, `cpu_shares: 512` so requests win contended cores | `BRAIN_WORKER_REPLICAS` (default 1) | 1280m / 512m               |
-| `inite-brain-service-models` | `models` (`role-models.env`), no edge route                                                    | 1 with workers, else 0              | 4g / 2560m                 |
+| `inite-brain-service-models` | `models` (`role-models.env`), no edge route                                                    | 1 with workers, else 0              | 5g / 3g                    |
 
 The api and worker role files carry `MODEL_SERVICE_URL` and
 `MODEL_SERVICE_TOKEN`, so neither process loads a model. The token is
@@ -499,7 +499,10 @@ The budget comes from the host and from one measurement. The host has
 limits together (6.25g) stay below the 4g + 4g that api and worker were
 given before:
 
-- **Model host (4g).** This is measured, not estimated. On 2026-11-29 a
+- **Model host (5g).** This is measured, not estimated. On the 2.14.0
+  rollout (2026-11-30) the warm host sat at 3.77 GiB of a 4g limit with
+  `memory.peak` at the limit before any traffic; api and worker measured
+  226 / 235 MiB warm. Earlier, on 2026-11-29, a
   process warming these same four models was OOM-killed at 3g every ~35 s
   before `/ready`; its log ends right after the cross-encoder warmed, with
   BGE-M3 still loading. The api warming the same four became ready under
