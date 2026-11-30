@@ -2,7 +2,7 @@ import { ProjectionRegistryService } from '../src/episodes/projection-registry.s
 import { ProjectionsController } from '../src/admin/projections.controller';
 import { NotFoundException, BadRequestException } from '@nestjs/common';
 import type { SurrealService } from '../src/db/surreal.service';
-import type { WindowDeriverService } from '../src/admin/window-deriver.service';
+import type { WindowDeriverService } from '../src/derive/window-deriver.service';
 import type { ReadPinService } from '../src/episodes/read-pin.service';
 import type { AuthenticatedRequest } from '../src/auth/api-key.types';
 

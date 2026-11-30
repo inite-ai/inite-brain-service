@@ -4,10 +4,10 @@
  * buildDerivedRows (global / single-user / cross-user) and the
  * rollup-pool exclusion of user-scoped rows in accumulateLanded.
  */
-import { buildDerivedRows } from '../src/admin/derive-row-builder';
-import { accumulateLanded, type RollupMember } from '../src/admin/derive-pool';
+import { buildDerivedRows } from '../src/derive/derive-row-builder';
+import { accumulateLanded, type RollupMember } from '../src/derive/derive-pool';
 import type { EpisodeRow } from '../src/episodes/session-window';
-import type { DerivedProposition } from '../src/admin/deriver-client';
+import type { DerivedProposition } from '../src/derive/deriver-client';
 
 const SESSION: EpisodeRow[] = [
   {

@@ -3,7 +3,7 @@ import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
 import { AuthenticatedRequest } from '../auth/api-key.types';
 import { ApiKeyService } from '../auth/api-key.service';
 import { resolvePlatformTenant } from '../auth/tenant-scope';
-import { SegmentComposerService, SegmentRunResult } from './segment-composer.service';
+import { SegmentComposerService, SegmentRunResult } from '../derive/segment-composer.service';
 import { SegmentBackfillService, SegmentBackfillResult } from './segment-backfill.service';
 
 /**

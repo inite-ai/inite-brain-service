@@ -3,9 +3,9 @@ import {
   COMPOSE_SYSTEM,
   DERIVER_SCENE_SECTION,
   DERIVER_TURN_TIME_SECTION,
-} from './deriver-client';
-import { formatTurnStamp } from './window-deriver.service';
-import { scoreRows } from '../search/internals/scoring';
+} from '../src/derive/deriver-client';
+import { formatTurnStamp } from '../src/derive/window-deriver.service';
+import { scoreRows } from '../src/search/internals/scoring';
 
 describe('DERIVER_TURN_HEADERS (V13 event-time grounding)', () => {
   it('system prompt gains the turn-timestamp section only under the flag', () => {
