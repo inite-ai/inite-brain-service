@@ -12,36 +12,16 @@ import { join } from 'path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { MCP_SERVER_VERSION, McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 
 const packageVersion = (
   JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as { version: string }
 ).version;
 
 function service(): McpService {
-  const none = {} as never;
   const embedder = { cacheStats: () => ({ provider: 'test' }), getDimensions: () => 0 };
   const reader = { isActive: async () => false, installedPackTools: async () => [] };
-  return new McpService(
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    embedder as never,
-    none,
-    none,
-    none,
-    reader as never,
-    none,
-  );
+  return mcpServiceWith({ embedder, packToolsReader: reader });
 }
 
 describe('MCP server version', () => {

@@ -11,34 +11,20 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import { resolveToolProfile } from '../src/mcp/tool-profiles';
 
-const none = {} as never;
 function service(): McpService {
-  return new McpService(
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    none,
-    { cacheStats: () => ({ provider: 'test' }), getDimensions: () => 1024 } as never,
-    none,
-    none,
-    { enforceAction: () => undefined, enforceToolAction: () => undefined } as never,
-    { isActive: async () => false, installedPackTools: async () => [] } as never,
-    none,
-    undefined,
-    undefined,
-    { isNamed: async () => false, status: async () => ({}), rename: async () => '' } as never,
-  );
+  return mcpServiceWith({
+    embedder: { cacheStats: () => ({ provider: 'test' }), getDimensions: () => 1024 },
+    policyGate: { enforceAction: () => undefined, enforceToolAction: () => undefined },
+    packToolsReader: { isActive: async () => false, installedPackTools: async () => [] },
+    workspaceStatus: {
+      isNamed: async () => false,
+      status: async () => ({}),
+      rename: async () => '',
+    },
+  });
 }
 
 function described(server: McpServer): Array<[string, string]> {

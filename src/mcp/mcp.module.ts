@@ -25,6 +25,7 @@ import { McpOptionalAuthGuard } from './mcp-optional-auth.guard';
 import { DreamsModule } from '../dreams/dreams.module';
 import { BeliefsModule } from '../beliefs/beliefs.module';
 import { ScenesModule } from '../scenes/scenes.module';
+import { MCP_TOOL_DEPS } from './tool-deps';
 
 @Module({
   imports: [
@@ -51,6 +52,8 @@ import { ScenesModule } from '../scenes/scenes.module';
   controllers: [McpController],
   providers: [
     McpService,
+    // McpService's per-family dependency bundles (#1002).
+    ...MCP_TOOL_DEPS,
     PackToolsReaderService,
     PackToolProxyService,
     WorkspaceStatusService,

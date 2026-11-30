@@ -141,29 +141,8 @@ describe('the anonymous tool list — lazy authentication', () => {
   // calls tools it saw listed. Two public tools alone meant no client ever
   // reached the challenge.
   async function publicServer(profile?: string) {
-    const { McpService } = await import('../src/mcp/mcp.service');
-    const none = {} as never;
-    const svc = new McpService(
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-      none,
-    );
+    const { mcpServiceWith } = await import('./mcp-service-fixture');
+    const svc = mcpServiceWith();
     return svc.buildPublicServer(
       'https://brain.example',
       profile === undefined ? undefined : resolveToolProfile(profile),
