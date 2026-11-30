@@ -145,6 +145,13 @@ written by the deploy workflow on every deploy:
   the compose file via `env_file:` — the full feature-flag enablement
   block.
 
+Each service also reads its role file (`role-api.env`, `role-worker.env`,
+`role-models.env`): `PROCESS_ROLE`, and on api/worker the model host's
+`MODEL_SERVICE_URL` + `MODEL_SERVICE_TOKEN`. The token is generated once
+per host into `.model-service-token` (mode 600) and reused by every
+later deploy; delete it only together with a full redeploy of all three
+services. See [operations.md § Production](operations.md#production).
+
 Compose precedence: on a key collision `environment:` **wins** over
 `env_file`, so a pinned value in the compose block overrides the
 enablement file. The flag block lives in a separate file because
@@ -209,6 +216,13 @@ docker-compose pull inite-brain-service && docker-compose up -d
 Get `<digest>` from the CI run that built the commit you want (the
 `docker` job's publish step), or from
 `docker inspect --format '{{index .RepoDigests 0}}' <image-id>`.
+
+**A rollback can cross the model host.** Both rollback paths ask the
+target image whether it knows `PROCESS_ROLE=models`. A release from before
+the model host gets in-process models back: no `MODEL_SERVICE_URL`, the
+model host scaled to 0, and the 4g budget on api and worker. By hand onto
+such an image, also delete the `MODEL_SERVICE_*` lines from the role files
+and run `docker-compose up -d --scale inite-brain-service-models=0`.
 
 **A rollback does not cross a migration.** Migrations run forward on boot
 and pinning an older image does not reverse them. If the bad deploy

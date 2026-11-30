@@ -473,18 +473,79 @@ idempotently.
 
 ### Production
 
-Production runs the split. `deploy-brain.yml` writes two services into the
-generated compose: the HTTP replicas (`BRAIN_REPLICAS`, `PROCESS_ROLE=api`
-from `role-api.env`, behind Traefik) and `inite-brain-service-worker`
-(`BRAIN_WORKER_REPLICAS`, default 1, `PROCESS_ROLE=worker`, no edge route,
-3g / `cpu_shares: 512` so requests win contended cores). Both run the same
-digest; the deploy's replica count, image identity, `/health` and `/ready`
-gates and the rollback cover the workers too. `BRAIN_WORKER_REPLICAS=0` is
-the escape hatch: the HTTP replicas go back to `PROCESS_ROLE=all` and run
-everything in one process. Role-sensitive flags (`PROCESS_ROLE`,
-`JOB_WORKER_POOL_SIZE`, `WORKER_LOOP_ENABLED`) are never pinned in the
-shared `environment:` block, because it beats `env_file` and would
-override the role.
+Production runs the split. `deploy-brain.yml` writes three services into the
+generated compose, all on the same digest:
+
+| Service                      | Role (role file)                                                                               | Replicas                            | Memory limit / reservation |
+| ---------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------- | -------------------------- |
+| `inite-brain-service`        | `api` (`role-api.env`), behind Traefik                                                         | `BRAIN_REPLICAS`                    | 1g / 384m                  |
+| `inite-brain-service-worker` | `worker` (`role-worker.env`), no edge route, `cpu_shares: 512` so requests win contended cores | `BRAIN_WORKER_REPLICAS` (default 1) | 1280m / 512m               |
+| `inite-brain-service-models` | `models` (`role-models.env`), no edge route                                                    | 1 with workers, else 0              | 4g / 2560m                 |
+
+The api and worker role files carry `MODEL_SERVICE_URL` and
+`MODEL_SERVICE_TOKEN`, so neither process loads a model. The token is
+generated once per host and kept in the deploy directory
+(`.model-service-token`), so it stays the same across deploys and
+rollbacks. The api (and, through the compose anchor, the worker) starts
+after the model host is healthy. The deploy's replica count, image
+identity check, `/health` and `/ready` gates and rollback cover all three
+services. The model host's `/ready` is green only once every enabled model
+is warm. After the readiness gate, `memory_report` prints each container's
+usage against its limit.
+
+The budget comes from the host and from one measurement. The host has
+4 vCPU and 16 GB, shared with SurrealDB and other projects, and on
+2026-11-29 it had 3.9 GB available while the old 4g api ran. The three
+limits together (6.25g) stay below the 4g + 4g that api and worker were
+given before:
+
+- **Model host (4g).** This is measured, not estimated. On 2026-11-29 a
+  process warming these same four models was OOM-killed at 3g every ~35 s
+  before `/ready`; its log ends right after the cross-encoder warmed, with
+  BGE-M3 still loading. The api warming the same four became ready under
+  4g. The ~1.3 GB of int8 weights on disk badly underestimate one ORT
+  session arena per worker_thread. `test/deploy-model-host-truth.unit-spec.ts`
+  pins the limit at 4g or more.
+- **api (1g) and worker (1280m).** Node only. The worker also runs the
+  per-job speech/PDF decode thread.
+
+Tune any of these from `memory_report` after a deploy, never from
+weight-size arithmetic. It prints, per container, the usage and percentage
+of the limit, the cgroup's peak since start (the warmup high-water mark),
+and the restart and OOM-kill counts.
+
+`BRAIN_WORKER_REPLICAS=0` is the escape hatch. There is then no model host,
+the HTTP replicas go back to `PROCESS_ROLE=all` with their own models, and
+the in-process budget (4g / 1536m) applies. A deploy or rollback onto a
+release from before the model host gets the same treatment. The deploy
+asks the image whether it knows `PROCESS_ROLE=models`. If it does not, the
+deploy drops the URL from the role files, drops the dependency, restores
+the in-process budget and scales the host to 0 (`match_models_topology`
+in the generated `deploy-lib.sh`). A `restart` runs the same check against
+the pinned image.
+
+**Rollout order when the topology changes** (`stage_topology_change`).
+Two full sets of models must never load side by side on the shared host:
+
+1. **Entering the model host** (the first rollout, or coming back from
+   in-process models). The old worker holds its own copy of every model,
+   so it stops first. The host then starts and warms while the old api,
+   which also holds its own copy, keeps serving. Only after the host is
+   ready does the final `up` replace the api and start the worker. Jobs
+   pause for the host's warmup.
+2. **Leaving it** (a rollback onto a release from before the model host).
+   The host and the worker stop first. The in-process api then starts and
+   warms alone, and the worker, which loads its own copy too, comes back
+   in the final `up` once the api is ready. Until the old api is replaced
+   it stays in rotation without vectors, because its `/ready` does not
+   gate on the host.
+
+A deploy that keeps the same topology stages nothing.
+
+Role-sensitive values (`PROCESS_ROLE`, `MODEL_SERVICE_URL`,
+`MODEL_SERVICE_TOKEN`, `JOB_WORKER_POOL_SIZE`, `WORKER_LOOP_ENABLED`) are
+never pinned in the shared `environment:` block, because it beats
+`env_file` and would override the role.
 
 ### Compose recipe
 
