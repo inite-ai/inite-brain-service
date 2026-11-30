@@ -1,6 +1,6 @@
-import { StringRecordId } from 'surrealdb';
 import type { SurrealService } from '../db/surreal.service';
 import type { GroundingFetchPort } from './answer-integrity';
+import { recordIdsOf } from '../db/record-key';
 
 /**
  * Ungrounded-support fetch port (EVIDENCE_UNGROUNDED_SERVING_GATE, 0115):
@@ -27,10 +27,10 @@ export function makeGroundingFetchPort(
       // Record-id params — 3.x does not coerce string↔record; a malformed
       // (prefix-less) id is dropped rather than crashing the fetch, and a
       // fully-dropped set resolves to "serves" (fail-open).
-      const ids = factIds.filter((id) => id.includes(':')).map((id) => new StringRecordId(id));
+      const ids = recordIdsOf('knowledge_fact', factIds);
       if (ids.length === 0) return [];
       const [rows] = await db.query<[Array<{ groundingStatus?: unknown }>]>(
-        `SELECT id, groundingStatus FROM knowledge_fact WHERE id INSIDE $ids`,
+        `SELECT id, groundingStatus FROM $ids`,
         { ids },
       );
       return rows ?? [];

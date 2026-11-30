@@ -443,9 +443,14 @@ describe('promoteStaging / sweepStagingRows primitives', () => {
     // Revive of cross-conversation supersede losers runs first, inside
     // the same transaction as the replace.
     expect(queries[0]!.sql.indexOf("status = 'active'")).toBeLessThan(
-      queries[0]!.sql.indexOf('DELETE knowledge_fact'),
+      queries[0]!.sql.indexOf('DELETE $doomedFactIds'),
     );
     expect(queries[0]!.sql).toContain('source.conversationId = $conv');
+    // Fact rows are written by pre-selected ids, never UPDATE/DELETE …
+    // WHERE: source.conversationId is indexed (0202), the 3.2.4 no-op shape.
+    expect(queries[0]!.sql).toContain('UPDATE $reviveIds SET');
+    expect(queries[0]!.sql).toContain('UPDATE $stagedFactIds SET derivedVersion = $final');
+    expect(queries[0]!.sql).not.toMatch(/(UPDATE|DELETE) knowledge_fact/);
     // Digest slice flips inside the SAME transaction, same scoping —
     // via the two-step LET-ids → DELETE idiom (the WHERE pair is the
     // compound digest_conv_version_idx, the SurrealDB 3.2.4 planner

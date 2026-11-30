@@ -39,6 +39,7 @@ import { UNKNOWN_START } from './event-time';
 import { stampExpectation } from './fact-expectation';
 import { PERSON_ENTITY_TYPES } from '../common/entity-types';
 import { acceptedBeforeForget, USER_FORGOTTEN } from '../common/user-tombstone';
+import { recordIdsOf } from '../db/record-key';
 
 /** A write for a user forgotten after the work was accepted: nothing stored. */
 function forgottenOutcome(): ResolveOutcome {
@@ -812,8 +813,8 @@ export class FactResolverService {
         const res = await db.query<
           [unknown, unknown, unknown, Array<{ id: unknown }>, Array<{ id: unknown }>]
         >(
-          `LET $losers = (SELECT id, validFrom, validUntil FROM knowledge_fact
-              WHERE id IN $ids AND id != $winner
+          `LET $losers = (SELECT id, validFrom, validUntil FROM $ids
+              WHERE id != $winner
                 AND status IN ['active', 'competing'] AND retractedAt IS NONE);
            FOR $loser IN $losers {
              UPDATE $loser.id SET
@@ -830,14 +831,17 @@ export class FactResolverService {
            UPDATE $winner SET status = 'active'
              WHERE status = 'competing' AND array::len($losers) > 0;
            SELECT id FROM $losers;
-           UPDATE knowledge_edge SET
+           UPDATE $edge_ids SET
                validUntil = $valid_from,
                validFrom = IF validFrom != NONE AND validFrom < $valid_from THEN validFrom ELSE NONE END,
                invalidatedAt = time::now()
-             WHERE id IN $edge_ids AND invalidatedAt IS NONE RETURN id;`,
+             WHERE invalidatedAt IS NONE RETURN id;`,
           {
-            ids: factIds.map((id) => new StringRecordId(id)),
-            edge_ids: edgeIds.map((id) => new StringRecordId(id)),
+            // By id (`FROM $ids` / `UPDATE $edge_ids`): `id IN $ids` over
+            // the table plans a TableScan on 3.3.5, on every write that
+            // names what it replaces.
+            ids: recordIdsOf('knowledge_fact', factIds),
+            edge_ids: recordIdsOf('knowledge_edge', edgeIds),
             winner: new StringRecordId(winner),
             valid_from:
               p.validUntil && p.validFrom.getTime() === UNKNOWN_START.getTime()
@@ -970,7 +974,9 @@ export class FactResolverService {
     }
     for (const { scope, personal, ids } of byScope.values()) {
       try {
-        await db.query(`UPDATE knowledge_fact SET scope = $scope WHERE id IN $ids`, { scope, ids });
+        // `UPDATE $ids`, not `UPDATE knowledge_fact … WHERE id IN $ids`:
+        // the latter is a TableScan on 3.3.5, on every personal write.
+        await db.query(`UPDATE $ids SET scope = $scope`, { scope, ids });
       } catch (e) {
         if (!personal) throw e;
         this.logger.warn(
