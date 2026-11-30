@@ -114,7 +114,12 @@ describe('HNSW vector leg (real SurrealDB)', () => {
     // the default wait (60 s) is far more than a fixture-sized tenant needs.
     expect(create.body.concurrent).toBe(true);
     expect(create.body.ready).toBe(true);
-    expect(create.body.builds.map((b: { state: string }) => b.state)).toEqual(['ready', 'ready']);
+    expect(create.body.indexes).toContain('entity_embedding_hnsw');
+    expect(create.body.builds.map((b: { state: string }) => b.state)).toEqual([
+      'ready',
+      'ready',
+      'ready',
+    ]);
 
     const baseline = await search('HNSW Probe Tenant');
 
@@ -145,7 +150,7 @@ describe('HNSW vector leg (real SurrealDB)', () => {
       expect(create.status).toBe(201);
       expect(create.body.concurrent).toBe(true);
       expect(create.body.ready).toBe(true);
-      expect(create.body.builds).toHaveLength(2);
+      expect(create.body.builds).toHaveLength(3);
       for (const b of create.body.builds as Array<{ index: string; state: string }>) {
         expect(b.state).toBe('ready');
       }
@@ -295,9 +300,13 @@ describe('HNSW provisioning + roster (real SurrealDB)', () => {
 
   it('ensure builds what is missing, then does nothing on a second pass', async () => {
     const first = await ensure();
-    // A fresh tenant has none of the four, so ensure defines all four —
+    // A fresh tenant has none of them, so ensure defines every one —
     // always CONCURRENTLY, and without dropping anything.
-    expect(first.created.sort()).toEqual(['fact_embedding_hnsw', 'segment_embedding_hnsw']);
+    expect(first.created.sort()).toEqual([
+      'entity_embedding_hnsw',
+      'fact_embedding_hnsw',
+      'segment_embedding_hnsw',
+    ]);
     expect(first.mismatched).toEqual([]);
 
     // Idempotence is the property that makes this safe to run on a

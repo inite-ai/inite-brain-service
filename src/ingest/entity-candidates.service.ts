@@ -4,7 +4,9 @@ import { StringRecordId, Surreal } from 'surrealdb';
 import { EmbedderService } from '../ai/embedder.service';
 import type { JudgeContext } from '../ai/entity-judge.service';
 import { nameKey, nameKeyInitials, nameKeyWords } from '../common/name-key';
+import { envFlagNotDisabled } from '../common/env-validation';
 import { recordKey } from '../db/record-key';
+import { nearestEntityNames, type EntityNameQuery, type EntityNameRow } from './entity-name-knn';
 
 /**
  * The string-side candidate generation for entity resolution: which
@@ -61,7 +63,7 @@ export interface NameScanQuery {
  * The fence every scan shares: tenant-global (a private entity never
  * matches), not merged away, and not the entity whose candidates these are.
  */
-function fence(excludeId: string | undefined): string {
+export function fence(excludeId: string | undefined): string {
   return (
     'AND userId IS NONE AND mergedInto IS NONE' +
     (excludeId ? " AND id != type::record('knowledge_entity', $excludeKey)" : '')
@@ -73,6 +75,11 @@ function excludeKeyOf(excludeId: string | undefined): string | number | undefine
   return excludeId ? recordKey(excludeId) : undefined;
 }
 
+/** A name-neighbour read: the vector, the type, and the entity that is never its own candidate. */
+export type NameNeighbourQuery = Omit<EntityNameQuery, 'scopeFence' | 'excludeKey'> & {
+  excludeId?: string | undefined;
+};
+
 @Injectable()
 export class EntityCandidateService {
   private readonly logger = new Logger(EntityCandidateService.name);
@@ -81,7 +88,7 @@ export class EntityCandidateService {
   private readonly candidateK: number;
 
   constructor(
-    config: ConfigService,
+    private readonly config: ConfigService,
     private readonly embedder: EmbedderService,
   ) {
     // A RECALL floor, not a precision one. Everything above it is handed to
@@ -466,10 +473,11 @@ export class EntityCandidateService {
    * INGEST_INLINE_RESOLUTION_ENABLED=1 the "embedding + judge" step had
    * never once produced a candidate.
    *
-   * Entities are one to two orders of magnitude fewer than facts, so this
-   * is a plain cosine scan with no HNSW leg. The fact-table KNN variant
-   * that lived here (INGEST_INLINE_RESOLUTION_HNSW) went with the fact
-   * scan it accelerated; the flag is retired.
+   * The read itself is nearestEntityNames (entity-name-knn.ts): KNN over
+   * entity_embedding_hnsw when the tenant has it ready, the exact cosine
+   * scan otherwise — the same rows above the floor either way. It used to
+   * be the exact scan alone ("entities are few"), which made every novel
+   * mention a full pass over every entity of its type (#1000).
    *
    * THE SCOPE FENCE IS ON THE ENTITY. The old fact scan read `userId IS
    * NONE` on knowledge_fact, where `userId` means "who said it" — mention
@@ -488,33 +496,43 @@ export class EntityCandidateService {
     if (!best || best.sim < this.cosineFloor) return null;
     return {
       entityId: String(best.entityId),
-      canonicalName: best.ename,
+      canonicalName: best.canonicalName,
       cosine: best.sim,
       matchKind: 'embedding',
     };
   }
 
   /**
-   * Nearest entities of `type` by cosine over their name embeddings.
-   * `array::len(embedding) = array::len($q)` is the same width gate
-   * the fact scans use: a row embedded in another space is skipped rather
-   * than allowed to raise for the whole statement.
+   * Nearest tenant-global entities of `type` by name embedding, most
+   * similar first — the one read both entity resolvers share (the dreams
+   * dedup passes its seed's stored vector by id). `floor` is the cosine
+   * below which the caller keeps nothing; it is what lets the KNN pool
+   * prove itself complete (entity-name-knn.ts).
    */
+  nearestByName(db: Surreal, query: NameNeighbourQuery): Promise<EntityNameRow[]> {
+    // SEARCH_HNSW_ENABLED is the one operator switch for every KNN read,
+    // read per call like the search legs read it (runtime-mutable).
+    const knn = envFlagNotDisabled(this.config.get<string>('SEARCH_HNSW_ENABLED'));
+    const { excludeId, ...rest } = query;
+    // The fence every scan here shares, on both the KNN and the exact path.
+    const fenced: EntityNameQuery = {
+      ...rest,
+      scopeFence: fence(excludeId),
+      excludeKey: excludeKeyOf(excludeId),
+    };
+    return nearestEntityNames(db, fenced, { knn, logger: this.logger });
+  }
+
   private async queryNameCandidates(
     db: Surreal,
     { q, type, excludeId }: { q: number[]; type: string; excludeId?: string | undefined },
-  ): Promise<Array<{ entityId: unknown; ename?: string; sim: number }>> {
-    const [rows] = await db.query<[Array<{ entityId: unknown; ename?: string; sim: number }>]>(
-      `SELECT id AS entityId, canonicalName AS ename,
-              vector::similarity::cosine(embedding, $q) AS sim
-         FROM knowledge_entity
-        WHERE type = $type
-          AND embedding != NONE AND array::len(embedding) = array::len($q)
-          ${fence(excludeId)}
-        ORDER BY sim DESC
-        LIMIT $k`,
-      { q, type, excludeKey: excludeKeyOf(excludeId), k: this.candidateK },
-    );
-    return (rows as Array<{ entityId: unknown; ename?: string; sim: number }>) ?? [];
+  ): Promise<EntityNameRow[]> {
+    return this.nearestByName(db, {
+      vector: { q },
+      type,
+      excludeId,
+      k: this.candidateK,
+      floor: this.cosineFloor,
+    });
   }
 }

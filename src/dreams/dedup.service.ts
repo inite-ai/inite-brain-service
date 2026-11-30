@@ -4,12 +4,10 @@ import { Surreal, StringRecordId } from 'surrealdb';
 import { EntityJudgeService, type JudgeContext } from '../ai/entity-judge.service';
 import { withSpan } from '../common/tracing';
 import { envFlagNotDisabled } from '../common/env-validation';
-import { sameWidthGate } from '../db/vector-width';
 import { EntityCandidateService, judgeSimilarity } from '../ingest/entity-candidates.service';
+import type { EntityNameRow } from '../ingest/entity-name-knn';
 import { alreadyJudged, loadPairMemo, pairSignature, recordPairVerdict } from './pair-memo';
 import { recordKey } from '../db/record-key';
-
-/** The index the entity-dedup seed KNN rides — for the diagnostic. */
 
 /**
  * DreamsDedupService — find near-duplicate ENTITIES inside a tenant
@@ -281,28 +279,18 @@ export class DreamsDedupService {
   /**
    * K nearest entities of the same type to a seed entity, by cosine over
    * their name embeddings; the seed vector is resolved DB-side by id so
-   * no vector is shipped to JS in either direction.
+   * no vector is shipped to JS in either direction. KNN over
+   * entity_embedding_hnsw when the tenant has it (entity-name-knn.ts):
+   * this ran a full pass over every entity of the type once per seed.
    */
-  private async nearestNames(
-    db: Surreal,
-    seedEntityId: string,
-    type: string,
-  ): Promise<Array<{ entityId: unknown; canonicalName?: string; sim: number }>> {
-    type Row = { entityId: unknown; canonicalName?: string; sim: number };
-    const res = await db.query<[unknown, Row[]]>(
-      `LET $q = (SELECT VALUE embedding FROM ONLY type::record('knowledge_entity', $eid));
-       SELECT id AS entityId, canonicalName, vector::similarity::cosine(embedding, $q) AS sim
-         FROM knowledge_entity
-        WHERE ${sameWidthGate('embedding')}
-          AND type = $type
-          AND userId IS NONE
-          AND mergedInto IS NONE
-          AND id != type::record('knowledge_entity', $eid)
-        ORDER BY sim DESC
-        LIMIT 5;`,
-      { eid: recordKey(seedEntityId), type },
-    );
-    return (res[1] as Row[]) ?? [];
+  private nearestNames(db: Surreal, seedEntityId: string, type: string): Promise<EntityNameRow[]> {
+    return this.candidates.nearestByName(db, {
+      vector: { seedKey: recordKey(seedEntityId) },
+      type,
+      excludeId: seedEntityId,
+      k: 5,
+      floor: this.cosineThreshold,
+    });
   }
 
   async identityEdgeExists(db: Surreal, aId: string, bId: string): Promise<boolean> {

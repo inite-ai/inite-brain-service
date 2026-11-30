@@ -18,7 +18,7 @@
   "src/compaction/promotion-runner.service.ts": 2,
   "src/documents/candidate-store.service.ts": 2,
   "src/dreams/corroborate.service.ts": 2,
-  "src/dreams/dedup.service.ts": 2,
+  "src/dreams/dedup.service.ts": 1,
   "src/dreams/fact-resolution.service.ts": 4,
   "src/dreams/resolver.service.ts": 3,
   "src/entities/entities.service.ts": 6,

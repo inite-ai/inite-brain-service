@@ -14,7 +14,7 @@ jest.mock('../src/db/knn-index', () => ({
 import { resetKnnIndexMemo } from '../src/db/knn-index';
 import { HnswMaintenanceService } from '../src/admin/hnsw-maintenance.service';
 
-const ALL_INDEXES = ['fact_embedding_hnsw', 'segment_embedding_hnsw'];
+const ALL_INDEXES = ['fact_embedding_hnsw', 'segment_embedding_hnsw', 'entity_embedding_hnsw'];
 
 const BUILD_ERROR = 'Incorrect vector dimension (1536). Expected a vector of 1024 dimension.';
 
