@@ -23,8 +23,8 @@ import {
   SCENE_PREDICTION_SCORER_VERSION,
   type BaselineBelief,
   type BaselineDb,
-} from '../src/admin/scene-prediction-baseline';
-import type { SceneTurnRow } from '../src/admin/scene-segmentation';
+} from '../src/scenes/scene-prediction-baseline';
+import type { SceneTurnRow } from '../src/scenes/scene-segmentation';
 
 const belief = (
   subject: string,

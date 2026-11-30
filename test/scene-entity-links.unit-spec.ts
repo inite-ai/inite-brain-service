@@ -26,15 +26,15 @@ import type { Surreal } from 'surrealdb';
 import { StringRecordId } from 'surrealdb';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { EpisodeReadStoreService } from '../src/episodes/episode-read-store.service';
-import type { SceneVersionService } from '../src/admin/scene-version';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import { EntityUpsertService } from '../src/ingest/entity-upsert.service';
-import { SceneEnricherService } from '../src/admin/scene-enricher.service';
+import { SceneEnricherService } from '../src/scenes/scene-enricher.service';
 import {
   SCENE_ENTITY_LINKS_MAX,
   selectSceneMentions,
   stableEntityIds,
-} from '../src/admin/scene-entity-links';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
+} from '../src/scenes/scene-entity-links';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
 
 // Production turns these switches on; this suite covers the paths with
 // them off, and the tests that need one on set it.

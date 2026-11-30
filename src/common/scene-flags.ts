@@ -394,7 +394,7 @@ export function scenePredictionBaselineEnabled(): boolean {
  * unscored world (pack scenes, legacy rows, enrichment off) therefore
  * promotes exactly as it does with the gate off. The full doctrine, and
  * why the other three dimensions are deliberately NOT gated on, lives on
- * `sceneValueVerdict` in admin/belief-value-gate.ts.
+ * `sceneValueVerdict` in beliefs/belief-value-gate.ts.
  *
  * The env read lives here in the common layer, NOT inside the engine dirs
  * (engine-gates S5.2). Read ONCE per promotion run (the Drift-3 contract)

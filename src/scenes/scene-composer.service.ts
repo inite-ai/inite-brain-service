@@ -6,7 +6,6 @@ import { retryOnReadConflict } from '../db/surreal-retry';
 import { FactEmbeddingService } from '../ingest/fact-embedding.service';
 import { EpisodeReadStoreService } from '../episodes/episode-read-store.service';
 import { ProjectionRegistryService } from '../episodes/projection-registry.service';
-import { getActiveRetrievalProfile } from '../search/retrieval-profile';
 import { scopeForUser, withSourceScope } from '../auth/scope-tags';
 import { segmentSessions } from '../episodes/session-window';
 import {
@@ -130,6 +129,15 @@ export interface SceneRunResult {
 export interface SceneRunOptions {
   conversationId?: string;
   conversationIds?: string[];
+  /**
+   * Whether the asking tenant serves the scene lane (the retrieval
+   * profile's `sceneLane`), read when the run completes. The composer
+   * lives below search/ (directory ranks, #999), so the caller that may
+   * read the profile hands it in: AdminScenesController and
+   * SceneMaintenanceService pass `() => getActiveRetrievalProfile().sceneLane`.
+   * Absent = the world registers 'built', never 'live'.
+   */
+  sceneLaneLive?: () => boolean;
 }
 
 @Injectable()
@@ -224,15 +232,16 @@ export class SceneComposerService {
     // entry: enabling the field on a tenant whose scenes were built
     // while it was off needs one composer re-run to promote the world.
     //
-    // getActiveRetrievalProfile() is the ONE resolution path for the
-    // field — the admin request's stamped per-tenant profile, falling
-    // back to the boot default outside a request — so a tenant override
-    // that enables the lane also promotes its world.
+    // The caller's getActiveRetrievalProfile() (opts.sceneLaneLive) is
+    // the ONE resolution path for the field — the admin request's stamped
+    // per-tenant profile, falling back to the boot default outside a
+    // request — so a tenant override that enables the lane also promotes
+    // its world.
     await this.registry.complete({
       companyId,
       name: 'scenes',
       version,
-      live: getActiveRetrievalProfile().sceneLane,
+      live: opts.sceneLaneLive?.() ?? false,
       stats: {
         conversations: result.conversations,
         scenes: result.scenes,

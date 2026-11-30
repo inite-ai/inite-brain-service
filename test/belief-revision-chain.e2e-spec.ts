@@ -21,14 +21,14 @@
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneVersionService } from '../src/admin/scene-version';
+import { SceneVersionService } from '../src/scenes/scene-version';
 import { Logger } from '@nestjs/common';
 import {
   BeliefPromotionService,
   beliefIdTail,
   type FoldedBelief,
-} from '../src/admin/belief-promotion.service';
-import { commitRevision } from '../src/admin/belief-revision';
+} from '../src/beliefs/belief-promotion.service';
+import { commitRevision } from '../src/beliefs/belief-revision';
 
 interface BeliefRow {
   id: unknown;

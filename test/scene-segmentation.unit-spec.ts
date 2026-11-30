@@ -1,6 +1,6 @@
 /**
  * Pure-function tests for the Brain v2 scene segmenter
- * (src/admin/scene-segmentation.ts): boundary detection (session gap via
+ * (src/scenes/scene-segmentation.ts): boundary detection (session gap via
  * the shared segmentSessions, cosine topic split, min scene size,
  * max-turns force split, determinism), the deterministic gist/label
  * renders, the deterministic memory-value scorer, and the scope/PII fold
@@ -23,7 +23,7 @@ import {
   type SceneSegment,
   type SceneSegmenterConfig,
   type SceneTurnRow,
-} from '../src/admin/scene-segmentation';
+} from '../src/scenes/scene-segmentation';
 import { segmentSessions } from '../src/episodes/session-window';
 
 let seq = 0;

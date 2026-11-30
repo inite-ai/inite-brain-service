@@ -13,11 +13,11 @@
 import { SceneMaintenanceService } from '../src/admin/scene-maintenance.service';
 import type { ApiKeyService } from '../src/auth/api-key.service';
 import type { SurrealService } from '../src/db/surreal.service';
-import type { SceneComposerService, SceneRunResult } from '../src/admin/scene-composer.service';
+import type { SceneComposerService, SceneRunResult } from '../src/scenes/scene-composer.service';
 import type {
   BeliefPromotionService,
   BeliefPromotionResult,
-} from '../src/admin/belief-promotion.service';
+} from '../src/beliefs/belief-promotion.service';
 import type { MetricsService } from '../src/metrics/metrics.service';
 import { emptyBatchOutcome, foldBatchOutcome } from '../src/common/batch-outcome';
 

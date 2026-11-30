@@ -18,9 +18,9 @@ import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { mockBeliefSynthesisOpenAi } from './test-doubles';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneVersionService } from '../src/admin/scene-version';
-import { beliefIdTail } from '../src/admin/belief-promotion.service';
-import { readSceneBaselineRef } from '../src/admin/scene-baseline-ref';
+import { SceneVersionService } from '../src/scenes/scene-version';
+import { beliefIdTail } from '../src/beliefs/belief-promotion.service';
+import { readSceneBaselineRef } from '../src/scenes/scene-baseline-ref';
 
 const USER = 'belief_u1';
 const OTHER_USER = 'belief_u2';

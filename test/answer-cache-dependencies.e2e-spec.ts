@@ -19,7 +19,7 @@ import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { mockSynthesizeOpenAi } from './test-doubles';
 import { SurrealService } from '../src/db/surreal.service';
-import { SceneVersionService } from '../src/admin/scene-version';
+import { SceneVersionService } from '../src/scenes/scene-version';
 
 const USER = 'cache_deps_u1';
 const QUERY = 'which database does the inventory service use, and what was decided first?';

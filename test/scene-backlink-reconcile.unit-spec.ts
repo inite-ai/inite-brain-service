@@ -9,9 +9,9 @@ import {
   planBacklinkReconcile,
   SceneBacklinkService,
   type BacklinkSceneHead,
-} from '../src/admin/scene-backlink.service';
-import { SEGMENTER_VERSION } from '../src/admin/scene-segmentation';
-import type { SceneVersionService } from '../src/admin/scene-version';
+} from '../src/scenes/scene-backlink.service';
+import { SEGMENTER_VERSION } from '../src/scenes/scene-segmentation';
+import type { SceneVersionService } from '../src/scenes/scene-version';
 import type { SurrealService } from '../src/db/surreal.service';
 
 const V = SEGMENTER_VERSION;
