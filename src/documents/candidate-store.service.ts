@@ -8,7 +8,7 @@ import {
   queryRows,
 } from '../db/surreal.service';
 import { MetricsService } from '../metrics/metrics.service';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { recordIdOf, recordKey } from '../db/record-key';
 import {
   GENERAL_INDEXER_ID,

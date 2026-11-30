@@ -24,7 +24,7 @@ import { sourceVersionFromHeader } from './document-meta';
 import { incomingFactsFor, MergedFact, MergedRelation, MergeResult } from './candidate-merge';
 import { EpisodeStoreService } from '../ingest/episode-store.service';
 import { splitDocumentTurns, turnOfSpan, type DocumentTurn } from './document-turns';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { recordIdOf } from '../db/record-key';
 import { acceptedAt, acceptedBeforeForget, earliest, runAccepted } from '../common/user-tombstone';
 

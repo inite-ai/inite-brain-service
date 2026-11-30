@@ -13,6 +13,7 @@ import {
   type ProfileSectionWire,
   type UserProfileWire,
 } from './dto/user-profile.dto';
+import { isoInstant } from '../common/surreal-date';
 
 /**
  * Rolling user profile v1 (USER_PROFILE_API_ENABLED): a deterministic
@@ -59,10 +60,6 @@ interface ProfileRow extends PolicyFilterableRow {
   expectedUntil?: Date | string | null;
 }
 
-function toIso(v: Date | string): string {
-  return v instanceof Date ? v.toISOString() : new Date(v).toISOString();
-}
-
 function toWireFact(r: ProfileRow): ProfileFactWire {
   const source = r.source as { kind?: unknown } | null | undefined;
   const kind = typeof source?.kind === 'string' ? source.kind : undefined;
@@ -70,11 +67,11 @@ function toWireFact(r: ProfileRow): ProfileFactWire {
   return {
     factId: String(r.id),
     statement: r.object,
-    validFrom: toIso(r.validFrom),
+    validFrom: isoInstant(r.validFrom),
     confidence: typeof r.confidence === 'number' ? r.confidence : 0,
-    ...(lastAt !== undefined ? { lastSeenAt: toIso(lastAt) } : {}),
+    ...(lastAt !== undefined ? { lastSeenAt: isoInstant(lastAt) } : {}),
     ...(kind !== undefined ? { kind } : {}),
-    ...(r.expectedUntil ? { expectedUntil: toIso(r.expectedUntil) } : {}),
+    ...(r.expectedUntil ? { expectedUntil: isoInstant(r.expectedUntil) } : {}),
   };
 }
 

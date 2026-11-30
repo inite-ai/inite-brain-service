@@ -4,7 +4,7 @@ import {
   sourcePlaneEnabled,
   sourceProgressiveEnabled,
 } from '../common/source-plane-flags';
-import { idTailOf } from '../ingest/ingest-utils';
+import { idTailOf } from '../common/record-ref';
 import { SurrealService } from '../db/surreal.service';
 import { SourceItemService } from './source-item.service';
 

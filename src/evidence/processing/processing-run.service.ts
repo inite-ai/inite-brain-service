@@ -3,7 +3,8 @@ import { StringRecordId } from 'surrealdb';
 import { SurrealService, queryFirst, queryRows } from '../../db/surreal.service';
 import { evidenceDerivedMaxBytes } from '../../common/evidence-flags';
 import type { DerivedRepresentationKind } from '../../common/evidence-taxonomy';
-import { idTailOf, redactPiiWithReport } from '../../ingest/ingest-utils';
+import { idTailOf } from '../../common/record-ref';
+import { redactPiiWithReport } from '../../common/pii-redaction';
 import { EvidenceStoreService } from '../evidence-store.service';
 import { locatorDedupKey } from '../locator';
 import {

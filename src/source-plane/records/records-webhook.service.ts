@@ -13,7 +13,7 @@ import type {
   WebhookReceipt,
   WebhookSetupResponse,
 } from '../../contracts/source-plane/source-plane.schema';
-import { idTailOf } from '../../ingest/ingest-utils';
+import { idTailOf } from '../../common/record-ref';
 import { JobClaimService } from '../../jobs/job-claim.service';
 import { JobRunService } from '../../jobs/job-run.service';
 import type { ConnectorCtx } from '../connector';

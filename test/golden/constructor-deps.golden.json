@@ -59,7 +59,7 @@
     "src/ingest/ingest.service.ts::IngestService": 4,
     "src/ingest/memory-context.service.ts::MemoryContextService": 4,
     "src/ingest/mention-ingest.service.ts::MentionIngestService": 7,
-    "src/mcp/mcp.service.ts::McpService": 32,
+    "src/mcp/mcp.service.ts::McpService": 5,
     "src/mcp/workspace-status.service.ts::WorkspaceStatusService": 4,
     "src/metrics/capability-probe.service.ts::CapabilityProbeService": 5,
     "src/metrics/memory-quality.service.ts::MemoryQualityService": 4,

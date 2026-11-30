@@ -4,6 +4,7 @@ import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { sameWidthGate } from '../db/vector-width';
 import { recordIdOf } from '../db/record-key';
+import { isoString } from '../common/surreal-date';
 
 /**
  * CommunityService — read surface over the topic communities that
@@ -150,18 +151,8 @@ function mapCommunity(r: RawCommunity): CommunityRecord {
     label: String(r.label ?? ''),
     summary: String(r.summary ?? ''),
     memberCount: typeof r.memberCount === 'number' ? r.memberCount : 0,
-    builtAt: toIso(r.builtAt),
+    builtAt: isoString(r.builtAt),
   };
-}
-
-function toIso(v: unknown): string {
-  if (v == null) return '';
-  if (v instanceof Date) return v.toISOString();
-  if (typeof v === 'string') return v;
-  if (typeof (v as { toDate?: () => Date }).toDate === 'function') {
-    return (v as { toDate: () => Date }).toDate().toISOString();
-  }
-  return String(v);
 }
 
 interface RawCommunity {

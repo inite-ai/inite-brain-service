@@ -35,6 +35,7 @@ import { registerPackTools } from '../src/mcp/pack-tools';
 import type { PackToolBinding } from '../src/mcp/pack-tools-reader.service';
 import { PackToolProxyService } from '../src/mcp/pack-tool-proxy.service';
 import { McpService } from '../src/mcp/mcp.service';
+import { mcpServiceWith } from './mcp-service-fixture';
 import http from 'node:http';
 import { createHmac } from 'node:crypto';
 import type { PackExternalToolSpec } from '../src/ai/domain-packs';
@@ -562,27 +563,7 @@ describe('packIds fence (McpService.buildServer)', () => {
 
   function service(bindings: PackToolBinding[]): McpService {
     const reader = { isActive: async () => false, installedPackTools: async () => bindings };
-    return new McpService(
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      stubEmbedder as never,
-      {} as never,
-      {} as never,
-      {} as never,
-      reader as never,
-      {} as never, // packToolProxy
-    );
+    return mcpServiceWith({ embedder: stubEmbedder, packToolsReader: reader });
   }
 
   function toolNames(server: unknown): string[] {

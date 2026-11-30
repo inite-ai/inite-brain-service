@@ -5,6 +5,7 @@ import type {
   MemoryDecisionsResponse,
   MemoryDecisionsStatsResponse,
 } from '../contracts/admin/memory-decisions.schema';
+import { isoInstant } from '../common/surreal-date';
 
 /**
  * Read side of the serving-path decision stream (migration 0119).
@@ -50,10 +51,6 @@ const STATS_ROW_CAP = 20_000;
 
 const KINDS = ['l3_escalation', 'abstain', 'lane_route', 'zoom', 'verdict'] as const;
 
-function isoOf(value: RawDateTime): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
-}
-
 /** Numbers only, finite only — the row is content-free and stays that way. */
 function numberRecord(raw: Record<string, unknown> | null | undefined): Record<string, number> {
   const out: Record<string, number> = {};
@@ -83,7 +80,7 @@ function mapRow(row: DecisionReadRow): MemoryDecision {
     decisionKind: row.decisionKind,
     policyVersion: String(row.policyVersion),
     chosenAction: String(row.chosenAction),
-    createdAt: isoOf(row.createdAt),
+    createdAt: isoInstant(row.createdAt),
     ...(typeof row.requestId === 'string' ? { requestId: row.requestId } : {}),
     ...(typeof row.actionScore === 'number' ? { actionScore: row.actionScore } : {}),
     ...(Object.keys(observed).length > 0 ? { observedState: observed } : {}),
@@ -231,7 +228,7 @@ export class MemoryDecisionsReadService {
       v.kinds.add(kind);
       byVersion.set(version, v);
 
-      const day = isoOf(row.createdAt).slice(0, 10);
+      const day = isoInstant(row.createdAt).slice(0, 10);
       const bucket = series.get(day) ?? {};
       bucket[kind] = (bucket[kind] ?? 0) + 1;
       series.set(day, bucket);

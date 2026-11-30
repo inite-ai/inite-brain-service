@@ -24,6 +24,7 @@ import {
   type EpisodeSubscriptionRow,
 } from './episode-subscription.service';
 import { decodePageCursor, encodePageCursor } from '../common/page-cursor';
+import { isoInstant } from '../common/surreal-date';
 
 /**
  * Public episodes API (raw-substrate driver v1, surface 1 —
@@ -64,17 +65,13 @@ interface EpisodeListQuery {
 
 /** Opaque keyset cursor: base64url of {t: occurredAtIso, id}. */
 function encodeCursor(row: EpisodePageRow): string {
-  return encodePageCursor('episodes', { t: toIso(row.occurredAt), id: String(row.id) });
+  return encodePageCursor('episodes', { t: isoInstant(row.occurredAt), id: String(row.id) });
 }
 
 function decodeCursor(raw: string): { occurredAtIso: string; id: string } {
   // Cursors issued before they carried a kind are still accepted.
   const key = decodePageCursor('episodes', raw, { fields: ['t', 'id'] as const, legacy: true });
   return { occurredAtIso: key.t, id: key.id };
-}
-
-function toIso(v: Date | string): string {
-  return v instanceof Date ? v.toISOString() : new Date(v).toISOString();
 }
 
 /** Wire shape: record id stringified, datetimes normalized to ISO. */
@@ -88,8 +85,8 @@ function toWire(row: EpisodePageRow): Record<string, unknown> {
     ...(row.addressee !== undefined ? { addressee: row.addressee } : {}),
     text: row.text,
     ...(row.piiClass !== undefined ? { piiClass: row.piiClass } : {}),
-    occurredAt: toIso(row.occurredAt),
-    recordedAt: toIso(row.recordedAt),
+    occurredAt: isoInstant(row.occurredAt),
+    recordedAt: isoInstant(row.recordedAt),
     ...(row.lang !== undefined ? { lang: row.lang } : {}),
     source: row.source,
   };
@@ -190,7 +187,7 @@ export class EpisodesController {
       if (rows.length < EXPORT_CHUNK) break;
       const last = rows[rows.length - 1];
       if (!last) break; // rows non-empty here; guard satisfies the checker
-      after = { occurredAtIso: toIso(last.occurredAt), id: String(last.id) };
+      after = { occurredAtIso: isoInstant(last.occurredAt), id: String(last.id) };
     }
     res.end();
   }
