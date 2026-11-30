@@ -22,7 +22,7 @@ import { ConfigService } from '@nestjs/config';
 import { Surreal } from 'surrealdb';
 import { SurrealService } from '../src/db/surreal.service';
 import { MetricsService } from '../src/metrics/metrics.service';
-import { CapabilityProbeService } from '../src/metrics/capability-probe.service';
+import { CapabilityProbeService } from '../src/health/capability-probe.service';
 import type { ApiKeyService } from '../src/auth/api-key.service';
 
 const SCOPED_USER = 'brain_caller';

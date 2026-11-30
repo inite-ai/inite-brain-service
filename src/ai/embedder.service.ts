@@ -377,7 +377,7 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   /**
    * Embed WITHOUT reading or writing the cache.
    *
-   * For the capability probe (src/metrics/capability-probe.service.ts),
+   * For the capability probe (src/health/capability-probe.service.ts),
    * which measures the width of a vector the embedder actually produced.
    * Through `embed()` a fixed probe string would be a cache hit from the
    * second tick onwards, and the probe would then be measuring the LRU —
