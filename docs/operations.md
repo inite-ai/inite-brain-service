@@ -680,14 +680,14 @@ so a burst on a cold model never starts a load storm. At most 64 calls
 wait on one load; past that the host answers 429 at once. What the caller
 does while the model loads depends on the path:
 
-| Path                                                         | Cold model                                                                                                                                                                    |
-| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Worker (`background`): every model                           | Waits for the load within its deadline. Embeds and NER wait up to 60 s (embeds inside a 90 s client deadline), so a cold start never fails a job, and extraction never persists facts without their NER entities because NER was loading. |
-| api query embed (search vector leg, MCP reads)               | Waits up to ~2 s, then degrades: hybrid search answers lexical-only with `degraded: ["vector_leg"]`. All query embeds of one cold spell share that one ~2 s window.           |
-| api write embed (`/v1/ingest/fact`, link, MCP `record_fact`) | Waits up to 20 s for the load, inside a 50 s client deadline. A write has no degraded answer. It answers 503 (retry), as before, only if the load fails or outlasts the wait. |
-| api write-deciding embed (entity name scan, predicate canonicalization, the slot gate, extraction's predicate ranking, document routing) | The write lane too. A degraded answer here is durable damage (a duplicate entity, a near-duplicate predicate), so these wait like a write (`embed(text, 'write')`). |
-| api rerank / NLI / NER                                       | Degrade at once (fusion order, punctuation / `undefined`, `[]`). The call that found the model cold started its load. The degrade is logged once per model per 5 min, not per call. |
-| Capability probe (every 60 s per pod)                        | Not a use (`x-model-probe: 1`): it never pushes back the idle clock and never loads a cold model. An idle embedder that has loaded before reads `serving` ("model host embedder idle"). Failed, unreachable or another space still fails the probe. |
+| Path                                                                                                                                     | Cold model                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Worker (`background`): every model                                                                                                       | Waits for the load within its deadline. Embeds and NER wait up to 60 s (embeds inside a 90 s client deadline), so a cold start never fails a job, and extraction never persists facts without their NER entities because NER was loading.           |
+| api query embed (search vector leg, MCP reads)                                                                                           | Waits up to ~2 s, then degrades: hybrid search answers lexical-only with `degraded: ["vector_leg"]`. All query embeds of one cold spell share that one ~2 s window.                                                                                 |
+| api write embed (`/v1/ingest/fact`, link, MCP `record_fact`)                                                                             | Waits up to 20 s for the load, inside a 50 s client deadline. A write has no degraded answer. It answers 503 (retry), as before, only if the load fails or outlasts the wait.                                                                       |
+| api write-deciding embed (entity name scan, predicate canonicalization, the slot gate, extraction's predicate ranking, document routing) | The write lane too. A degraded answer here is durable damage (a duplicate entity, a near-duplicate predicate), so these wait like a write (`embed(text, 'write')`).                                                                                 |
+| api rerank / NLI / NER                                                                                                                   | Degrade at once (fusion order, punctuation / `undefined`, `[]`). The call that found the model cold started its load. The degrade is logged once per model per 5 min, not per call.                                                                 |
+| Capability probe (every 60 s per pod)                                                                                                    | Not a use (`x-model-probe: 1`): it never pushes back the idle clock and never loads a cold model. An idle embedder that has loaded before reads `serving` ("model host embedder idle"). Failed, unreachable or another space still fails the probe. |
 
 The cold wait travels as `x-model-cold-wait-ms`. A call without it waits
 for nothing if it is `request` traffic, and within its whole budget if it
@@ -1401,6 +1401,20 @@ server-side password KDF). If either fails the pool builds a replacement
 first and closes the old connection only once the replacement signed in. The
 root pool used to re-sign on every acquire instead — correct, but paying the
 KDF on every write and admin query.
+
+Round trips a connection has already paid are not paid again (#1001). Each
+pooled connection remembers, on the connection object itself, when it last
+answered one of the pool's own calls (probe, signin, `USE`, the scoped
+`LET`s), which NS/DB it has selected, and which `$caller_scopes` /
+`$caller_policy_deny` it last bound. An acquire then skips the `RETURN 1`
+probe when that last success is under 2 s old (a session the driver dropped
+or a token inside the re-auth margin still re-signs at once), skips `USE`
+when the same NS/DB is selected (and the driver reports it selected too),
+and skips the `LET`s only when the bindings are identical by full value.
+Any error on the connection — a failed probe or `USE`, or an error thrown
+out of the caller's work — forgets all three, so the next acquire probes,
+re-selects and re-binds; a rebuilt connection starts with no memory.
+`/ready` (`pingScoped`) always probes.
 
 | Connection                                                                                  | Identity                                                                                                                                                                                                                                                                          | On failure                                                                                                                                                                                                     |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
