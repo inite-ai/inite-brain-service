@@ -1,6 +1,4 @@
 {
-  "src/ai/ai.module.ts → src/admin/intent-classifier.service.ts": 1,
-  "src/ai/extractor-runner.service.ts → src/admin/intent-classifier.service.ts": 1,
   "src/auth/api-key.guard.ts → src/search/retrieval-profile.ts": 1,
   "src/common/caller-meta-gate.ts → src/policy/source-meta.ts": 1,
   "src/common/distributed-lease.guard.ts → src/jobs/leader-lease.service.ts": 1,
@@ -20,7 +18,6 @@
   "src/db/surreal.service.ts → src/policy/db-fence.ts": 1,
   "src/entities/entities.service.ts → src/search/internals/edge-fence.ts": 1,
   "src/episodes/episode-read-store.service.ts → src/ingest/ingest-utils.ts": 1,
-  "src/evidence/evidence-read.service.ts → src/mcp/raw-evidence-gate.ts": 1,
   "src/ingest/memory-context.service.ts → src/search/internals/stem-lang.ts": 1,
   "src/metrics/capability-probe.service.ts → src/ai/embedder.service.ts": 1,
   "src/metrics/capability-probe.service.ts → src/evidence/storage/storage-adapter.ts": 1,
@@ -28,8 +25,6 @@
   "src/metrics/llm-budget-gauges.ts → src/ai/tenant-llm-budget.ts": 1,
   "src/metrics/llm-usage-gauge.ts → src/ai/llm-usage-ledger.ts": 1,
   "src/metrics/provider-failures-counter.ts → src/ai/provider-health.ts": 1,
-  "src/multi-hop/multi-hop-chain.service.ts → src/mcp/progress-reporter.ts": 1,
-  "src/multi-hop/multi-hop.service.ts → src/mcp/progress-reporter.ts": 1,
   "src/policy/meta-union.ts → src/ingest/conflict-resolver.ts": 1,
   "src/policy/policy-registry.service.ts → src/ai/predicate-registry-internals/types.ts": 1,
   "src/policy/policy-registry.service.ts → src/ai/predicate-registry.service.ts": 1,
@@ -38,8 +33,5 @@
   "src/policy/policy-simulation.service.ts → src/search/search.service.ts": 1,
   "src/policy/policy.module.ts → src/search/search.module.ts": 1,
   "src/policy/policy.module.ts → src/sources/sources.module.ts": 1,
-  "src/policy/row-filter.ts → src/ingest/conflict-resolver.ts": 1,
-  "src/synthesize/l3-citations.ts → src/admin/span-anchor.ts": 1,
-  "src/synthesize/synthesize.service.ts → src/admin/intent-classifier.service.ts": 1,
-  "src/synthesize/synthesize.service.ts → src/mcp/progress-reporter.ts": 1
+  "src/policy/row-filter.ts → src/ingest/conflict-resolver.ts": 1
 }

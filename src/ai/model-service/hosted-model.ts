@@ -1,4 +1,4 @@
-import type { NliLabel } from '../../admin/nli-entailment';
+import type { NliLabel } from '../nli-entailment';
 import type { ModelKind, ModelStatus } from './model-service.protocol';
 
 /**

@@ -14,7 +14,7 @@ import { EmbedHostedModel } from './ai/model-service/embed-hosted-model';
 import { NliHostedModel } from './ai/model-service/nli-hosted-model';
 import { NerHostedModel } from './ai/model-service/ner-hosted-model';
 import { RerankHostedModel } from './ai/model-service/rerank-hosted-model';
-import { IntentClassifierService } from './admin/intent-classifier.service';
+import { IntentClassifierService } from './ai/intent-classifier.service';
 import { MetricsService } from './metrics/metrics.service';
 import { MetricsController } from './metrics/metrics.controller';
 

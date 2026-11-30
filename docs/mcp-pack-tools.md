@@ -123,7 +123,7 @@ modalities today, so the gate is inert by construction for existing packs.
 Two further gates stack on top of consent (deny-overrides — every layer
 must pass):
 
-- **Raw-evidence per-call gate** (`src/mcp/raw-evidence-gate.ts`): a
+- **Raw-evidence per-call gate** (`src/evidence/raw-evidence-gate.ts`): a
   future pack tool that serves raw media evidence must call
   `gateRawEvidence` per served fragment — pack declares the capability,
   stored consent checksum is current, and the fragment passes the media

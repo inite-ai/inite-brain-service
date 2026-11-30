@@ -9,7 +9,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { nliLabels, type NliPipelineParts } from '../../../src/admin/nli-entailment';
+import { nliLabels, type NliPipelineParts } from '../../../src/ai/nli-entailment';
 import { checkClaims, type CitedFact, type NliPort } from '../../../src/synthesize/claim-check';
 
 const MODEL = 'Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7';

@@ -99,7 +99,7 @@ function declaresMedia(section: ModalityConsentSection): boolean {
 
 /** The manifest's raw-evidence capability declaration, or null when the
  *  pack does not declare it (raw serving denied — see
- *  src/mcp/raw-evidence-gate.ts). Same bind-point discipline as
+ *  src/evidence/raw-evidence-gate.ts). Same bind-point discipline as
  *  {@link declaredModalitySection}. */
 export function rawEvidenceCapability(
   manifest: DomainPackManifest,
@@ -133,7 +133,7 @@ export interface ModalityConsentRow {
  * (declaration changed since consent — the single re-consent trigger)
  * both answer false — the fragment lane then serves NOTHING (fail
  * closed). Mirrors clause (b) of gateRawEvidence
- * (src/mcp/raw-evidence-gate.ts) folded over the tenant's rows; a
+ * (src/evidence/raw-evidence-gate.ts) folded over the tenant's rows; a
  * malformed manifest row counts as no consent, never a throw.
  */
 export function hasCurrentModalityConsent(rows: ReadonlyArray<ModalityConsentRow>): boolean {

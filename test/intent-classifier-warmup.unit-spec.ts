@@ -18,7 +18,7 @@ jest.mock('@xenova/transformers', () => ({
   pipeline: (task: string, modelId: string) => mockPipeline(task, modelId),
 }));
 
-import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { IntentClassifierService } from '../src/ai/intent-classifier.service';
 
 const PUBLIC_DEFAULT = 'Xenova/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7';
 const MINUTE = 60_000;

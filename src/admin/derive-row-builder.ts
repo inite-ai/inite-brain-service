@@ -7,7 +7,7 @@ import {
 import { sourceTrustFor } from '../ingest/ingest-utils';
 import { accumulateLanded, type RollupMember } from './derive-pool';
 import { typedAtomKind, type DerivedProposition } from './deriver-client';
-import { computeCharSpans } from './span-anchor';
+import { computeCharSpans } from '../ai/span-anchor';
 import type { DeriveNamespace } from './derive-staging';
 import type { EpisodeRow } from '../episodes/session-window';
 

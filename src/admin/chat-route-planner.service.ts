@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { traceArtifact } from '../common/debug-trace';
 import { PredicatePlanService } from './predicate-plan.service';
-import { IntentClassifierService } from './intent-classifier.service';
+import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { CollapsePatternService, extractCollapseEditsLocally } from './collapse-pattern.service';
 import {
   extractMentionsLocally,

@@ -6,7 +6,7 @@
  * inside an otherwise grounded answer passes, and in harness or keyless
  * mode no verifier runs at all. Each sentence that cites facts is checked
  * against exactly the facts it cites with the local NLI model
- * (src/admin/nli-entailment.ts — its own top label, no threshold of ours):
+ * (src/ai/nli-entailment.ts — its own top label, no threshold of ours):
  * premise = the cited facts, hypothesis = the sentence without its
  * citation markers.
  *
@@ -28,7 +28,7 @@
  * (IntentClassifierService.nli in serving, the ONNX pipeline in the
  * battery), so both run this same code.
  */
-import type { NliLabel } from '../admin/nli-entailment';
+import type { NliLabel } from '../ai/nli-entailment';
 import { numberClash } from '../ai/extractor-internals/value-entailment';
 import { parseFactHandle, type Citation } from './fact-index';
 

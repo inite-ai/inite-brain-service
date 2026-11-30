@@ -31,7 +31,7 @@ import { CROSS_ENCODER_SCORER_PROVIDER } from '../src/ai/cross-encoder/cross-enc
 import { LocalCrossEncoderProvider } from '../src/ai/cross-encoder/local-cross-encoder.provider';
 import { CrossEncoderService } from '../src/ai/cross-encoder.service';
 import { LocalNerService } from '../src/ai/local-ner.service';
-import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { IntentClassifierService } from '../src/ai/intent-classifier.service';
 import { RemoteBgeM3 } from '../src/ai/embedder/bge-m3-remote';
 import {
   EMBED_BATCH_MAX_BYTES,

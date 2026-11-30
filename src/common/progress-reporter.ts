@@ -1,8 +1,10 @@
 /**
- * Internal progress-event shape used by MultiHopService + SynthesizeService
- * to surface long-running stage transitions. The MCP tool handlers
- * translate ProgressEvent into `notifications/progress` when the
- * caller supplied a progressToken; HTTP callers ignore them.
+ * Progress port: the event shape MultiHopService + SynthesizeService emit
+ * for long-running stage transitions. It lives in common/ so the engine
+ * never imports the MCP surface (#1002); the adapter is in mcp/read-tools.ts,
+ * which translates ProgressEvent into `notifications/progress` when the
+ * caller supplied a progressToken. HTTP callers pass nothing and get
+ * NOOP_REPORTER.
  *
  * Coarse-grained on purpose — one tick per logical stage, not per
  * sub-call. Fine-grained streaming (e.g. token-by-token synthesizer
