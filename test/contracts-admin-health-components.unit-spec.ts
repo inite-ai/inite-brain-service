@@ -10,7 +10,7 @@ import type { SurrealService } from '../src/db/surreal.service';
 import type { EmbedderService } from '../src/ai/embedder.service';
 import type { HealthService } from '../src/common/health.service';
 import type { CapabilityProbeService } from '../src/metrics/capability-probe.service';
-import type { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import type { IntentClassifierService } from '../src/ai/intent-classifier.service';
 import type { ChangefeedConsumerService } from '../src/audit/changefeed-consumer.service';
 import type { LeaderLeaseService } from '../src/jobs/leader-lease.service';
 

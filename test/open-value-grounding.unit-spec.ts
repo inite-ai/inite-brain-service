@@ -18,8 +18,8 @@ import {
 } from '../src/ai/extractor-internals/value-entailment';
 import { ExtractorRunnerService } from '../src/ai/extractor-runner.service';
 import { ExtractorService } from '../src/ai/extractor.service';
-import type { IntentClassifierService } from '../src/admin/intent-classifier.service';
-import type { NliLabel } from '../src/admin/nli-entailment';
+import type { IntentClassifierService } from '../src/ai/intent-classifier.service';
+import type { NliLabel } from '../src/ai/nli-entailment';
 
 describe('value check — rules', () => {
   it('words: inflection passes, a compound does not, numbers match exactly', () => {

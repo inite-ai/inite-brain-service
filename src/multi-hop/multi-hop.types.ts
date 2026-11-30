@@ -2,7 +2,7 @@ import { SearchHit } from '../search/search.service';
 import { HopPlan } from './multi-hop-planner.service';
 import { MultiHopDto } from './dto/multi-hop.dto';
 import type { Citation, SynthesisReason } from '../synthesize/synthesize.service';
-import type { ProgressReporter } from '../mcp/progress-reporter';
+import type { ProgressReporter } from '../common/progress-reporter';
 
 export interface HopOutcome {
   hop: HopPlan;

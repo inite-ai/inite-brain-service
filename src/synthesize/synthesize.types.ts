@@ -89,7 +89,7 @@ export interface TokenUsage {
  *    claim's reference to the stored episode turn. `span`, when present,
  *    is a W3C-style VERIFIED span over the NFC-normalized STORED turn
  *    text, measured in Unicode code points — the span-anchor contract
- *    (src/admin/span-anchor.ts): `start` inclusive, `end` exclusive,
+ *    (src/ai/span-anchor.ts): `start` inclusive, `end` exclusive,
  *    `exact` the verified verbatim quote. An absent span = episodeId-only
  *    citation (fail-safe, never a guessed highlight).
  *

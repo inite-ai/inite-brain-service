@@ -22,7 +22,7 @@ import {
   rawEvidenceCapability,
   type DomainPackManifest,
 } from '../src/ai/domain-packs';
-import { gateRawEvidence } from '../src/mcp/raw-evidence-gate';
+import { gateRawEvidence } from '../src/evidence/raw-evidence-gate';
 
 const READ_MEDIA = ['brain:read', 'brain:read_media'];
 const PLAIN = ['brain:read', 'brain:read_pii'];

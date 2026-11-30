@@ -5,7 +5,7 @@ import { chatModel, createOpenAiClientOrThrow } from '../ai/openai-client';
 import { SearchService, SearchHit } from '../search/search.service';
 import { Semaphore } from '../common/semaphore';
 import { withSpan } from '../common/tracing';
-import { IntentClassifierService } from '../admin/intent-classifier.service';
+import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { checkClaims } from './claim-check';
 import { clampLlmInputText } from '../common/input-limits';
 import { pinUserScope } from '../auth/user-scope';
@@ -91,7 +91,7 @@ import {
   emitSelectedForContext,
   unverifiedServe,
 } from './outcome-emit';
-import { NOOP_REPORTER, type ProgressReporter } from '../mcp/progress-reporter';
+import { NOOP_REPORTER, type ProgressReporter } from '../common/progress-reporter';
 
 export interface SynthesizeOptions {
   companyId: string;

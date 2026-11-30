@@ -23,7 +23,7 @@ import {
 } from '../src/ai/domain-packs';
 import type { EvidenceModality } from '../src/common/evidence-taxonomy';
 import { gateProcessorDispatch } from '../src/evidence/processing/dispatch-gate';
-import { gateRawEvidence } from '../src/mcp/raw-evidence-gate';
+import { gateRawEvidence } from '../src/evidence/raw-evidence-gate';
 import { computeHash } from '../src/ai/predicate-registry-internals/db-mapping';
 import {
   CODE_MEMORY_PACK,

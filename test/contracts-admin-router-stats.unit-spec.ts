@@ -6,7 +6,7 @@ import { makeAdminController } from './helpers/admin-controllers';
 import type { AdminController } from '../src/admin/admin.controller';
 import type { ChatRouterCacheService } from '../src/admin/chat-router-cache.service';
 import type { CollapsePatternService } from '../src/admin/collapse-pattern.service';
-import type { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import type { IntentClassifierService } from '../src/ai/intent-classifier.service';
 import type { EmbedderService } from '../src/ai/embedder.service';
 
 function makeController(): AdminController {

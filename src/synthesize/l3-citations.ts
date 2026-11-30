@@ -1,4 +1,4 @@
-import { anchorQuote } from '../admin/span-anchor';
+import { anchorQuote } from '../ai/span-anchor';
 import type { EvidenceCitation } from './synthesize.types';
 
 /**

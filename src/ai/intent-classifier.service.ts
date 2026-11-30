@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { LRUCache } from '../common/lru-cache';
 import { envFlagEnabled, envFlagNotDisabled } from '../common/env-validation';
 import type { WarmupStatus } from '../common/warmup-status';
-import { applyTransformersCacheDir } from '../ai/transformers-cache';
-import { ModelServiceClient } from '../ai/model-service/model-service.client';
+import { applyTransformersCacheDir } from './transformers-cache';
+import { ModelServiceClient } from './model-service/model-service.client';
 import {
   modelPath,
   type NliClassifyResponse,
   type NliEntailResponse,
   type NliRequest,
-} from '../ai/model-service/model-service.protocol';
+} from './model-service/model-service.protocol';
 
 /**
  * Zero-shot intent classifier — multilingual NLI without enumerated

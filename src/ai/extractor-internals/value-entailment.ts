@@ -25,7 +25,7 @@
  * With no NLI model available the value is kept, as before this check.
  */
 import * as chrono from 'chrono-node';
-import type { NliLabel } from '../../admin/nli-entailment';
+import type { NliLabel } from '../nli-entailment';
 import type { ConversationContext } from './prompts';
 
 /** One fact as the check reads it. */

@@ -62,7 +62,7 @@ export function mediaPiiGate(callerScopes: readonly string[], field = 'piiClasse
 /**
  * JS-side twin of {@link mediaPiiGate} for per-item decisions (rows
  * already in hand, e.g. the raw-evidence per-call gate in
- * src/mcp/raw-evidence-gate.ts). Same polarity table:
+ * src/evidence/raw-evidence-gate.ts). Same polarity table:
  * scope → allowed; `[]` → allowed; NONE/undefined or non-empty → denied.
  */
 export function mediaPiiAllowed(

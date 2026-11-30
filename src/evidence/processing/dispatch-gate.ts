@@ -4,7 +4,7 @@ import type { DerivedRepresentationKind, EvidenceModality } from '../../common/e
 
 /**
  * Pure per-dispatch gate of the trusted processor broker (0121) — the
- * gateRawEvidence mold (src/mcp/raw-evidence-gate.ts): deny-overrides,
+ * gateRawEvidence mold (src/evidence/raw-evidence-gate.ts): deny-overrides,
  * ALL checks must hold, checked in order, first failure wins. The
  * EVIDENCE_PROCESSOR_BROKER flag itself is checked by the SERVICE (503),
  * not here — this function stays pure and unit-testable.

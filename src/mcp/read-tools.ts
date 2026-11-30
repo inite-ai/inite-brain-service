@@ -15,7 +15,11 @@ import type { MemoryDiffService } from '../diff/memory-diff.service';
 import type { IngestPredictionService } from '../ingest/ingest-predictor.service';
 import type { SummarizeEntityService } from '../summarize-entity/summarize-entity.service';
 import type { BrainScope } from '../auth/api-key.types';
-import { NOOP_REPORTER, type ProgressEvent, type ProgressReporter } from './progress-reporter';
+import {
+  NOOP_REPORTER,
+  type ProgressEvent,
+  type ProgressReporter,
+} from '../common/progress-reporter';
 import { summarizeViaClientSampling } from './sampling';
 import { asStructuredContent } from './structured';
 import { compactSearch } from './compact-read';

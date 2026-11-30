@@ -5,7 +5,7 @@
  * (never UTF-16 units) — plus the fail-safe drops (absent quote,
  * ambiguous quote, bad turn index).
  */
-import { anchorQuote, computeCharSpans } from '../src/admin/span-anchor';
+import { anchorQuote, computeCharSpans } from '../src/ai/span-anchor';
 
 describe('anchorQuote — exact match', () => {
   const text = 'Caroline adopted a kitten named Luna last Tuesday.';

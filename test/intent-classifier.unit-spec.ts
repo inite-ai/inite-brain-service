@@ -3,7 +3,7 @@
  * NLI primary path, cache, fallback.
  */
 import { ConfigService } from '@nestjs/config';
-import { IntentClassifierService } from '../src/admin/intent-classifier.service';
+import { IntentClassifierService } from '../src/ai/intent-classifier.service';
 
 function mkConfig(over: Record<string, string> = {}): ConfigService {
   const data: Record<string, string> = {

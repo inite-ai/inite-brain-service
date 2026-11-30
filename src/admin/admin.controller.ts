@@ -19,7 +19,7 @@ import { RunDreamsDto } from '../dreams/dto/run-dreams.dto';
 import { redactDreamRunStats } from '../dreams/dream-emit-fence';
 import { ChatRouterCacheService } from './chat-router-cache.service';
 import { CollapsePatternService } from './collapse-pattern.service';
-import { IntentClassifierService } from './intent-classifier.service';
+import { IntentClassifierService } from '../ai/intent-classifier.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { ReindexEmbeddingsService } from '../ai/embedder/reindex-embeddings.service';
 import { CalibrationService } from '../ai/calibration/calibration.service';
