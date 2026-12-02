@@ -154,7 +154,12 @@ export class SetupApplier {
     const matched = expected.filter((p) => observed.includes(p)).length;
     const recall = expected.length === 0 ? 1 : matched / expected.length;
 
-    if (process.env.DEBUG_EXTRACTION === '1') {
+    // A miss prints by default (the faithfulness-debug idiom): the nightly
+    // reported extraction-predicate-recall 0.00 for events/cross with no way
+    // to tell a renamed predicate from a missed read-back. DEBUG_EXTRACTION=1
+    // also prints hits; =0 silences.
+    const debug = process.env.DEBUG_EXTRACTION;
+    if (debug === '1' || (recall < 1 && debug !== '0')) {
       console.log(
         `[extraction-debug] scenario=${scenarioId} expected=${JSON.stringify(expected)} ` +
           `observed=${JSON.stringify(observed)} entitiesExtracted=${out.extractedEntityIds.length} ` +
