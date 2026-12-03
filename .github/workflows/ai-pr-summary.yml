@@ -3,13 +3,14 @@ name: AI PR summary
 # Posts (and keeps updated) a reviewer-oriented AI summary of a PR's diff,
 # via GitHub Models — free, no Copilot needed.
 #
-# SECURITY: uses pull_request_target so the token can comment on fork PRs.
-# This is safe ONLY because we never check out or execute PR code — we read
-# the diff as text via the API and send it to the model. DO NOT add a
-# checkout of the PR head to this workflow.
+# Runs on `pull_request`: since 2026-12-02 GitHub blocks pull_request_target
+# on public repositories by default (every run was a startup_failure). A
+# fork PR's token is read-only and cannot comment, so fork PRs are skipped.
+# We still never check out or execute PR code — the diff is read as text via
+# the API and sent to the model. DO NOT add a checkout of the PR head.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   summarize:
-    if: ${{ github.event.pull_request.user.type != 'Bot' }}
+    if: ${{ github.event.pull_request.user.type != 'Bot' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     steps:
       - name: Fetch diff
