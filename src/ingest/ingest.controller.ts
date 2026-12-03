@@ -8,6 +8,7 @@ import { IngestMentionDto } from './dto/ingest-mention.dto';
 import { IngestLinkDto } from './dto/ingest-link.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
 import { mentionIngestLimit } from '../common/ingest-throttle';
+import { withRestRecorder } from './rest-recorder';
 
 @Controller('v1/ingest')
 @UseGuards(ApiKeyGuard)
@@ -18,7 +19,10 @@ export class IngestController {
   @RequireScopes('brain:write')
   @PolicyAction('record_fact')
   async ingestFact(@Req() req: AuthenticatedRequest, @Body() body: IngestFactDto) {
-    return this.ingest.ingestFact(req.brainAuth.companyId, body);
+    return this.ingest.ingestFact(req.brainAuth.companyId, {
+      ...body,
+      source: withRestRecorder(body.source, req.brainAuth.actorId),
+    });
   }
 
   @Post('mention')

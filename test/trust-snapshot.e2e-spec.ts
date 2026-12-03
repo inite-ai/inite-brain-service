@@ -55,7 +55,7 @@ describe('trust snapshot + conflict trace + evidence (Phase 1)', () => {
     const row = await factRow(res.body.factId);
     expect(row.trustSnapshot).toBeDefined();
     // fn::source_key_of: `${vertical}:${recorder ?? '_'}`.
-    expect(row.trustSnapshot.sourceKey).toBe('rent:_');
+    expect(row.trustSnapshot.sourceKey).toBe('rent:api_client');
     // Phase 1: domain = the predicate (generic string — Phase 2 scopes
     // reputation by it; a topic layer can reuse the field later).
     expect(row.trustSnapshot.domain).toBe('status');
