@@ -164,7 +164,20 @@ export const register: Register = (on, options) => {
   const opts = options as Options
   // The name /mcp lists the plugin's server under; set at session start.
   let server: string | null = null
-  const at = () => ({ server, userId: opts.user_id })
+  /**
+   * The settings' user id rides on a search only over a connection that
+   * is known NOT to be user-bound. A user-bound token (the OAuth sign-in)
+   * is already pinned to its own user, and brain answers 403 to any other
+   * id it is asked for (src/auth/user-scope.ts, pinUserScope) — which made
+   * every recall fail quietly whenever the setting held anything but the
+   * token's own id. workspace_status names the user for a user-bound
+   * connection and nobody for an M2M one (an API key), so only the second
+   * gets the id. When the status could not be read, nothing is sent: on a
+   * user-bound connection that is the same scope, and on an M2M one it
+   * reads tenant-wide memory only, never somebody else's.
+   */
+  let isUserBound: boolean | null = null
+  const at = () => ({ server, userId: isUserBound === false ? opts.user_id : undefined })
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -179,6 +192,7 @@ export const register: Register = (on, options) => {
     }
     server = connected.server
     const status = payload(await $.mcp.call(server, 'workspace_status', {}).catch(() => ({ content: [], isError: true })))
+    isUserBound = status === null ? null : typeof status.userId === 'string'
     const memory = (status?.memory ?? {}) as Record<string, unknown>
     const workspace: BrainWorkspace = {
       name: String(status?.displayName ?? status?.companyId ?? 'workspace'),

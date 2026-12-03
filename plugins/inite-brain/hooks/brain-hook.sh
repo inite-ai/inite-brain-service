@@ -7,10 +7,15 @@
 # is in brain-hook.mjs — JSONL transcripts and JSON hook payloads are
 # not POSIX sh problems.
 #
-# Usage: brain-hook.sh recall | capture
+# Without a key only `recall` runs, and it calls nothing: it tells the
+# session its own id, which grounds the model's record_fact calls over
+# the MCP sign-in.
+#
+# Usage: brain-hook.sh recall | capture | capture-at-end
 set -e
 
-if [ -z "${CLAUDE_PLUGIN_OPTION_API_KEY:-}" ] || ! command -v node >/dev/null 2>&1; then
+if ! command -v node >/dev/null 2>&1 ||
+  { [ -z "${CLAUDE_PLUGIN_OPTION_API_KEY:-}" ] && [ "${1:-}" != "recall" ]; }; then
   # Drain the payload before leaving. The harness writes the event JSON
   # to our stdin; exiting without reading it closes the pipe under the
   # writer, which sees EPIPE — an error raised by the very hook whose

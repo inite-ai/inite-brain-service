@@ -84,11 +84,26 @@ describe('plugin manifest', () => {
 describe('hooks', () => {
   const hooks = readJson(join(PLUGIN, 'hooks/hooks.json')).hooks as Record<
     string,
-    { hooks: { type: string; command: string }[] }[]
+    { matcher?: string; hooks: { type: string; command: string; async?: boolean }[] }[]
   >;
+  const only = (event: string) => hooks[event]?.[0]?.hooks[0];
 
-  it('covers recall on the way in and capture on both ways out', () => {
-    expect(Object.keys(hooks).sort()).toEqual(['PreCompact', 'SessionEnd', 'SessionStart']);
+  it('covers recall on the way in, capture after each turn and on both ways out', () => {
+    expect(Object.keys(hooks).sort()).toEqual(['PreCompact', 'SessionEnd', 'SessionStart', 'Stop']);
+  });
+
+  it('recalls again after a compaction, which drops what the first start injected', () => {
+    expect(hooks.SessionStart?.[0]?.matcher?.split('|')).toEqual(
+      expect.arrayContaining(['startup', 'resume', 'clear', 'compact']),
+    );
+  });
+
+  it('never makes the session wait on a capture', () => {
+    // Stop and PreCompact run in the background; SessionEnd only spawns a
+    // detached capture, because a plugin's SessionEnd hooks share 1.5 s.
+    expect(only('Stop')?.async).toBe(true);
+    expect(only('PreCompact')?.async).toBe(true);
+    expect(only('SessionEnd')?.command).toMatch(/ capture-at-end$/);
   });
 
   it('invokes only scripts that exist and are executable', () => {

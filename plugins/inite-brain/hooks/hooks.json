@@ -5,12 +5,23 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear",
+        "matcher": "startup|resume|clear|compact",
         "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/brain-hook.sh recall",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/brain-hook.sh capture",
+            "async": true
           }
         ]
       }
@@ -21,7 +32,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/brain-hook.sh capture",
-            "timeout": 30
+            "async": true
           }
         ]
       }
@@ -31,8 +42,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/brain-hook.sh capture",
-            "timeout": 30
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/brain-hook.sh capture-at-end",
+            "timeout": 1
           }
         ]
       }

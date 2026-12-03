@@ -84,6 +84,23 @@ function run(
   return child;
 }
 
+/** The additionalContext a SessionStart hook printed, or '' when it printed nothing. */
+function contextOf(stdout: string): string {
+  if (!stdout) return '';
+  return (JSON.parse(stdout) as { hookSpecificOutput: { additionalContext: string } })
+    .hookSpecificOutput.additionalContext;
+}
+
+const SESSION_LINE = (id: string): string =>
+  `This Claude Code session's id is ${id}. When you record a fact in brain during this session ` +
+  `(record_fact), pass conversationId: '${id}' so brain knows the conversation it came from.`;
+
+/** Wait until `done()` holds, or the deadline passes. */
+async function until(done: () => boolean, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+}
+
 const SEARCH_REPLY = {
   results: [
     {
@@ -133,6 +150,8 @@ describe('brain-hook: recall (SessionStart)', () => {
       };
       expect(out.hookSpecificOutput.hookEventName).toBe('SessionStart');
       expect(out.hookSpecificOutput.additionalContext).toContain('uses SurrealDB');
+      // Grounding handle: the model's record_fact calls name this conversation.
+      expect(out.hookSpecificOutput.additionalContext).toContain(SESSION_LINE('s1'));
     } finally {
       await brain.close();
     }
@@ -184,7 +203,7 @@ describe('brain-hook: recall (SessionStart)', () => {
     }
   });
 
-  it('prints nothing when brain has nothing to say', async () => {
+  it('says only the session handle when brain has nothing to say', async () => {
     const brain = await stubBrain({ results: [] });
     try {
       const { stdout } = await run(
@@ -192,13 +211,13 @@ describe('brain-hook: recall (SessionStart)', () => {
         { session_id: 's1', cwd: process.cwd() },
         { CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test', CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url },
       );
-      expect(stdout).toBe('');
+      expect(contextOf(stdout)).toBe(SESSION_LINE('s1'));
     } finally {
       await brain.close();
     }
   });
 
-  it('stays silent and exits 0 when brain is down', async () => {
+  it('says nothing about memory and exits 0 when brain is down', async () => {
     // Port 1 is reliably closed; the hook must not turn that into a
     // failed session start.
     const { stdout } = await run(
@@ -209,7 +228,36 @@ describe('brain-hook: recall (SessionStart)', () => {
         CLAUDE_PLUGIN_OPTION_BASE_URL: 'http://127.0.0.1:1',
       },
     );
+    expect(contextOf(stdout)).toBe(SESSION_LINE('s1'));
+  });
+
+  it('prints nothing when the payload names no usable session', async () => {
+    const { stdout } = await run(
+      'recall',
+      { session_id: "s1'; drop", cwd: process.cwd() },
+      {
+        CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test',
+        CLAUDE_PLUGIN_OPTION_BASE_URL: 'http://127.0.0.1:1',
+      },
+    );
     expect(stdout).toBe('');
+  });
+
+  it('without a key, calls nothing and still tells the session its id', async () => {
+    // The session line grounds record_fact over the MCP sign-in, which
+    // needs no key; the recall itself does.
+    const brain = await stubBrain(SEARCH_REPLY);
+    try {
+      const { stdout } = await run(
+        'recall',
+        { session_id: 's1', cwd: process.cwd(), source: 'compact' },
+        { CLAUDE_PLUGIN_OPTION_API_KEY: '', CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url },
+      );
+      expect(contextOf(stdout)).toBe(SESSION_LINE('s1'));
+      expect(brain.calls).toHaveLength(0);
+    } finally {
+      await brain.close();
+    }
   });
 
   it('does nothing at all without a key, and still drains the payload', async () => {
@@ -220,7 +268,7 @@ describe('brain-hook: recall (SessionStart)', () => {
     const brain = await stubBrain(SEARCH_REPLY);
     try {
       const { stdout } = await run(
-        'recall',
+        'capture',
         // A payload big enough not to fit in the pipe buffer, so a
         // dispatcher that does not read it cannot pass by luck.
         { session_id: 's1', padding: 'x'.repeat(200_000) },
@@ -265,7 +313,7 @@ describe('brain-hook: recall (SessionStart)', () => {
       const started = Date.now();
       const { stdout } = await run('recall', { session_id: 's1', cwd: process.cwd() }, env);
       expect(Date.now() - started).toBeLessThan(4_000);
-      expect(stdout).toBe('');
+      expect(contextOf(stdout)).toBe(SESSION_LINE('s1'));
       // The detached refresh outlives the hook and keeps the answer.
       const kept = join(dataDir, 'inite-brain-hooks');
       const deadline = Date.now() + 12_000;
@@ -301,7 +349,7 @@ describe('brain-hook: recall (SessionStart)', () => {
   });
 });
 
-describe('brain-hook: capture (PreCompact / SessionEnd)', () => {
+describe('brain-hook: capture (Stop / PreCompact / SessionEnd)', () => {
   const transcript = (lines: unknown[]): string => {
     const dir = mkdtempSync(join(tmpdir(), 'brain-hook-'));
     const path = join(dir, 'transcript.jsonl');
@@ -309,7 +357,12 @@ describe('brain-hook: capture (PreCompact / SessionEnd)', () => {
     return path;
   };
 
-  const humanTurn = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const humanTurn = (text: string, timestamp?: string, uuid?: string) => ({
+    type: 'user',
+    message: { role: 'user', content: text },
+    ...(timestamp ? { timestamp } : {}),
+    ...(uuid ? { uuid } : {}),
+  });
 
   it('sends the human turns, not the model output', async () => {
     const brain = await stubBrain({ ok: true });
@@ -334,19 +387,151 @@ describe('brain-hook: capture (PreCompact / SessionEnd)', () => {
           CLAUDE_PLUGIN_DATA: mkdtempSync(join(tmpdir(), 'brain-data-')),
         },
       );
-      expect(brain.calls).toHaveLength(1);
-      expect(brain.calls[0]?.path).toBe('/v1/ingest/mention');
-      const body = brain.calls[0]?.body as { text: string; contextRef: { recorder: string } };
-      expect(body.text).toContain('cap it at three attempts');
-      expect(body.text).toContain('configurable per tenant');
-      expect(body.text).not.toContain('I refactored it into a helper');
-      expect(body.contextRef.recorder).toBe('claude-code');
+      expect(brain.calls).toHaveLength(2);
+      expect(brain.calls.every((c) => c.path === '/v1/ingest/mention')).toBe(true);
+      const texts = brain.calls.map((c) => (c.body as { text: string }).text);
+      expect(texts[0]).toContain('cap it at three attempts');
+      expect(texts[1]).toContain('configurable per tenant');
+      expect(texts.join('\n')).not.toContain('I refactored it into a helper');
+      const ref = (brain.calls[0]?.body as { contextRef: Record<string, string> }).contextRef;
+      expect(ref).toMatchObject({
+        vertical: 'chat',
+        conversationId: 'cap1',
+        recorder: 'claude-code',
+      });
     } finally {
       await brain.close();
     }
   });
 
-  it('sends each turn once across PreCompact and SessionEnd', async () => {
+  it('stamps each turn with the time it was said, oldest first', async () => {
+    // One blob stamped with the capture time lost when things were said:
+    // brain splits a conversation into episodes by the gaps between turns.
+    const brain = await stubBrain({ ok: true });
+    const path = transcript([
+      humanTurn('Pin SurrealDB to 3.3.5 in the compose file.', '2026-11-30T09:00:00.000Z', 'u-1'),
+      humanTurn(
+        'Next morning: bump the Node base image to 22.12.',
+        '2026-12-01T08:30:00.000Z',
+        'u-2',
+      ),
+    ]);
+    try {
+      await run(
+        'capture',
+        { session_id: 'cap6', transcript_path: path, cwd: process.cwd() },
+        { CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test', CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url },
+      );
+      const bodies = brain.calls.map(
+        (c) => c.body as { emittedAt: string; contextRef: { messageId?: string } },
+      );
+      expect(bodies.map((b) => b.emittedAt)).toEqual([
+        '2026-11-30T09:00:00.000Z',
+        '2026-12-01T08:30:00.000Z',
+      ]);
+      expect(bodies.map((b) => b.contextRef.messageId)).toEqual(['u-1', 'u-2']);
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('redacts secrets before anything leaves the machine', async () => {
+    const brain = await stubBrain({ ok: true });
+    const key = `brain_${'a1'.repeat(24)}`;
+    const path = transcript([
+      humanTurn(
+        `Use this key for the stand: ${key} and OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwx, ` +
+          'and set password: hunter2hunter2 in the seed script.',
+      ),
+    ]);
+    try {
+      await run(
+        'capture',
+        { session_id: 'cap7', transcript_path: path, cwd: process.cwd() },
+        { CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test', CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url },
+      );
+      const text = (brain.calls[0]?.body as { text: string }).text;
+      expect(text).not.toContain(key);
+      expect(text).not.toContain('sk-proj-abcdefghijklmnopqrstuvwx');
+      expect(text).not.toContain('hunter2hunter2');
+      expect(text).toContain('[redacted:brain_key]');
+      expect(text).toContain('password: [redacted:secret_assignment]');
+      expect(text).toContain('in the seed script');
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('skips an acknowledgement without holding back the turns after it', async () => {
+    const brain = await stubBrain({ ok: true });
+    const dataDir = mkdtempSync(join(tmpdir(), 'brain-data-'));
+    const path = transcript([
+      humanTurn('ok'),
+      humanTurn('Keep the retry budget at three attempts for every connector.'),
+    ]);
+    const env = {
+      CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test',
+      CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url,
+      CLAUDE_PLUGIN_DATA: dataDir,
+    };
+    const payload = { session_id: 'cap8', transcript_path: path, cwd: process.cwd() };
+    try {
+      await run('capture', payload, env);
+      await run('capture', payload, env);
+      expect(brain.calls).toHaveLength(1);
+      expect((brain.calls[0]?.body as { text: string }).text).toContain('retry budget');
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('two overlapping runs send each turn once', async () => {
+    // Stop runs in the background after every turn; a slow brain makes
+    // two of them overlap on the same watermark.
+    const brain = await stubBrain({ ok: true }, 200, 1_500);
+    const dataDir = mkdtempSync(join(tmpdir(), 'brain-data-'));
+    const path = transcript([
+      humanTurn('Move the nightly eval to the cheap model and log its spend.'),
+      humanTurn('And post the scorecard to the release PR when it finishes.'),
+    ]);
+    const env = {
+      CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test',
+      CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url,
+      CLAUDE_PLUGIN_DATA: dataDir,
+    };
+    const payload = { session_id: 'cap9', transcript_path: path, cwd: process.cwd() };
+    try {
+      await Promise.all([run('capture', payload, env), run('capture', payload, env)]);
+      await run('capture', payload, env);
+      expect(brain.calls).toHaveLength(2);
+    } finally {
+      await brain.close();
+    }
+  }, 30_000);
+
+  it('at session end, returns at once and leaves the capture to a detached run', async () => {
+    // A plugin's SessionEnd hooks share 1.5 s; a write to a slow brain
+    // must not have to fit in it.
+    const brain = await stubBrain({ ok: true }, 200, 3_000);
+    const path = transcript([humanTurn('Remember that the droplet has 8 GB, not 16.')]);
+    try {
+      const started = Date.now();
+      await run(
+        'capture-at-end',
+        { session_id: 'cap10', transcript_path: path, cwd: process.cwd(), reason: 'other' },
+        { CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test', CLAUDE_PLUGIN_OPTION_BASE_URL: brain.url },
+      );
+      expect(Date.now() - started).toBeLessThan(1_500);
+      await until(() => brain.calls.length > 0);
+      expect((brain.calls[0]?.body as { text: string }).text).toContain('8 GB, not 16');
+    } finally {
+      // Let the detached run see its answer before the stub goes away.
+      await new Promise((r) => setTimeout(r, 3_200));
+      await brain.close();
+    }
+  }, 30_000);
+
+  it('sends each turn once across Stop, PreCompact and SessionEnd', async () => {
     const brain = await stubBrain({ ok: true });
     const dataDir = mkdtempSync(join(tmpdir(), 'brain-data-'));
     const first = [humanTurn('Rename the column and backfill it in a single migration, please.')];
@@ -412,7 +597,7 @@ describe('brain-hook: capture (PreCompact / SessionEnd)', () => {
     }
   });
 
-  it('ignores a session too short to be worth remembering', async () => {
+  it('ignores a turn too short to be worth remembering', async () => {
     const brain = await stubBrain({ ok: true });
     const path = transcript([humanTurn('hi')]);
     try {
