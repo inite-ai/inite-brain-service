@@ -3,7 +3,8 @@
  * post-resolve stamp (EVIDENCE_GROUNDING_STAMP) end-to-end through
  * POST /v1/ingest/fact → GET /v1/facts/:id —
  *
- *  - stamp ON + bare source            → groundingStatus 'ungrounded'
+ *  - stamp ON + bare source            → 'grounded': REST names the calling
+ *    credential as the recorder (src/ingest/rest-recorder.ts)
  *  - stamp ON + a named recorder       → 'grounded' (the record is the observation)
  *  - stamp ON + source.evidence[]      → 'grounded'
  *  - stamp ON + source.conversationId  → 'grounded'
@@ -64,11 +65,14 @@ describe('claim grounding status (real SurrealDB)', () => {
     return res.body as Record<string, unknown>;
   }
 
-  it('stamp ON + bare source → ungrounded', async () => {
+  it('stamp ON + bare source → grounded: the credential is the recorder', async () => {
     process.env.EVIDENCE_GROUNDING_STAMP = '1';
     const factId = await ingest({ vertical: 'rent' });
     const fact = await readFact(factId);
-    expect(fact.groundingStatus).toBe('ungrounded');
+    // Before #1041 this stored ungrounded and the serving gate never
+    // answered from it. A truly sourceless claim is still ungrounded —
+    // groundingStatusOf is unit-pinned in test/grounding-status*.unit-spec.ts.
+    expect(fact.groundingStatus).toBe('grounded');
   });
 
   it('stamp ON + a named recorder → grounded (a direct record by an identified party)', async () => {
