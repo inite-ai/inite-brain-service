@@ -64,6 +64,9 @@ export default tseslint.config(
       // sub-projects with their own toolchains
       'brain-landing/**',
       'skills/**',
+      // The Claude Code plugin is its own sub-project (its mod tests run under
+      // `claude plugin test`); lint:ci covers {src,test} only.
+      'plugins/**',
       'scripts/**',
     ],
   },

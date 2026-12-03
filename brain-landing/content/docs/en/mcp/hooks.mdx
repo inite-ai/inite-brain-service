@@ -26,8 +26,11 @@ The [plugin](https://github.com/inite-ai/inite-brain-service/tree/main/plugins/i
 /plugin install inite-brain@inite
 ```
 
-`SessionStart` → recall, `PreCompact` + `SessionEnd` → capture. Both are
-switches in the plugin's settings, on by default.
+`SessionStart` (start, resume, `/clear` and after a compaction) → recall;
+`Stop` (after every turn) + `PreCompact` + `SessionEnd` → capture. Both are
+switches in the plugin's settings, on by default. Recall also tells the
+model its session id, so a `record_fact` it makes passes it as
+`conversationId` and the fact counts as grounded.
 
 ### What capture actually sends
 
@@ -37,21 +40,28 @@ model's summary of what it did becomes tomorrow's "fact" about what is
 true — and the intent worth remembering (what you asked for, and why)
 lives on your side of the conversation anyway.
 
-The text goes to `POST /v1/ingest/mention`, so brain's extractor turns it
-into facts and keeps the raw turn as the episode behind them. Every fact
-stays traceable to the message it came from.
+Each turn goes to `POST /v1/ingest/mention` on its own, stamped with the
+time you said it (from the transcript), so brain's extractor turns it into
+facts and keeps the raw turn as the episode behind them. Every fact stays
+traceable to the message it came from, and "when did I ask for that" has
+a real answer. Secrets are redacted on your machine before anything is
+sent: private keys, cloud and platform tokens, JWTs, bearer headers,
+brain keys and `password=`-style assignments become `[redacted:<kind>]`.
 
-A per-session watermark means `PreCompact` and `SessionEnd` never write
-the same turn twice, and the watermark only advances on a **confirmed**
-write — a brain that was briefly unreachable is retried at the next hook
-rather than skipped.
+A per-session watermark means `Stop`, `PreCompact` and `SessionEnd` never
+write the same turn twice, and the watermark only advances on a
+**confirmed** write — a brain that was briefly unreachable is retried at
+the next hook rather than skipped.
 
 ### Failure behaviour
 
 Both hooks fail silent and fail open. No key configured, no `node` on
-`PATH`, brain down, a malformed payload: exit 0, print nothing. A memory
-layer that can break a coding session is worse than no memory layer, so
-that rule has no exceptions.
+`PATH`, brain down, a malformed payload: exit 0, print nothing about
+memory. Capture never makes the session wait: `Stop` and `PreCompact`
+run in the background, and `SessionEnd` (which Claude Code gives 1.5 s)
+only hands the capture to a detached process. A memory layer that can
+break a coding session is worse than no memory layer, so that rule has
+no exceptions.
 
 ## Rolling your own
 

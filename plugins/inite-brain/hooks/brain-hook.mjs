@@ -2,12 +2,15 @@
 /**
  * brain lifecycle hooks for Claude Code.
  *
- *   recall   — SessionStart: hand back what brain knows about this project
- *              as additionalContext — from the last answer at once, while
- *              a detached refresh fetches the next one.
- *   refresh  — (internal) fetch the recall and keep it for the next start.
- *   capture  — PreCompact / SessionEnd: send what the human asked for
- *              into brain so the next session starts informed.
+ *   recall          — SessionStart: hand back what brain knows about this
+ *                     project as additionalContext — from the last answer at
+ *                     once, while a detached refresh fetches the next one —
+ *                     and the session's id, for grounding record_fact.
+ *   refresh         — (internal) fetch the recall and keep it for the next start.
+ *   capture         — Stop / PreCompact (both async): send the human turns
+ *                     said since the last capture into brain.
+ *   capture-at-end  — SessionEnd: hand the same capture to a detached process
+ *                     and return at once.
  *
  * Why this exists: an MCP tool surface only remembers when the model
  * chooses to call it, and models mostly don't call `record_fact`
@@ -20,21 +23,26 @@
  * session is worse than no memory layer.
  */
 
-import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-/** Hard ceilings — the mention DTO caps at 16 000 chars server-side. */
+/** Hard ceiling per turn — the mention DTO caps at 16 000 chars server-side. */
 const MAX_CAPTURE_CHARS = 6000;
 /**
- * Floor for "worth a write". Set to skip acknowledgements — "ok", "yes",
- * "continue", "go on" — while still capturing a one-line instruction,
- * which is often the most valuable thing in a session.
+ * Floor for "worth a write", per turn. Skips acknowledgements — "ok",
+ * "yes", "continue", "go on" — while still capturing a short instruction
+ * ("never push to main"), which is often the most valuable thing in a
+ * session. The same floor the mod uses for "worth a lookup".
  */
-const MIN_CAPTURE_CHARS = 40;
+const MIN_CAPTURE_CHARS = 15;
+/** Turns one capture run sends at most; the rest wait past the watermark for the next run. */
+const MAX_TURNS_PER_RUN = 20;
+/** A capture lock older than this belongs to a run that died. */
+const STALE_LOCK_MS = 5 * 60_000;
 const MAX_RECALL_CHARS = 2000;
 const REQUEST_TIMEOUT_MS = 12_000;
 /**
@@ -229,6 +237,22 @@ async function recallContext(payload, cfg) {
   ].join('\n');
 }
 
+/**
+ * The session's own handle. A fact the model records with `record_fact`
+ * counts as grounded — servable as an answer — only when it names where it
+ * was observed (src/common/grounding-status.ts), and nothing else tells the
+ * model which conversation it is in. Per session, so never kept in the
+ * project-wide recall cache.
+ */
+function sessionLine(payload) {
+  const id = typeof payload.session_id === 'string' ? payload.session_id : '';
+  if (!/^[\w.-]{1,512}$/.test(id)) return '';
+  return (
+    `This Claude Code session's id is ${id}. When you record a fact in brain during this session ` +
+    `(record_fact), pass conversationId: '${id}' so brain knows the conversation it came from.`
+  );
+}
+
 /** The plugin's own data dir (never the shared OS tmp dir), created owner-only. */
 async function dataDir() {
   const dir = join(
@@ -268,7 +292,8 @@ async function writeRecallCache(path, context) {
 }
 
 /** Write the hook output and resolve once it is flushed — the process exits right after. */
-function printRecall(context) {
+function printContext(...parts) {
+  const context = parts.filter(Boolean).join('\n\n');
   if (!context) return Promise.resolve();
   const out = JSON.stringify({
     hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context },
@@ -293,14 +318,14 @@ function spawnRefresh(payload) {
   }
 }
 
-async function recall(payload, cfg) {
-  if (!cfg.recallOn) return;
+/** What brain remembers about the project, or '' — cache first, a first start within the budget. */
+async function projectRecall(payload, cfg) {
+  if (!cfg.recallOn || !cfg.apiKey) return '';
   const path = await recallCachePath(payload, cfg);
   const kept = await readRecallCache(path);
   if (kept !== null) {
-    await printRecall(kept);
     spawnRefresh(payload);
-    return;
+    return kept;
   }
   // First start for this project: wait for brain, but only within the budget.
   let timer;
@@ -311,25 +336,69 @@ async function recall(payload, cfg) {
   clearTimeout(timer);
   if (fresh === null) {
     spawnRefresh(payload);
-    return;
+    return '';
   }
-  await printRecall(fresh);
   await writeRecallCache(path, fresh).catch(() => {});
+  return fresh;
+}
+
+/**
+ * SessionStart, on startup, resume, clear and after a compaction (which
+ * drops whatever the first start injected). The session line needs no
+ * key: it grounds the model's own record_fact calls over the MCP sign-in.
+ */
+async function recall(payload, cfg) {
+  await printContext(await projectRecall(payload, cfg), sessionLine(payload));
 }
 
 async function refresh(cfg) {
   if (!cfg.recallOn) return;
-  let payload = {};
-  try {
-    payload = JSON.parse(process.env.BRAIN_HOOK_PAYLOAD ?? '{}');
-  } catch {
-    return;
-  }
+  const payload = envPayload();
   const context = await recallContext(payload, cfg);
   await writeRecallCache(await recallCachePath(payload, cfg), context).catch(() => {});
 }
 
 // ── capture ──────────────────────────────────────────────────────────
+
+/**
+ * Local redaction: what leaves the machine is text, and secrets in it
+ * must not. A port of clients/brain-agent/src/redact.ts (the plugin is
+ * self-contained, so it carries its own copy) plus brain's own key
+ * shape: a deterministic pass over shapes that are unmistakably
+ * credentials. Each hit becomes a typed marker, so a turn can still say
+ * "a token was here" without carrying it.
+ */
+const REDACTIONS = [
+  ['private_key', /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g],
+  ['aws_access_key', /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g],
+  [
+    'github_token',
+    /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b|\bgithub_pat_[A-Za-z0-9_]{60,}\b/g,
+  ],
+  ['slack_token', /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g],
+  ['openai_key', /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/g],
+  ['stripe_key', /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g],
+  ['brain_key', /\bbrain_[0-9a-f]{48}\b/g],
+  ['jwt', /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g],
+  ['bearer', /\b[Bb]earer\s+[A-Za-z0-9._~+/=-]{16,}/g],
+  [
+    'secret_assignment',
+    /\b((?:api[_-]?key|secret(?:[_-]?key)?|access[_-]?token|auth[_-]?token|password|passwd|client[_-]?secret)\s*[:=]\s*["']?)([^\s"',;]{8,})/gi,
+  ],
+];
+
+function redactSecrets(text) {
+  let out = text;
+  for (const [kind, re] of REDACTIONS) {
+    // The assignment rule keeps the key name and hides the value only.
+    out = out.replace(re, (whole, name) =>
+      kind === 'secret_assignment' && typeof name === 'string'
+        ? `${name}[redacted:${kind}]`
+        : `[redacted:${kind}]`,
+    );
+  }
+  return out;
+}
 
 /** Plain text of one transcript entry, or '' for anything else. */
 function userText(entry) {
@@ -344,11 +413,17 @@ function userText(entry) {
     .join('\n');
 }
 
+/** An entry's own time as ISO-8601, or undefined when it carries none we can read. */
+function turnTime(entry) {
+  const at = typeof entry?.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN;
+  return Number.isNaN(at) ? undefined : new Date(at).toISOString();
+}
+
 /**
- * The human's own messages, in order. Deliberately NOT the assistant's:
- * feeding a model's output back in as remembered fact is how memory
- * layers poison themselves, and the intent — what was asked for and why
- * — lives on the human side anyway.
+ * The human's own messages, in order, each with the time it was said.
+ * Deliberately NOT the assistant's: feeding a model's output back in as
+ * remembered fact is how memory layers poison themselves, and the intent
+ * — what was asked for and why — lives on the human side anyway.
  */
 async function humanTurns(transcriptPath) {
   let raw;
@@ -369,22 +444,26 @@ async function humanTurns(transcriptPath) {
     const text = userText(entry).trim();
     // Slash commands and local-command stdout are harness plumbing.
     if (!text || text.startsWith('<command-') || text.startsWith('<local-command')) continue;
-    turns.push(text);
+    turns.push({
+      text,
+      at: turnTime(entry),
+      id: typeof entry.uuid === 'string' ? entry.uuid : undefined,
+    });
   }
   return turns;
 }
 
-/**
- * PreCompact and SessionEnd both fire for the same session, so capture
- * keeps a per-session watermark: only turns after the last captured one
- * are sent. Lives in a cache dir because it is worthless after the session ends.
- */
-async function watermarkPath(sessionId) {
-  // Never the shared OS tmp dir (another account could pre-create the
-  // folder or plant files): the plugin's data dir, else the user's cache.
-  return join(await dataDir(), `capture-${(sessionId || 'unknown').replace(/[^\w.-]/g, '_')}.txt`);
+/** A per-session state file in the plugin's data dir, never the shared OS tmp dir. */
+async function sessionFile(sessionId, suffix) {
+  const name = String(sessionId || 'unknown').replace(/[^\w.-]/g, '_');
+  return join(await dataDir(), `capture-${name}.${suffix}`);
 }
 
+/**
+ * Stop, PreCompact and SessionEnd all capture the same session, so a
+ * watermark (how many human turns brain already has) makes every run
+ * send only what is new. Worthless after the session ends, hence a cache.
+ */
 async function readWatermark(path) {
   try {
     return Number.parseInt(await readFile(path, 'utf8'), 10) || 0;
@@ -393,42 +472,126 @@ async function readWatermark(path) {
   }
 }
 
+/**
+ * One capture per session at a time. Stop runs in the background after
+ * every turn, so two runs can overlap (a slow brain, or Stop beside
+ * PreCompact) and would read the same watermark and send the same turns.
+ * The loser just leaves: what it would have sent stays past the
+ * watermark for the next run. A lock older than STALE_LOCK_MS belongs to
+ * a run that died, and is taken over.
+ */
+async function takeLock(path) {
+  const take = () => writeFile(path, String(process.pid), { flag: 'wx', mode: 0o600 });
+  try {
+    await take();
+    return true;
+  } catch {
+    try {
+      if (Date.now() - (await stat(path)).mtimeMs < STALE_LOCK_MS) return false;
+      await unlink(path);
+      await take();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function localTimezone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function captureTurns(turns, payload, cfg) {
+  const mark = await sessionFile(payload.session_id, 'txt');
+  let done = await readWatermark(mark);
+  if (done >= turns.length) return;
+
+  const project = await projectName(payload.cwd ?? process.cwd());
+  const timezone = localTimezone();
+  // One mention per turn, oldest first, each stamped with the moment it
+  // was said: brain groups a conversation's turns into episodes by the
+  // gaps between them (src/episodes/session-window.ts), and "when did I
+  // ask for X" is that time. One blob stamped with the capture time had
+  // neither.
+  for (const turn of turns.slice(done, done + MAX_TURNS_PER_RUN)) {
+    const text = redactSecrets(turn.text).slice(0, MAX_CAPTURE_CHARS);
+    if (text.length >= MIN_CAPTURE_CHARS) {
+      // The turn is the human's own words. With a userId, brain files
+      // their first person under the user's own entity (the userId is the
+      // speaker unless a speaker anchor says otherwise); the framing names
+      // the project and nothing else, so no "user" node gets coined from it.
+      const body = {
+        text: `Working session on ${project}. Asked:\n\n${text}`,
+        contextRef: {
+          vertical: 'chat',
+          conversationId: String(payload.session_id ?? ''),
+          recorder: 'claude-code',
+          ...(turn.id ? { messageId: turn.id } : {}),
+        },
+        emittedAt: turn.at ?? new Date().toISOString(),
+        ...(timezone ? { timezone } : {}),
+        ...(cfg.userId ? { userId: cfg.userId } : {}),
+      };
+      // Stop at the first refused write and keep the watermark before it,
+      // so a brain that was briefly down gets the turn at the next run.
+      if (!(await api('/v1/ingest/mention', body, cfg))) return;
+    }
+    done += 1;
+    await writeFile(mark, String(done), 'utf8').catch(() => {});
+  }
+}
+
 async function capture(payload, cfg) {
   if (!cfg.captureOn) return;
   const turns = await humanTurns(payload.transcript_path ?? '');
   if (turns.length === 0) return;
+  const lock = await sessionFile(payload.session_id, 'lock');
+  if (!(await takeLock(lock))) return;
+  try {
+    await captureTurns(turns, payload, cfg);
+  } finally {
+    await unlink(lock).catch(() => {});
+  }
+}
 
-  const mark = await watermarkPath(payload.session_id);
-  const already = await readWatermark(mark);
-  const fresh = turns.slice(already);
-  if (fresh.length === 0) return;
+/**
+ * SessionEnd: the session is going away, and a plugin's SessionEnd hooks
+ * share 1.5 s that a network write cannot promise to fit in (a plugin
+ * hook's own timeout does not raise it). So the hook hands the payload to
+ * a detached capture that outlives it and returns at once. The Stop
+ * captures have usually sent the session already; this is the last turn.
+ */
+function spawnCapture(payload) {
+  try {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'capture-detached'], {
+      detached: true,
+      stdio: 'ignore',
+      env: {
+        ...process.env,
+        BRAIN_HOOK_PAYLOAD: JSON.stringify({
+          session_id: payload.session_id,
+          transcript_path: payload.transcript_path,
+          cwd: payload.cwd ?? process.cwd(),
+        }),
+      },
+    });
+    child.unref();
+  } catch {
+    /* nothing captured at the end; the Stop captures already sent the rest */
+  }
+}
 
-  // Newest turns matter most, so trim from the front when over budget.
-  let text = fresh.join('\n\n');
-  if (text.length > MAX_CAPTURE_CHARS) text = text.slice(-MAX_CAPTURE_CHARS);
-  if (text.length < MIN_CAPTURE_CHARS) return;
-
-  const project = await projectName(payload.cwd ?? process.cwd());
-  // The turns are the human's own words. With a userId, brain files
-  // their first person under the user's own entity (the userId is the
-  // speaker unless a speaker anchor says otherwise); the framing names
-  // the project and nothing else, so no "user" node gets coined from
-  // the wrapper text.
-  const body = {
-    text: `Working session on ${project}. Asked for, in order:\n\n${text}`,
-    contextRef: {
-      vertical: 'chat',
-      conversationId: String(payload.session_id ?? ''),
-      recorder: 'claude-code',
-    },
-    emittedAt: new Date().toISOString(),
-  };
-  if (cfg.userId) body.userId = cfg.userId;
-
-  const out = await api('/v1/ingest/mention', body, cfg);
-  // Advance the watermark only on a confirmed write, so a brain that was
-  // briefly down is retried at the next hook rather than skipped.
-  if (out) await writeFile(mark, String(turns.length), 'utf8').catch(() => {});
+function envPayload() {
+  try {
+    const payload = JSON.parse(process.env.BRAIN_HOOK_PAYLOAD ?? '{}');
+    return payload && typeof payload === 'object' ? payload : {};
+  } catch {
+    return {};
+  }
 }
 
 // ── entry ────────────────────────────────────────────────────────────
@@ -436,11 +599,14 @@ async function capture(payload, cfg) {
 async function main() {
   const mode = process.argv[2];
   const cfg = config();
-  if (!cfg.apiKey) return;
-  if (mode === 'refresh') return refresh(cfg);
+  // The detached runs read their payload from the env, not stdin.
+  if (mode === 'refresh') return cfg.apiKey ? refresh(cfg) : undefined;
+  if (mode === 'capture-detached') return cfg.apiKey ? capture(envPayload(), cfg) : undefined;
   const payload = await readStdin();
-  if (mode === 'recall') await recall(payload, cfg);
-  else if (mode === 'capture') await capture(payload, cfg);
+  if (mode === 'recall') return recall(payload, cfg);
+  if (!cfg.apiKey) return;
+  if (mode === 'capture') return capture(payload, cfg);
+  if (mode === 'capture-at-end' && cfg.captureOn) spawnCapture(payload);
 }
 
 main()

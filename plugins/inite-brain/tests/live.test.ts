@@ -40,7 +40,13 @@ const FOCUS_TEXT = [
 
 function engine(
   on: On,
-  opts: { delayMs?: number; connected?: boolean; focusText?: boolean | string } = {},
+  opts: {
+    delayMs?: number
+    connected?: boolean
+    focusText?: boolean | string
+    /** What workspace_status answers; null for a call that fails. */
+    status?: Record<string, unknown> | null
+  } = {},
 ): Seen {
   const seen: Seen = { calls: [], context: undefined, clock: mock.clock(on) }
   on('session.start', ($, e) => ({ cwd: e.cwd }))
@@ -57,9 +63,12 @@ function engine(
   on('mcp.call', async ($, e) => {
     seen.calls.push({ tool: e.tool, args: e.args })
     if (opts.delayMs) await $.clock.sleep(opts.delayMs)
+    if (e.tool === 'workspace_status' && opts.status === null) {
+      return { value: { content: [{ type: 'text', text: 'unavailable' }], isError: true } }
+    }
     const text =
       e.tool === 'workspace_status'
-        ? JSON.stringify(STATUS)
+        ? JSON.stringify(opts.status ?? STATUS)
         : typeof opts.focusText === 'string'
           ? opts.focusText
           : opts.focusText
@@ -126,11 +135,28 @@ describe('recall on every prompt', () => {
     expect(context).not.toContain('degraded')
   })
 
-  test('asks for the configured user only', { options: { ...OPTIONS, user_id: 'u_7' } }, async ($, on) => {
+  test('asks an API-key connection for the configured user only', { options: { ...OPTIONS, user_id: 'u_7' } }, async ($, on) => {
     const seen = engine(on)
     await start($)
     await submit($, 'what did I decide about pricing?')
     expect(seen.calls.find(c => c.tool === 'search_knowledge')?.args.userId).toBe('u_7')
+  })
+
+  test('never asks a user-bound connection for another user', { options: { ...OPTIONS, user_id: 'u_7' } }, async ($, on) => {
+    // The OAuth sign-in pins the token's own user; any other userId is a 403.
+    const seen = engine(on, { status: { ...STATUS, userId: 'auth0|ana' } })
+    await start($)
+    await submit($, 'what did I decide about pricing?')
+    const search = seen.calls.find(c => c.tool === 'search_knowledge')
+    expect(search?.args).toEqual({ query: 'what did I decide about pricing?', limit: 6 })
+    expect(seen.context?.[0]).toContain('Ledger Sync')
+  })
+
+  test('sends no user when it cannot tell what the connection is', { options: { ...OPTIONS, user_id: 'u_7' } }, async ($, on) => {
+    const seen = engine(on, { status: null })
+    await start($)
+    await submit($, 'what did I decide about pricing?')
+    expect(seen.calls.find(c => c.tool === 'search_knowledge')?.args).not.toHaveProperty('userId')
   })
 
   test('a slow brain is dropped, not waited for', { options: OPTIONS }, async ($, on) => {

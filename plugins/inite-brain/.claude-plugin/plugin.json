@@ -1,8 +1,8 @@
 {
   "name": "inite-brain",
   "displayName": "INITE Brain — persistent memory",
-  "version": "0.3.0",
-  "description": "Persistent, bitemporal memory for Claude Code: the MCP tool surface, six skills that teach the model to use it, recall injected at session start, and capture before compaction.",
+  "version": "0.4.0",
+  "description": "Persistent, bitemporal memory for Claude Code: the MCP tool surface, six skills that teach the model to use it, recall injected at session start, and capture of what you asked for after every turn.",
   "author": {
     "name": "INITE",
     "email": "info@inite.ai",
@@ -29,7 +29,7 @@
     "api_key": {
       "type": "string",
       "title": "Brain API key (optional, for the session hooks)",
-      "description": "Only the session hooks use it: recall at session start and capture before compaction call brain's REST API with this key. The brain tools and the per-prompt recall sign in with your INITE account instead (Claude asks the first time memory is used). Issue a key at https://brain.inite.ai/en/app/keys — it starts with brain_ and is shown once.",
+      "description": "Only the session hooks use it: recall at session start and capture after each turn call brain's REST API with this key. The brain tools and the per-prompt recall sign in with your INITE account instead (Claude asks the first time memory is used). Issue a key at https://brain.inite.ai/en/app/keys — it starts with brain_ and is shown once.",
       "sensitive": true,
       "required": false
     },
@@ -42,7 +42,7 @@
     "user_id": {
       "type": "string",
       "title": "Personal memory scope (optional)",
-      "description": "Tags what the hooks write and read with this end-user id, so a shared workspace key still keeps your memory yours — and brain files what you say in the first person under you, so \"what did I ask for\" later means you. Leave empty to use the workspace-wide scope."
+      "description": "Tags what the hooks write and read with this end-user id, so a shared workspace key still keeps your memory yours (the per-prompt recall sends it only over an API-key connection: a sign-in already names you) — and brain files what you say in the first person under you, so \"what did I ask for\" later means you. Leave empty to use the workspace-wide scope."
     },
     "recall_on_start": {
       "type": "boolean",
@@ -53,7 +53,7 @@
     "capture_sessions": {
       "type": "boolean",
       "title": "Capture sessions into memory",
-      "description": "Send what you asked for (your messages, never the model's own output) to brain before compaction and at session end, so the next session starts informed.",
+      "description": "Send what you asked for (your messages, never the model's own output, with secrets redacted on your machine) to brain after each turn, in the background, so the next session starts informed.",
       "default": true
     },
     "recall_each_prompt": {
