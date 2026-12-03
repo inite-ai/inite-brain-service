@@ -98,7 +98,7 @@ describe('fact_trust in ranking (Phase 5, SEARCH_TRUST_BETA=1)', () => {
     expect(hits[0].entityId).toContain('knowledge_entity:');
     const first = hits[0].facts.find((x: any) => x.object === 'contract renewal confirmed');
     const second = hits[1].facts.find((x: any) => x.object === 'contract renewal confirmed');
-    expect(first.sourceKey).toBe('rent:_');
+    expect(first.sourceKey).toBe('rent:api_client');
     expect(second.sourceKey).toBe('rent:anon_scraper');
 
     // The "because" decomposition rides the explain breakdown.
