@@ -1,6 +1,6 @@
 /**
  * Unit-test for the LocalNerService worker runtime — the default
- * EXTRACTOR_LOCAL_NER_WORKER=1 path with node:worker_threads mocked
+ * EXTRACTOR_LOCAL_NER_WORKER=1 path with spawnModelProcess (the model process) mocked
  * (no model download, no real thread).
  *
  * Proves the degradation contract: a worker that is not ready, times
@@ -13,7 +13,7 @@ import type { ConfigService } from '@nestjs/config';
 import { LocalNerService } from '../src/ai/local-ner.service';
 
 // jest.mock is hoisted above the imports, so LocalNerService sees the fake.
-jest.mock('node:worker_threads', () => {
+jest.mock('../src/ai/model-process', () => {
   class FakeWorker {
     static instances: FakeWorker[] = [];
     readonly listeners = new Map<string, (arg: any) => void>();
@@ -34,7 +34,7 @@ jest.mock('node:worker_threads', () => {
       return 0;
     }
   }
-  return { Worker: FakeWorker };
+  return { Worker: FakeWorker, spawnModelProcess: (path: string) => new FakeWorker(path) };
 });
 
 interface FakeWorkerT {
@@ -46,7 +46,7 @@ interface FakeWorkerT {
 }
 
 const FakeWorker = (
-  jest.requireMock('node:worker_threads') as { Worker: { instances: FakeWorkerT[] } }
+  jest.requireMock('../src/ai/model-process') as { Worker: { instances: FakeWorkerT[] } }
 ).Worker;
 
 function mkConfig(over: Record<string, string> = {}): ConfigService {

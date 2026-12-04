@@ -8,10 +8,8 @@
  * no longer owns.
  */
 import { EventEmitter } from 'node:events';
-import {
-  BgeM3EmbedderProvider,
-  type InferenceWorker,
-} from '../src/ai/embedder/bge-m3-embedder.provider';
+import { BgeM3EmbedderProvider } from '../src/ai/embedder/bge-m3-embedder.provider';
+import type { InferenceWorker } from '../src/ai/model-process';
 import { declaredSpace } from '../src/ai/embedder/embedding-space';
 
 interface Rpc {

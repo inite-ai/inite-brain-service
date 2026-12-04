@@ -1,5 +1,7 @@
 /**
- * Worker thread that owns the local NER token-classification model.
+ * The child process that owns the local NER token-classification model.
+ * It ran as a worker_thread until 04.12.2026; see src/ai/model-process.ts
+ * for why a model now gets a process of its own (spawnModelProcess).
  *
  * Why a dedicated worker: @xenova/transformers runs ONNX inference (WASM or
  * native) on the main thread by default. The NER model
@@ -13,7 +15,7 @@
  * Protocol: parent posts `{ id, kind, payload }`; worker replies with
  * `{ id, ok, result | error }`. id demuxes concurrent requests.
  */
-import { parentPort } from 'node:worker_threads';
+import { modelPort } from './model-port';
 
 interface WorkerConfig {
   modelId: string;
@@ -31,15 +33,16 @@ type Inbound =
 type Outbound =
   { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
-if (!parentPort) {
-  throw new Error('local-ner.worker must be run as a worker_thread');
+const port = modelPort();
+if (!port) {
+  throw new Error('local-ner.worker must be run as a model process (spawnModelProcess)');
 }
 
 let classifier: TokenClassificationPipeline | null = null;
 let warmupPromise: Promise<void> | null = null;
 
 function reply(msg: Outbound): void {
-  parentPort!.postMessage(msg);
+  port!.postMessage(msg);
 }
 
 async function warmup(cfg: WorkerConfig): Promise<void> {
@@ -99,7 +102,7 @@ const onMessage = async (msg: Inbound): Promise<void> => {
 // independently, so the async work runs detached. onMessage already reports
 // business failures to the parent via reply(); the .catch guards only a
 // catastrophic reply()/port failure from becoming an unhandledRejection.
-parentPort.on('message', (msg: Inbound) => {
+port.onMessage((msg: Inbound) => {
   void onMessage(msg).catch((err) => {
     console.error(`local-ner worker handler crashed: ${(err as Error).message}`);
   });

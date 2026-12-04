@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { nliLabels, type NliLabel, type NliPipelineParts } from './nli-entailment';
 import { ConfigService } from '@nestjs/config';
-import { Worker } from 'node:worker_threads';
+import { spawnModelProcess, type InferenceWorker } from './model-process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { LRUCache } from '../common/lru-cache';
@@ -118,7 +118,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   );
 
   // Worker runtime (mirrors LocalCrossEncoderProvider)
-  private worker: Worker | null = null;
+  private worker: InferenceWorker | null = null;
   private workerReady = false;
   private nextReqId = 1;
   private readonly pending = new Map<
@@ -169,7 +169,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
   }
 
   /**
-   * Terminate the inference worker thread. A worker_threads.Worker keeps
+   * Kill the model process (spawnModelProcess). A live one keeps
    * the event loop alive until terminated, so app teardown must call this
    * (same contract as LocalCrossEncoderProvider.terminate()). Idempotent.
    */
@@ -481,7 +481,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
 
   private async warmupWorker(): Promise<void> {
     // Re-warmup after a classify-RPC timeout must not orphan the previous
-    // worker: an un-terminated worker_threads.Worker keeps its message
+    // worker: an unkilled model process keeps its message
     // listener (and the ~340 MB loaded model) alive for the process
     // lifetime — one leaked worker per timeout incident. Tear the old
     // one down before spawning its replacement.
@@ -492,7 +492,7 @@ export class IntentClassifierService implements OnModuleInit, OnApplicationShutd
       await stale.terminate().catch(() => undefined);
     }
     const workerPath = this.resolveWorkerPath();
-    const w = new Worker(workerPath);
+    const w = spawnModelProcess(workerPath);
     this.worker = w;
     // Every listener checks it still speaks for the CURRENT worker:
     // terminate() and a re-warmup both null/replace `this.worker` before

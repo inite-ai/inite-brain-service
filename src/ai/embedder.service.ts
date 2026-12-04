@@ -156,8 +156,8 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Stop retrying and terminate the BGE-M3 worker thread. A worker_threads
-   * Worker keeps the event loop alive until terminated; without this the
+   * Stop retrying and kill the BGE-M3 model process. A live child keeps
+   * the event loop alive until killed; without this the
    * process (and the e2e jest run) hangs on close.
    */
   async onModuleDestroy(): Promise<void> {
@@ -244,9 +244,9 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Terminate the local BGE-M3 worker_thread and park the primary
+   * Kill the local BGE-M3 model process and park the primary
    * (the model host, after MODEL_IDLE_UNLOAD_MS_EMBED of no calls). ORT
-   * never shrinks its arena, so only ending the thread returns the memory.
+   * never shrinks its arena, so only ending the process returns the memory.
    * A no-op for any other primary.
    */
   async unloadPrimary(): Promise<void> {
@@ -810,7 +810,7 @@ export class EmbedderService implements OnModuleInit, OnModuleDestroy {
       // self-hosted deployment never phones out unless it is told to.
       remote: this.buildRemoteBgeM3(space.dim),
       concurrency: parseInt(this.configService.get<string>('BGE_M3_CONCURRENCY', '4'), 10),
-      // Inference runs in a worker_thread unless BGE_M3_WORKER=0. It
+      // Inference runs in a model process unless BGE_M3_WORKER=0. It
       // shipped opt-in ("tests assume in-thread") while every document
       // said default-on, and production ran the in-thread path for
       // months: on its 2-vCPU host a 1024-dim embed costs hundreds of

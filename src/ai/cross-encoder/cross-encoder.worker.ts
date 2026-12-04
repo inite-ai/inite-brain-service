@@ -1,5 +1,7 @@
 /**
- * Worker thread that owns the local cross-encoder model.
+ * The child process that owns the local cross-encoder model.
+ * It ran as a worker_thread until 04.12.2026; see src/ai/model-process.ts
+ * for why a model now gets a process of its own (spawnModelProcess).
  *
  * Why a dedicated worker: @xenova/transformers runs ONNX inference (WASM or
  * native) on the main thread by default. The reranker model
@@ -21,7 +23,7 @@
  * Protocol: parent posts `{ id, kind, payload }`; worker replies with
  * `{ id, ok, result | error }`. id demuxes concurrent requests.
  */
-import { parentPort } from 'node:worker_threads';
+import { modelPort } from '../model-port';
 import { scorePairs, type PairScorer } from './score-pairs';
 
 interface WorkerConfig {
@@ -39,8 +41,9 @@ type Inbound =
 type Outbound =
   { id: number; ok: true; result: unknown } | { id: number; ok: false; error: string };
 
-if (!parentPort) {
-  throw new Error('cross-encoder.worker must be run as a worker_thread');
+const port = modelPort();
+if (!port) {
+  throw new Error('cross-encoder.worker must be run as a model process (spawnModelProcess)');
 }
 
 let scorer: PairScorer | null = null;
@@ -49,7 +52,7 @@ let warmupPromise: Promise<void> | null = null;
 let queue: Promise<void> = Promise.resolve();
 
 function reply(msg: Outbound): void {
-  parentPort!.postMessage(msg);
+  port!.postMessage(msg);
 }
 
 async function warmup(cfg: WorkerConfig): Promise<void> {
@@ -113,7 +116,7 @@ const handle = async (msg: Inbound): Promise<void> => {
 // handle() already reports business failures to the parent via reply();
 // the .catch guards only a catastrophic reply()/port failure from becoming
 // an unhandledRejection and from wedging the queue.
-parentPort.on('message', (msg: Inbound) => {
+port.onMessage((msg: Inbound) => {
   queue = queue.then(() =>
     handle(msg).catch((err) => {
       console.error(`cross-encoder worker handler crashed: ${(err as Error).message}`);

@@ -18,13 +18,13 @@ import { IntentClassifierService } from './ai/intent-classifier.service';
 import { MetricsService } from './metrics/metrics.service';
 import { MetricsController } from './metrics/metrics.controller';
 
-/** One worker_thread per model: requests beyond this wait their turn on the host. */
+/** One process per model: requests beyond this wait their turn on the host. */
 const SINGLE_THREAD_CONCURRENCY = 2;
 
 /**
  * The model host — PROCESS_ROLE=models (main.ts boots this instead of
- * AppModule). Every local ONNX model, each in its own worker_thread as
- * before, warmed once per host and served to the api/worker processes
+ * AppModule). Every local ONNX model, each in its own process
+ * (src/ai/model-process.ts), warmed once per host and served to the api/worker processes
  * over internal HTTP; those processes set MODEL_SERVICE_URL and load none.
  *
  * Deliberately small: no tenant database (only the boot-time settings

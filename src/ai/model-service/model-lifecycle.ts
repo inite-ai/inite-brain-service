@@ -41,7 +41,7 @@ export interface LifecycleOptions {
  * limit (memory.peak AT the limit) while traffic was mostly idle: four
  * ORT sessions resident around the clock for a few calls an hour. ORT
  * arenas never shrink while a session lives, so the only way to give the
- * memory back is to end the model's worker_thread — which is what
+ * memory back is to end the model's process — which is what
  * `unload()` asks the service to do after `idleUnloadMs` without a call.
  *
  * States (model-service.protocol.ts ModelState): `warm`, `cold` (not
