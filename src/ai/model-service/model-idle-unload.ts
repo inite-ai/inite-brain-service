@@ -24,7 +24,7 @@ const SETTINGS: Record<ModelKind, { key: string; defaultMs: number }> = {
 
 /**
  * MODEL_IDLE_UNLOAD_MS_<KIND>: how long the model host keeps a model with
- * no calls before it ends the model's worker_thread (model-lifecycle.ts).
+ * no calls before it ends the model's process (model-lifecycle.ts).
  * Read only on PROCESS_ROLE=models; a process with in-process models
  * never unloads. A value that is not a non-negative integer falls back to
  * the default rather than meaning "never" by accident. A value past what

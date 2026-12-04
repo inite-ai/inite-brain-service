@@ -56,7 +56,7 @@ function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
  *
  * Why a separate process. On 2026-11-29 the api/worker split made two
  * processes each load every local ONNX model (BGE-M3, NLI, NER, the
- * cross-encoder), each in its own worker_thread with its own ORT session:
+ * cross-encoder), each in its own runtime with its own ORT session:
  * the worker crash-looped on its memory limit while warming models it
  * mostly never called, and the deploy failed. With MODEL_SERVICE_URL set
  * the models load ONCE per host, in the model host, and this process

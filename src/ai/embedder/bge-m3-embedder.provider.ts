@@ -1,5 +1,4 @@
 import { Logger } from '@nestjs/common';
-import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Semaphore } from '../../common/semaphore';
@@ -8,6 +7,7 @@ import { providerIdOf, type EmbeddingSpaceConfig } from './embedding-space';
 import { applyTransformersCacheDir } from '../transformers-cache';
 import type { RemoteBgeM3 } from './bge-m3-remote';
 import { recordProviderFailure, recordProviderSuccess } from '../provider-health';
+import { spawnModelProcess, type InferenceWorker } from '../model-process';
 
 /** The remote runtime's id in the provider-health record (#945). */
 const REMOTE_SOURCE = { capability: 'embed', source: 'remote-bge-m3' } as const;
@@ -19,16 +19,6 @@ export interface FeatureExtractionPipeline {
   ): Promise<{ data: Float32Array | number[] }>;
 }
 
-/** The slice of `worker_threads.Worker` the provider drives; a test seam
- *  can hand in a fake with the same members. */
-export interface InferenceWorker {
-  on(event: 'message', listener: (value: unknown) => void): unknown;
-  on(event: 'error', listener: (err: Error) => void): unknown;
-  on(event: 'exit', listener: (code: number) => void): unknown;
-  postMessage(value: unknown): void;
-  terminate(): Promise<unknown>;
-}
-
 export interface BgeM3EmbedderConfig {
   /** The DECLARED space (EMBEDDING_SPACES['bge-m3']) — model id and width
    *  arrive together and are not separately configurable. Truncating the
@@ -37,7 +27,7 @@ export interface BgeM3EmbedderConfig {
   space: EmbeddingSpaceConfig;
   concurrency: number;
   /**
-   * When true (default), inference runs in a worker_thread so each
+   * When true (default), inference runs in a model process (spawnModelProcess) so each
    * embed doesn't block the main event loop. Disable for tests or
    * single-threaded benchmarks via BGE_M3_WORKER=0.
    */
@@ -67,8 +57,8 @@ export interface BgeM3EmbedderConfig {
  * BGE-M3 embedding provider — multilingual dense embeddings via
  * `@xenova/transformers` (arXiv:2402.03216, 2024).
  *
- * Default runtime: a dedicated `worker_thread` owns the model and
- * receives `embed` / `embedMany` RPCs over postMessage. The main
+ * Default runtime: a dedicated child process (spawnModelProcess, ../model-process.ts)
+ * owns the model and receives `embed` / `embedMany` RPCs over IPC. The main
  * thread serves HTTP without ONNX inference (WASM or native) stealing
  * CPU. Why this matters: a 1024-dim embed burns 20-200ms; with BGE
  * concurrency = 4 and main-thread inference, the event loop pauses
@@ -124,7 +114,7 @@ export class BgeM3EmbedderProvider implements EmbedderProvider {
     // construct the provider directly and rely on the in-thread path
     // via setPipelineForTesting().
     this.useWorker = cfg.useWorker === true;
-    this.createWorker = cfg.createWorker ?? ((workerPath) => new Worker(workerPath));
+    this.createWorker = cfg.createWorker ?? spawnModelProcess;
     this.remote = cfg.remote;
     this.remoteCooldownMs = cfg.remoteCooldownMs ?? REMOTE_COOLDOWN_MS;
     this.loadPipeline =
@@ -296,8 +286,8 @@ export class BgeM3EmbedderProvider implements EmbedderProvider {
   }
 
   /**
-   * Terminate the inference worker thread. A `worker_threads.Worker`
-   * keeps the event loop alive until terminated, so the owning
+   * Kill the model process. A live child keeps the event loop alive
+   * until killed, so the owning
    * EmbedderService must call this on shutdown (otherwise the process —
    * and the e2e jest run — hangs). Idempotent.
    */

@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { Worker } from 'node:worker_threads';
+import { spawnModelProcess, type InferenceWorker } from '../model-process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { applyTransformersCacheDir } from '../transformers-cache';
@@ -64,7 +64,7 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
   private scorer: PairScorer | null = null;
 
   // Worker runtime
-  private worker: Worker | null = null;
+  private worker: InferenceWorker | null = null;
   private workerReady = false;
   private nextReqId = 1;
   private readonly pending = new Map<
@@ -140,7 +140,7 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
   }
 
   /**
-   * Terminate the inference worker thread. A worker_threads.Worker keeps the
+   * Kill the model process (spawnModelProcess). A live one keeps the
    * event loop alive until terminated, so the owner (CrossEncoderService)
    * must call this on shutdown. Idempotent.
    */
@@ -180,7 +180,7 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
 
   private async warmupWorker(): Promise<void> {
     // Re-warmup after a score-RPC timeout must not orphan the previous
-    // worker: an un-terminated worker_threads.Worker keeps its message
+    // worker: an unkilled model process keeps its message
     // listener (and the ~300 MB loaded model) alive for the process
     // lifetime — one leaked worker per timeout incident. Tear the old
     // one down before spawning its replacement.
@@ -191,7 +191,7 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
       await stale.terminate().catch(() => undefined);
     }
     const workerPath = this.resolveWorkerPath();
-    const w = new Worker(workerPath);
+    const w = spawnModelProcess(workerPath);
     this.worker = w;
     // Every listener checks it still speaks for the CURRENT worker:
     // terminate() and a re-warmup both null/replace `this.worker` before
