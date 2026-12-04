@@ -14,6 +14,19 @@ export interface InferenceWorker {
 }
 
 /**
+ * A model process, plus whether it keeps the parent's event loop alive:
+ * `unref` while idle (an idle model never holds a process open), `ref`
+ * while a call runs (a script awaiting the answer is not exited under it).
+ * The members of `worker_threads.Worker` ParseThread drives.
+ */
+export interface ModelProcessHandle extends InferenceWorker {
+  /** Settles with the exit code; a signal (SIGKILL) reads as 1. */
+  terminate(): Promise<number>;
+  ref(): void;
+  unref(): void;
+}
+
+/**
  * Start a local model (bge-m3, NLI, NER, cross-encoder) in its own child
  * process, not a worker_thread.
  *
@@ -38,7 +51,7 @@ export interface InferenceWorker {
  * port. The child exits when the channel closes (model-port.ts), so a
  * model never outlives the process that owns it.
  */
-export function spawnModelProcess(scriptPath: string): InferenceWorker {
+export function spawnModelProcess(scriptPath: string): ModelProcessHandle {
   const child = fork(scriptPath, [], {
     serialization: 'advanced',
     execArgv: process.execArgv.filter((a) => !a.startsWith('--inspect')),
@@ -46,7 +59,7 @@ export function spawnModelProcess(scriptPath: string): InferenceWorker {
   return new ModelProcess(child);
 }
 
-class ModelProcess implements InferenceWorker {
+class ModelProcess implements ModelProcessHandle {
   constructor(private readonly child: ChildProcess) {}
 
   on(event: 'message', listener: (value: unknown) => void): this;
@@ -75,6 +88,17 @@ class ModelProcess implements InferenceWorker {
     });
   }
 
+  /** The child and its IPC channel both hold the loop; both follow. */
+  ref(): void {
+    this.child.ref();
+    this.child.channel?.ref();
+  }
+
+  unref(): void {
+    this.child.unref();
+    this.child.channel?.unref();
+  }
+
   /** SIGKILL and wait for the exit: the model holds nothing to flush. */
   terminate(): Promise<number> {
     const child = this.child;
@@ -83,6 +107,10 @@ class ModelProcess implements InferenceWorker {
     }
     return new Promise((resolve) => {
       child.once('exit', (code) => resolve(code ?? 1));
+      // An unref'd child's exit does not hold the loop: without this a
+      // shutdown awaiting terminate() could find the loop empty and end
+      // the process before the hooks after it ran.
+      child.ref();
       child.kill('SIGKILL');
     });
   }
