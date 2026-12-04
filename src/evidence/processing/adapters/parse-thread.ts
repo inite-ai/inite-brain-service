@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { Worker, type Transferable } from 'node:worker_threads';
+import { spawnModelProcess } from '../../../ai/model-process';
 
 /**
  * The slice of `worker_threads.Worker` the host drives — a test seam, so a
@@ -21,6 +22,18 @@ export interface ParseThreadOptions {
   modulePath: string;
   /** Names the work in a deadline failure ("PDF parse exceeded …"). */
   label: string;
+  /**
+   * `thread` (default): a worker_thread, buffers transferred. `process`: a
+   * forked process (spawnModelProcess), for a decode that loads
+   * onnxruntime-node. That binding registers once per process, so after a
+   * deadline terminated the thread that loaded it, every later load in the
+   * same process failed with "Module did not self-register" (Linux; the
+   * model host hit it on 04.12.2026). A process ends with its address
+   * space and the next fork loads the binding clean. Messages to a
+   * process are copied, never transferred: pass large inputs some other
+   * way (the ASR adapter writes its samples to a file).
+   */
+  isolation?: 'thread' | 'process';
   /** Replaces `new Worker(path)`; tests only. */
   spawn?: (runnerPath: string) => ParseWorker;
 }
@@ -44,14 +57,20 @@ export function resolveModule(dir: string, base: string): string {
  * (a pooled Buffer's ArrayBuffer is shared with unrelated Buffers).
  */
 export function transferOf(view: ArrayBufferView): ArrayBuffer[] {
-  return view.buffer instanceof ArrayBuffer ? [view.buffer] : [];
+  // The tag, not `instanceof`: a view built in another realm (a vm
+  // context, jest) owns an ArrayBuffer this realm's constructor does not
+  // recognise. A SharedArrayBuffer cannot be transferred and is excluded.
+  const buf = view.buffer;
+  return Object.prototype.toString.call(buf) === '[object ArrayBuffer]' ? [buf as ArrayBuffer] : [];
 }
 
 const RUNNER_PATH = resolveModule(join(__dirname, '..', '..', '..', 'jobs'), 'job-worker-runner');
 
 /**
  * One dedicated worker thread for one kind of untrusted-bytes decode
- * (#1005): the PDF parse, the Whisper transcription.
+ * (#1005): the PDF parse, the Whisper transcription. With `isolation:
+ * 'process'` (Whisper, which loads onnxruntime-node) it is a forked
+ * process instead, with the same envelope, deadline and lifecycle.
  *
  * WHY A THREAD AND NOT `withDeadline`. A deadline raced on the main thread
  * only works if the work yields. pdf2json steps pages with
@@ -124,16 +143,19 @@ export class ParseThread {
       }, limits.deadlineMs);
       this.inFlight = { id, resolve, reject, timer };
       w.ref();
-      w.postMessage(
-        { id, kind: 'run', modulePath: this.opts.modulePath, input },
-        limits.transfer ?? [],
-      );
+      const msg = { id, kind: 'run', modulePath: this.opts.modulePath, input };
+      if (this.opts.isolation === 'process') w.postMessage(msg);
+      else w.postMessage(msg, limits.transfer ?? []);
     });
   }
 
   private ensureWorker(): ParseWorker {
     if (this.worker) return this.worker;
-    const w = this.opts.spawn ? this.opts.spawn(RUNNER_PATH) : new Worker(RUNNER_PATH);
+    const w = this.opts.spawn
+      ? this.opts.spawn(RUNNER_PATH)
+      : this.opts.isolation === 'process'
+        ? spawnModelProcess(RUNNER_PATH)
+        : new Worker(RUNNER_PATH);
     // Every listener is scoped to ITS thread: a terminated thread's late
     // 'exit' must not tear down the one that replaced it.
     w.on('message', (raw) => this.onMessage(w, raw));

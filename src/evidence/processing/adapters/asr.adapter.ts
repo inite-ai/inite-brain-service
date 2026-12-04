@@ -1,4 +1,7 @@
 import { Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   evidenceAsrEnabled,
   evidenceAsrModel,
@@ -59,11 +62,21 @@ export function setTranscriberForTesting(t: Transcriber | undefined): void {
  * memory through the evidence → document bridge (asr carries words).
  * Empty speech fails the run rather than storing nothing as a reading.
  *
- * OFF THE EVENT LOOP (#1005). Whisper runs in this adapter's own worker
- * thread (asr.worker-job.ts via ParseThread), loaded there once and kept;
- * the samples are transferred, not copied. The deadline terminates that
- * thread — a CPU-bound decode on the main thread could not be stopped at
- * all, only abandoned while it kept the loop.
+ * OFF THE EVENT LOOP (#1005). Whisper runs in this adapter's own child
+ * process (asr.worker-job.ts via ParseThread, `isolation: 'process'`),
+ * loaded there once and kept. The deadline kills that process: a
+ * CPU-bound decode on the main thread could not be stopped at all, only
+ * abandoned while it kept the loop.
+ *
+ * A PROCESS, NOT A THREAD. Until 04.12.2026 this was a worker_thread.
+ * onnxruntime-node 1.14 registers its binding once per process, so once a
+ * deadline had terminated the thread that loaded Whisper, every later
+ * recording in that worker failed with "Module did not self-register"
+ * (Linux; the same failure took the model host's embedder down, see
+ * src/ai/model-process.ts). A process copies its messages instead of
+ * taking a transfer, and a two-hour recording is ~460 MB of samples: they
+ * go to the process through a private temp file instead, written, then
+ * released here, so the peak stays one copy as it was with the transfer.
  */
 @Injectable()
 export class AsrAdapter implements ProcessorAdapter, OnApplicationShutdown {
@@ -73,6 +86,7 @@ export class AsrAdapter implements ProcessorAdapter, OnApplicationShutdown {
   private readonly thread = new ParseThread({
     modulePath: resolveModule(__dirname, 'asr.worker-job'),
     label: 'speech recognition',
+    isolation: 'process',
   });
 
   async onApplicationShutdown(): Promise<void> {
@@ -121,22 +135,40 @@ export class AsrAdapter implements ProcessorAdapter, OnApplicationShutdown {
     return outputs;
   }
 
-  /** Whisper in the ASR thread; `samples` is transferred and unusable after. */
+  /**
+   * Whisper in the ASR process. `samples` goes by a private temp file
+   * (removed when the call settles, deadline included) and is released
+   * here once written: unusable after, as it was when transferred.
+   */
   private async transcribe(
     samples: Float32Array,
     opts: { language: string | undefined; deadlineMs: number },
   ): Promise<AsrChunk[]> {
-    const { chunks } = await this.thread.run<{ chunks: AsrChunk[] }>(
-      {
-        samples,
-        model: evidenceAsrModel(),
-        language: opts.language,
-        chunkS: CHUNK_S,
-        strideS: STRIDE_S,
-      },
-      { deadlineMs: opts.deadlineMs, transfer: transferOf(samples) },
-    );
-    return chunks;
+    const dir = await mkdtemp(join(tmpdir(), 'brain-asr-'));
+    try {
+      const samplesPath = join(dir, 'samples.f32');
+      await writeFile(
+        samplesPath,
+        new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength),
+        { mode: 0o600 },
+      );
+      const sampleCount = samples.length;
+      release(samples);
+      const { chunks } = await this.thread.run<{ chunks: AsrChunk[] }>(
+        {
+          samplesPath,
+          sampleCount,
+          model: evidenceAsrModel(),
+          language: opts.language,
+          chunkS: CHUNK_S,
+          strideS: STRIDE_S,
+        },
+        { deadlineMs: opts.deadlineMs },
+      );
+      return chunks;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
 }
 
@@ -164,6 +196,15 @@ export function windows(
   return [...byWindow.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([, w]) => ({ startMs: w.startMs, endMs: w.endMs, text: w.texts.join(' ') }));
+}
+
+/**
+ * Give the samples' memory back now rather than at the caller's return: a
+ * transfer into a discarded clone detaches the buffer (only one the view
+ * owns outright, transferOf's rule).
+ */
+function release(view: ArrayBufferView): void {
+  for (const buf of transferOf(view)) structuredClone(buf, { transfer: [buf] });
 }
 
 function clock(ms: number): string {
