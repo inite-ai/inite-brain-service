@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.3](https://github.com/inite-ai/inite-brain-service/compare/v2.15.2...v2.15.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **models:** a model unloaded for idling loads again, each in a process of its own ([#1049](https://github.com/inite-ai/inite-brain-service/issues/1049)) ([ce8a1fc](https://github.com/inite-ai/inite-brain-service/commit/ce8a1fcfa946e669bdebad4d44b4bcc058a9cc2f))
+
 ## [2.15.2](https://github.com/inite-ai/inite-brain-service/compare/v2.15.1...v2.15.2) (2026-12-03)
 
 
