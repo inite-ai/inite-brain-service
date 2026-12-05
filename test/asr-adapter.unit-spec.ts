@@ -136,8 +136,33 @@ describe('the transcription thread module (#1005)', () => {
     });
     try {
       await expect(thread.run({ samples: [0, 1] }, { deadlineMs: 10_000 })).rejects.toThrow(
-        /needs \{ samples, model, chunkS, strideS \}/,
+        /needs \{ samples \| samplesPath \+ sampleCount, model, chunkS, strideS \}/,
       );
+    } finally {
+      await thread.close();
+    }
+  });
+
+  it('in a forked process, refuses a samples file of the wrong length before loading a model', async () => {
+    const thread = new ParseThread({
+      modulePath: join(__dirname, '../src/evidence/processing/adapters/asr.worker-job.ts'),
+      label: 'speech recognition',
+      isolation: 'process',
+    });
+    try {
+      // identity.onnx is 72 bytes: not the 8 two samples take.
+      await expect(
+        thread.run(
+          {
+            samplesPath: join(__dirname, 'fixtures', 'identity.onnx'),
+            sampleCount: 2,
+            model: 'Xenova/whisper-tiny',
+            chunkS: 30,
+            strideS: 5,
+          },
+          { deadlineMs: 10_000 },
+        ),
+      ).rejects.toThrow('samples file holds 72 bytes, expected 8');
     } finally {
       await thread.close();
     }
