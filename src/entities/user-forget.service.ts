@@ -10,6 +10,7 @@ import {
   type QueryHandle,
 } from '../documents/document-purge.util';
 import { recordUserTombstone } from '../common/user-tombstone';
+import { experienceOwnerCondition } from '../auth/experience-scope';
 
 /**
  * UserForgetService — GDPR erasure for a per-user memory scope
@@ -88,6 +89,11 @@ export interface UserForgetResult {
    * text. Those on the user's own entities or from the user's documents.
    */
   deadLettersDeleted: number;
+  /**
+   * Experience memory (0205, #1059): the user's agent_experience rows and
+   * every strategy_memory row stamped with them (their client strategies).
+   */
+  experienceRowsDeleted: number;
 }
 
 @Injectable()
@@ -378,6 +384,7 @@ export class UserForgetService {
       );
 
       const { memoryFilesDeleted, accountRowsDeleted } = await this.eraseUserRows(db, userId);
+      const experienceRowsDeleted = await this.eraseExperience(db, userId);
 
       // Purge the materialised audit mirror (same contract as entity
       // forget): recordId is the full `table:id` string. The changefeed
@@ -411,12 +418,14 @@ export class UserForgetService {
         memoryFilesDeleted,
         accountRowsDeleted,
         deadLettersDeleted,
+        experienceRowsDeleted,
       };
       this.logger.log(
         `user forget ${companyId}/${userId}: facts=${result.factsDeleted} entities=${result.entitiesDeleted} edges=${result.edgesDeleted} audit=${result.auditEventsDeleted} beliefs=${result.beliefsDeleted} ` +
           `evidenceAssets=${result.evidenceAssetsDeleted} evidenceFragments=${result.evidenceFragmentsDeleted} representations=${result.representationsDeleted} evidenceGrants=${result.evidenceGrantsDeleted} ` +
           `docs=${result.purgedSourceDocs} chunks=${result.purgedSourceChunks} candidates=${result.purgedCandidates} indexerRuns=${result.purgedIndexerRuns} ` +
-          `memoryFiles=${result.memoryFilesDeleted} accountRows=${result.accountRowsDeleted} deadLetters=${result.deadLettersDeleted}`,
+          `memoryFiles=${result.memoryFilesDeleted} accountRows=${result.accountRowsDeleted} deadLetters=${result.deadLettersDeleted} ` +
+          `experience=${result.experienceRowsDeleted}`,
       );
       return result;
     });
@@ -553,6 +562,26 @@ export class UserForgetService {
     if (memoryFiles.length > 0) await db.query(`DELETE $ids`, { ids: memoryFiles });
     if (account.length > 0) await db.query(`DELETE $ids`, { ids: account });
     return { memoryFilesDeleted: memoryFiles.length, accountRowsDeleted: account.length };
+  }
+
+  /**
+   * Experience memory (0205, #1059): the tasks the user's agents recorded
+   * (agent_experience, run rows included: forget is run-blind) and the
+   * strategies distilled for them (strategy_memory rows stamped with the
+   * user; admin rows carry no user and tenant-shared client rows were
+   * distilled only from experiences shared at write time). Select ids,
+   * then DELETE by id: the 3.2.4 planner rule this cascade keeps everywhere.
+   */
+  private async eraseExperience(db: QueryHandle, userId: string): Promise<number> {
+    const own = experienceOwnerCondition('u');
+    const [experiences, strategies] = await db.query<[unknown[], unknown[]]>(
+      `SELECT VALUE id FROM agent_experience WHERE ${own};
+       SELECT VALUE id FROM strategy_memory WHERE ${own};`,
+      { u: userId },
+    );
+    const ids = [...(experiences ?? []), ...(strategies ?? [])];
+    if (ids.length > 0) await db.query(`DELETE $ids`, { ids });
+    return ids.length;
   }
 
   /**

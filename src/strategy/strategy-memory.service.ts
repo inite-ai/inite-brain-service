@@ -12,6 +12,7 @@ import {
   type VerifiedOutcome,
 } from './trajectory-digest';
 import { isoString } from '../common/surreal-date';
+import { inwardStrategyFence } from '../auth/experience-scope';
 
 /**
  * StrategyMemoryService — the ReasoningBank-shape strategy store
@@ -196,6 +197,16 @@ interface RawStrategyRow {
   outcomeEvidenceVerified?: unknown;
 }
 
+/**
+ * Every statement here is Brain's own (inward) lane or its admin surface,
+ * so each one reads admin-authored rows only. Client rows (0205, #1059:
+ * `source = 'client'`, distilled per user and agent role) are personal
+ * memory with their own fenced reader; they never reach the synthesize
+ * prompt, the admin list, the distiller's merge neighbours or the sweep.
+ * Every row before 0205 passes, so these reads are unchanged.
+ */
+const INWARD = inwardStrategyFence().clause;
+
 const STRATEGY_ROW_FIELDS =
   'id, companyId, title, situation, strategy, polarity, status, ' +
   'evidence, scope, createdAt, updatedAt, supersedesId';
@@ -359,8 +370,8 @@ export class StrategyMemoryService {
   ): Promise<StrategyItem[]> {
     return this.surreal.withCompany(companyId, async (db) => {
       const filter = args.status
-        ? 'WHERE companyId = $companyId AND status = $status'
-        : 'WHERE companyId = $companyId';
+        ? `WHERE companyId = $companyId AND ${INWARD} AND status = $status`
+        : `WHERE companyId = $companyId AND ${INWARD}`;
       const [rows] = await db.query<RawStrategyRow[][]>(
         `SELECT ${STRATEGY_ROW_FIELDS}
            FROM strategy_memory
@@ -388,7 +399,7 @@ export class StrategyMemoryService {
       const [rows] = await db.query<RawStrategyRow[][]>(
         `UPDATE type::record('strategy_memory', $tail)
            SET status = $status, updatedAt = time::now()
-           WHERE companyId = $companyId
+           WHERE companyId = $companyId AND ${INWARD}
            RETURN AFTER`,
         { tail, status, companyId },
       );
@@ -408,7 +419,7 @@ export class StrategyMemoryService {
           await db.query(
             `UPDATE type::record('strategy_memory', $supTail)
                SET status = 'deprecated', updatedAt = time::now()
-               WHERE companyId = $companyId AND status = 'active'`,
+               WHERE companyId = $companyId AND ${INWARD} AND status = 'active'`,
             { supTail: idTail(item.supersedesId), companyId },
           );
           this.logger.log(
@@ -454,7 +465,7 @@ export class StrategyMemoryService {
       const [rows] = await db.query<RawStrategyRow[][]>(
         `UPDATE type::record('strategy_memory', $tail)
            SET ${sets}
-           WHERE companyId = $companyId
+           WHERE companyId = $companyId AND ${INWARD}
            RETURN AFTER`,
         {
           tail,
@@ -525,6 +536,7 @@ export class StrategyMemoryService {
         `SELECT ${projection}, ${cosineSimilaritySql('embedding', '$q')} AS sim
            FROM strategy_memory
            WHERE companyId = $companyId
+             AND ${INWARD}
              AND status INSIDE $statuses
              AND embedding != NONE
            ORDER BY sim DESC
@@ -557,6 +569,7 @@ export class StrategyMemoryService {
         `SELECT ${STRATEGY_ROW_FIELDS}
            FROM strategy_memory
            WHERE companyId = $companyId
+             AND ${INWARD}
              AND status INSIDE ['candidate', 'active']`,
         { companyId },
       );
