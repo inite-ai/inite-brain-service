@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.18.0](https://github.com/inite-ai/inite-brain-service/compare/v2.17.0...v2.18.0) (2026-12-06)
+
+
+### Features
+
+* **experience:** client agents' experience rows have a schema, are fenced from Brain's own strategy lane and other users, and are erased with the user ([#1075](https://github.com/inite-ai/inite-brain-service/issues/1075)) ([0f333bf](https://github.com/inite-ai/inite-brain-service/commit/0f333bf65fe43f48027d68d7ecba305ffdbed108))
+* **runs:** subagents of one orchestrated job keep private and shared working memory, promoted into durable memory only as a copy ([#1070](https://github.com/inite-ai/inite-brain-service/issues/1070)) ([b931ff3](https://github.com/inite-ai/inite-brain-service/commit/b931ff358fe08a78da33db8bc413173d3fa78c5b))
+
+
+### Bug Fixes
+
+* **forget:** user forget erases the user's orchestration runs, and the coverage gate sees aligned field definitions ([#1077](https://github.com/inite-ai/inite-brain-service/issues/1077)) ([0136622](https://github.com/inite-ai/inite-brain-service/commit/01366229e562f300d5544517f0edd706a23da15d))
+
+
+### Performance Improvements
+
+* **dreams:** fact resolution judges 6 candidates per fact, not 10, keeping 99% of what it finds ([#1073](https://github.com/inite-ai/inite-brain-service/issues/1073)) ([cd54901](https://github.com/inite-ai/inite-brain-service/commit/cd54901f8ed5f964a1b53bbb7fbf33df1106e5c3))
+
 ## [2.17.0](https://github.com/inite-ai/inite-brain-service/compare/v2.16.0...v2.17.0) (2026-12-06)
 
 
