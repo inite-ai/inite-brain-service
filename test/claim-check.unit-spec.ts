@@ -141,3 +141,56 @@ describe('checkClaims', () => {
     expect(r.removed).toEqual([]);
   });
 });
+
+describe("a sentence that repeats the cited fact's date", () => {
+  // The nightly quality eval's declines: the generator was shown
+  // "(as of 2026-12-04)" on the fact line and repeated it; the premise
+  // lacked the date, so the number check removed a correct sentence.
+  const offer: CitedFact = {
+    canonicalName: 'Anya Kovac',
+    predicate: 'interacted_with',
+    object: 'submitted an offer of €710k on 14 Birch Lane',
+    validFrom: '2026-12-04T10:00:00.000Z',
+  };
+  const order: CitedFact = {
+    canonicalName: 'Maya Tanaka',
+    predicate: 'interacted_with',
+    object: 'placed order #4101 for headphones',
+    validFrom: '2026-12-03T00:00:00.000Z',
+  };
+  const quietNli: NliPort = async (_p, h) => h.map(() => 'neutral' as const);
+  const check = (answer: string, fact: CitedFact) =>
+    checkClaims(answer, (t) => (t === 'f1' ? fact : undefined), quietNli);
+
+  it.each([
+    'Anya Kovac submitted an offer of €710k on 14 Birch Lane (as of 2026-12-04) [f1].',
+    'On December 4, 2026, Anya Kovac submitted an offer of €710k on 14 Birch Lane [f1].',
+    'On 2026-12-04 Anya Kovac submitted an offer of €710k on 14 Birch Lane [f1].',
+  ])('stands: %s', async (answer) => {
+    expect((await check(answer, offer)).removed).toEqual([]);
+  });
+
+  it('an order dated as shown stands', async () => {
+    const r = await check(
+      'On 2026-12-03 Maya Tanaka placed order #4101 for headphones [f1].',
+      order,
+    );
+    expect(r.removed).toEqual([]);
+  });
+
+  it('a misread figure is still removed', async () => {
+    const r = await check('Anya Kovac submitted an offer of €760k on 14 Birch Lane [f1].', offer);
+    expect(r.removed).toHaveLength(1);
+  });
+
+  it('a date the fact does not carry is still a number clash', async () => {
+    const r = await check('On 2025-03-09 Anya Kovac submitted an offer of €710k [f1].', offer);
+    expect(r.removed).toHaveLength(1);
+  });
+
+  it('an undated fact keeps the old premise (no date to repeat)', async () => {
+    const undated: CitedFact = { ...offer, validFrom: undefined };
+    const r = await check('Anya Kovac submitted an offer of €710k on 14 Birch Lane [f1].', undated);
+    expect(r.removed).toEqual([]);
+  });
+});

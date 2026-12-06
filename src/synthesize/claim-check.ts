@@ -30,7 +30,7 @@
  */
 import type { NliLabel } from '../ai/nli-entailment';
 import { numberClash } from '../ai/extractor-internals/value-entailment';
-import { parseFactHandle, type Citation } from './fact-index';
+import { parseFactHandle, toValidityDate, type Citation } from './fact-index';
 
 /** One sentence of an answer, with the handles it cites. */
 interface AnswerSentence {
@@ -151,15 +151,23 @@ function claimStands(label: NliLabel | undefined): boolean {
 }
 
 /** The stored fact a citation names, as the check reads it. */
-export type CitedFact = Pick<Citation, 'canonicalName' | 'predicate' | 'object'>;
+export type CitedFact = Pick<Citation, 'canonicalName' | 'predicate' | 'object'> &
+  Partial<Pick<Citation, 'validFrom'>>;
 
 /**
  * A cited fact as one NLI premise: the line the generator was shown
- * (fact-index.ts, `name — predicate: object`) with the predicate's
- * underscores read as the words they join.
+ * (fact-index.ts, `name — predicate: object (as of YYYY-MM-DD)`) with the
+ * predicate's underscores read as the words they join. The date is part of
+ * it because the generator was shown it: without it, a correct sentence
+ * that repeats the fact's date ("on 2026-12-04", "On December 4, 2026")
+ * failed the number check on digits the premise lacked, and the nightly
+ * quality eval served "I don't have that in my memory." for questions whose
+ * answering fact had been retrieved (#1061 measured it).
  */
 function claimPremise(fact: CitedFact): string {
-  return `${fact.canonicalName} — ${fact.predicate.replace(/_/gu, ' ')}: ${fact.object}`;
+  const date = toValidityDate(fact.validFrom);
+  const asOf = date ? ` (as of ${date})` : '';
+  return `${fact.canonicalName} — ${fact.predicate.replace(/_/gu, ' ')}: ${fact.object}${asOf}`;
 }
 
 /** The three-way NLI labels of hypotheses under one premise; undefined when no model can answer. */
