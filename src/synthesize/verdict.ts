@@ -1,8 +1,13 @@
 import type { SearchHit } from '../search/search.service';
 import type { RetrievalProfile } from '../search/retrieval-profile';
 import type { MetricsService } from '../metrics/metrics.service';
+import type { AbstainPath } from '../metrics/synthesize-outcome';
 import type { SynthesisGuardrails } from './dto/synthesize.dto';
-import { buildDecisionLog, type DecisionLogEntry } from './decision-log';
+import {
+  buildDecisionLog,
+  type AbstainDecisionLogEntry,
+  type DecisionLogEntry,
+} from './decision-log';
 import { assessMemoryCoverage, NOT_IN_MEMORY_ANSWER } from './abstention';
 import { attachDecisionLog } from './synthesize.helpers';
 import { modelUnavailableResult } from './model-unavailable';
@@ -97,6 +102,7 @@ export function finalizeVerdict(
     ungroundedOnlySupport,
     evidenceCitations,
     verifierUnavailable,
+    abstainContext,
   }: {
     verdict: 'supported' | 'partial' | 'unsupported';
     questionAnswered?: boolean | undefined;
@@ -144,6 +150,12 @@ export function finalizeVerdict(
      * byte-identical to the matrix below.
      */
     verifierUnavailable?: boolean | undefined;
+    /**
+     * What the generator produced before the gates (abstain diagnostics
+     * only: the metric label and the explain-mode abstain entry). Never
+     * changes which branch runs. Absent ⇒ the entry carries the path alone.
+     */
+    abstainContext?: AbstainContext | undefined;
   },
 ): SynthesizeResult {
   if (verdict !== 'supported' && verifierUnavailable) {
@@ -170,6 +182,7 @@ export function finalizeVerdict(
       evidenceCapabilityUnmet,
       ungroundedOnlySupport,
       evidenceCitations,
+      abstainContext,
     });
   }
   // V9 §4 'verifier' abstention: the verifier's verdict IS the
@@ -179,16 +192,17 @@ export function finalizeVerdict(
   // 'minicheck' arm shares the gate — only the judge differs (local
   // NLI verdict mapped onto supported/unsupported upstream).
   if (guardrails === 'lenient' && (abstention === 'verifier' || abstention === 'minicheck')) {
-    deps.metrics?.countSynthesize('low_coverage');
-    return attachDecisionLog(
-      {
-        answer: NOT_IN_MEMORY_ANSWER,
-        reason: 'low_coverage',
-        citations: [],
-        results,
-      },
+    // A verdict the claim check forced (it removed every sentence, so
+    // the answer arrives empty) is labelled apart from one the verifier
+    // reached on its own — the two have different fixes.
+    const forcedByClaimCheck = (abstainContext?.claimCheckRemoved ?? 0) > 0 && !answer.trim();
+    return notInMemory(deps, {
+      path: forcedByClaimCheck ? 'claim_check' : 'verifier_unsupported',
+      verdict,
+      results,
       decisionLog,
-    );
+      abstainContext,
+    });
   }
   const reason: SynthesisReason = verdict === 'partial' ? 'verifier_partial' : 'verifier_failed';
   deps.metrics?.countSynthesize(reason);
@@ -219,6 +233,7 @@ function serveSupported(
     evidenceCapabilityUnmet,
     ungroundedOnlySupport,
     evidenceCitations,
+    abstainContext,
   }: {
     questionAnswered?: boolean | undefined;
     answer: string;
@@ -232,41 +247,25 @@ function serveSupported(
     evidenceCapabilityUnmet?: boolean | undefined;
     ungroundedOnlySupport?: boolean | undefined;
     evidenceCitations?: EvidenceCitation[] | undefined;
+    abstainContext?: AbstainContext | undefined;
   },
 ): SynthesizeResult {
   {
+    const declined = { verdict: 'supported' as const, results, decisionLog, abstainContext };
     // V10 §5: supported-but-not-answering — the V9 abstention residual
     // (fabrications assembled from real facts pass the grounding
     // audit). Only the topic-coverage audit produces the judgment
     // (undefined otherwise), and only the lenient 'verifier'
     // abstention mode consumes it.
     if (guardrails === 'lenient' && abstention === 'verifier' && questionAnswered === false) {
-      deps.metrics?.countSynthesize('low_coverage');
-      return attachDecisionLog(
-        {
-          answer: NOT_IN_MEMORY_ANSWER,
-          reason: 'low_coverage',
-          citations: [],
-          results,
-        },
-        decisionLog,
-      );
+      return notInMemory(deps, { ...declined, path: 'topic_uncovered' });
     }
     // Part A (FOVEA_PLAUSIBILITY_CHECK): grounding passed but the cited
     // premise is not trustworthy — abstain rather than serve the
     // belief-distorted answer. Absent/false ⇒ byte-identical.
     if (plausibilityDowngrade) {
-      deps.metrics?.countSynthesize('low_coverage');
       deps.metrics?.countPlausibilityDowngrade();
-      return attachDecisionLog(
-        {
-          answer: NOT_IN_MEMORY_ANSWER,
-          reason: 'low_coverage',
-          citations: [],
-          results,
-        },
-        decisionLog,
-      );
+      return notInMemory(deps, { ...declined, path: 'plausibility' });
     }
     // Part C (FOVEA_REQUIRE_CITATIONS): a supported answer with zero
     // citations breaks the citation-bearing promise (audit F2(b)) — abstain
@@ -277,17 +276,8 @@ function serveSupported(
     // record); its scene citations still ship for attribution. Off ⇒
     // byte-identical.
     if (requireCitations && whollyUncited(citations, evidenceCitations)) {
-      deps.metrics?.countSynthesize('low_coverage');
       deps.metrics?.countCitationGuardAbstain();
-      return attachDecisionLog(
-        {
-          answer: NOT_IN_MEMORY_ANSWER,
-          reason: 'low_coverage',
-          citations: [],
-          results,
-        },
-        decisionLog,
-      );
+      return notInMemory(deps, { ...declined, path: 'citation_guard' });
     }
     // Evidence-capability gate (FOVEA_EVIDENCE_CAPABILITY, 0113) — the
     // FOURTH sequential downgrade on the supported serve: a cited fact's
@@ -514,15 +504,69 @@ export function coverageAbstention(
   );
   // The abstain OUTCOME series is unchanged (kept firing on every abstain);
   // the NEW path counter records which sub-condition decided.
+  return notInMemory(deps, {
+    path: adaptive ? 'adaptive' : 'static',
+    results,
+    decisionLog: explain ? buildDecisionLog(results, new Set()) : undefined,
+  });
+}
+
+/** What the generator produced before the gates — the abstain entry's evidence. */
+export interface AbstainContext {
+  /** The generator's answer before the claim check edited it. */
+  generatorAnswer: string;
+  /** Citations that answer resolved to before the claim check. */
+  generatorCitations: number;
+  /** Sentences the claim check removed (0 when it removed none or did not run). */
+  claimCheckRemoved: number;
+}
+
+/**
+ * The one "not in my memory" decline every low_coverage branch returns.
+ * The outcome series keeps its stable 'low_coverage' tag; the path series
+ * names the gate. In explain mode (decisionLog present) a trailing abstain
+ * entry carries the path and the withheld answer; without explain the
+ * response is the same bytes as before the path existed.
+ */
+function notInMemory(
+  deps: VerdictDeps,
+  args: {
+    path: AbstainPath;
+    results: SynthesizeResult['results'];
+    decisionLog: DecisionLogEntry[] | undefined;
+    verdict?: AbstainDecisionLogEntry['verdict'];
+    abstainContext?: AbstainContext | undefined;
+  },
+): SynthesizeResult {
   deps.metrics?.countSynthesize('low_coverage');
-  deps.metrics?.countAbstainPath(adaptive ? 'adaptive' : 'static');
+  deps.metrics?.countAbstainPath(args.path);
   return attachDecisionLog(
     {
       answer: NOT_IN_MEMORY_ANSWER,
       reason: 'low_coverage',
       citations: [],
-      results,
+      results: args.results,
     },
-    explain ? buildDecisionLog(results, new Set()) : undefined,
+    args.decisionLog && [...args.decisionLog, abstainEntry(args)],
   );
+}
+
+function abstainEntry(args: {
+  path: AbstainPath;
+  verdict?: AbstainDecisionLogEntry['verdict'];
+  abstainContext?: AbstainContext | undefined;
+}): AbstainDecisionLogEntry {
+  const ctx = args.abstainContext;
+  return {
+    kind: 'abstain',
+    abstainPath: args.path,
+    ...(args.verdict ? { verdict: args.verdict } : {}),
+    ...(ctx
+      ? {
+          generatorAnswer: ctx.generatorAnswer,
+          generatorCitations: ctx.generatorCitations,
+          claimCheckRemoved: ctx.claimCheckRemoved,
+        }
+      : {}),
+  };
 }

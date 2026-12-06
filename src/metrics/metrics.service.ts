@@ -13,7 +13,7 @@ import { PROCESS_IDENTITY } from '../common/process-identity';
 import { processGauges } from './process-gauges';
 import { modelHostMetrics } from './model-host-metrics';
 import type { CrossEncoderOutcome } from './cross-encoder-outcome';
-import type { SynthesizeOutcome } from './synthesize-outcome';
+import type { AbstainPath, SynthesizeOutcome } from './synthesize-outcome';
 
 /** knowledge_fact.status enum (schema ASSERT) — every value gets a series. */
 export const FACT_STATUSES = [
@@ -604,19 +604,18 @@ export class MetricsService implements OnModuleInit {
     registers: [this.registry],
   });
 
-  // Optics §4.2 (docs/roadmap/fovea-optics-2026-08.md §4.2): which sub-
-  // condition fired the pre-generation memory-coverage ABSTAIN decision —
-  //   adaptive — the calibrated-pre-answer-confidence floor
-  //              (FOVEA_ADAPTIVE_ABSTAIN on with a usable per-class
-  //              pre-answer calibration model)
-  //   static   — the coverage<floor floor (flag off, or no usable model:
-  //              the byte-identical fallback path)
-  // Counted once per abstain decision, alongside the existing
+  // Which gate returned the "not in my memory" decline (reason
+  // low_coverage); the label values are AbstainPath (synthesize-outcome.ts).
+  // Born as Optics §4.2's adaptive-vs-static split of the pre-generation
+  // coverage floor (docs/roadmap/fovea-optics-2026-08.md §4.2), widened to
+  // every low_coverage branch of verdict.ts: five gates share that one wire
+  // reason, and the nightly quality eval could not tell them apart.
+  // Counted once per decline, alongside the existing
   // countSynthesize('low_coverage') outcome tag. A separate metric (not a
   // new outcome value) keeps the synthesize outcome series stable.
   readonly abstainPathCount = new Counter({
     name: 'brain_abstain_path_total',
-    help: 'Coverage-abstain decision path: adaptive (calibrated confidence) vs static (coverage floor)',
+    help: 'Which gate returned the low_coverage decline: static/adaptive coverage floor, verifier_unsupported, claim_check, topic_uncovered, plausibility, citation_guard',
     labelNames: ['path'] as const,
     registers: [this.registry],
   });
@@ -1133,7 +1132,7 @@ export class MetricsService implements OnModuleInit {
     this.fragmentZoomCount.inc({ outcome } as LabelValues<'outcome'>);
   }
 
-  countAbstainPath(path: 'adaptive' | 'static'): void {
+  countAbstainPath(path: AbstainPath): void {
     this.abstainPathCount.inc({ path } as LabelValues<'path'>);
   }
 
