@@ -14,6 +14,7 @@ import { docMaxChars } from '../documents/documents-gate';
 import type { BrainScope } from '../auth/api-key.types';
 import type { MetricsService } from '../metrics/metrics.service';
 import { asStructuredContent } from './structured';
+import { mcpAgentRecorder } from '../ingest/rest-recorder';
 
 export interface WriteToolDeps {
   ingest: IngestService;
@@ -108,7 +109,7 @@ export function registerWriteTools({
 }): void {
   // The recorder names WHICH agent wrote the fact (token act/client_id),
   // not just that "an MCP agent" did — feeds per-agent trust and audits.
-  const recorder = actorId ? `mcp_agent:${actorId}` : 'mcp_agent';
+  const recorder = mcpAgentRecorder(actorId);
   // ── record_fact ────────────────────────────────────────────────
   server.registerTool(
     'record_fact',

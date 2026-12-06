@@ -15,7 +15,7 @@ import { traceArtifact } from '../common/debug-trace';
 import { RETRIEVAL_CONVEYOR } from '../conveyor';
 
 import type { SearchHit } from './search.types';
-import type { EntityBucket, FactRow, NeighbourEdge } from './internals/types';
+import type { EntityBucket, FactRow, FusedRow, NeighbourEdge } from './internals/types';
 import { buildBaseWhere } from './internals/where-builder';
 import { hydrateSurvivors, reattributeMerged } from './internals/identity-merge';
 import { makeRowPolicyFilter } from '../policy/row-filter';
@@ -29,6 +29,13 @@ import {
 } from './internals/neighbours';
 import { expandViaEdges, buildNeighbourMap } from './internals/edge-expansion';
 import { buildEntityExpansionQuery } from './internals/query-expansion';
+import { queryFacets } from './internals/query-structure';
+import {
+  emptyFacetPlan,
+  isFacetBest,
+  markFacetBest,
+  mergeFacetPass,
+} from './internals/facet-coverage';
 import { parseQueryTimeRange } from './internals/time-range';
 import { applyPprPrior } from './internals/ppr';
 import { shouldSkipRerankByMargin } from './internals/rerank-skip';
@@ -472,6 +479,8 @@ export class SearchService {
       degraded: new Set(),
       providerFailures: new Set(),
     };
+    const facets = profile.facetCoverage ? queryFacets(dto.query) : [];
+    if (facets.length >= 2) ctx.facets = emptyFacetPlan(facets);
     // Audit W4 #20: only the DB-touching stages run inside the scoped
     // connection; the cross-encoder pass and the external LLM rerank —
     // the pipeline's slowest awaits — run AFTER the 8-slot pool
@@ -670,6 +679,14 @@ export class SearchService {
       }
     }
 
+    // 1d. Facet coverage (profile.facetCoverage): a question naming
+    // several things ("X and Y", "X compared to Y") is retrieved once
+    // more per facet — the whole-question pass ranks by the facet the
+    // wording leans on and can miss the other's fact entirely. Each
+    // pass's ranking is kept: its top fact becomes the facet's pinned
+    // best fact before the rerank stage (internals/facet-coverage.ts).
+    await this.runFacetCoverageStage({ db, ctx, baseWhere, fused });
+
     // Progressive indexing (W6) — deliberately NOT a numbered conveyor
     // stage: a stage has to leave something behind for this query, and
     // this leaves nothing. It matches the CATALOGUE of a manifest-only
@@ -797,6 +814,10 @@ export class SearchService {
     // rescoring (July A3, profile-gated) riding beside the LLM call: the
     // stage remaps the top of the flat fact pool IN PLACE before it
     // returns, so step 8's global cut selects by joint-encoder relevance.
+    // Each facet's best fact is named first: the fact cross-encoder
+    // leaves it out of its window and the fact-centric cut pins it
+    // (internals/facet-coverage.ts).
+    if (ctx.facets) markFacetBest(byEntity.values(), ctx.facets);
     let topEntities = await this.rerank.runRerankStage({
       byEntity,
       ctx,
@@ -823,7 +844,10 @@ export class SearchService {
     // entity missed the entity ranking. Draws from ALL buckets
     // (pre-slice); the global score cut replaces per-entity backfill.
     const factCentricBudget = ctx.profile.factBudget;
+    // Each facet's best fact (named before the rerank stage) is pinned
+    // through the cut below — ranked against the whole question it loses.
     topEntities = selectFactCentric([...byEntity.values()], factCentricBudget, {
+      pinned: isFacetBest,
       // Keep the reranked order for the buckets the reranker judged
       // (audit W4 #15 — its output used to be computed and thrown
       // away), and honour the caller's limit.
@@ -849,6 +873,35 @@ export class SearchService {
     // #945: a stage the provider refused for an account reason says so.
     const notice = ctx.providerFailures?.size ? { notice: SERVER_MODELS_NOTICE } : {};
     return { results, degraded: [...ctx.degraded], ...notice };
+  }
+
+  /** Step 1d (see runDbStages): one retrieval pass per facet, unioned into `fused`. */
+  private async runFacetCoverageStage({
+    db,
+    ctx,
+    baseWhere,
+    fused,
+  }: {
+    db: Surreal;
+    ctx: PipelineContext;
+    baseWhere: { sql: string; params: Record<string, unknown> };
+    fused: FusedRow[];
+  }): Promise<void> {
+    const plan = ctx.facets;
+    if (!plan) return;
+    // Sequential on purpose: each pass embeds its query and holds the
+    // scoped connection; a question has at most MAX_FACETS of them.
+    let added = 0;
+    for (const [facet, query] of plan.queries.entries()) {
+      const pass = await this.retrieval.runRetrievalStage(
+        db,
+        { ...ctx, dto: { ...ctx.dto, query } },
+        baseWhere,
+      );
+      added += mergeFacetPass(fused, plan, { facet, rows: pass });
+    }
+    // Counts only: the facet queries are the caller's own words.
+    traceArtifact('search.facet_coverage', { facets: plan.queries.length, added });
   }
 
   private async runEdgeExpansionStage({

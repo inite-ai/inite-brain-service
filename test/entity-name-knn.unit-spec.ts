@@ -98,7 +98,9 @@ describe('the two statements', () => {
       knnNameScanSql(false, fence('knowledge_entity:e1')),
       exactNameScanSql(false, fence('knowledge_entity:e1')),
     ]) {
-      expect(sql).toContain('type = $type AND userId IS NONE AND mergedInto IS NONE');
+      expect(sql).toContain(
+        'type = $type AND userId IS NONE AND runId IS NONE AND mergedInto IS NONE',
+      );
       expect(sql).toContain("id != type::record('knowledge_entity', $excludeKey)");
       expect(sql).toContain('embedding != NONE AND array::len(embedding) = array::len($q)');
     }

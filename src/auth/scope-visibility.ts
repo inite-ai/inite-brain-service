@@ -20,6 +20,7 @@ import { getRequestContext } from '../common/request-context';
 import { heldTagsFor } from './scope-principal';
 import { actingCircleTags, circleTagsOf } from './circle-scope';
 import { parseTag, userTag } from './scope-tags';
+import { runFence } from './run-scope';
 
 /**
  * A principal that holds tenant-wide authority (an M2M credential with
@@ -112,11 +113,38 @@ export function principalScopeTags(): PrincipalScope {
 
 /**
  * The SQL fence for the seams whose userId filter is a WHERE clause
- * (episode L0 reads, fact search legs). Returns an ADDED AND-condition
+ * (episode L0 reads, fact search legs): the narrowing fences that ride
+ * next to the userId fence, ANDed in this one place —
+ *
+ *   1. the scope-tag fence (`tagFenceSql`), inert when the flag is off;
+ *   2. the run fence (#1043, src/auth/run-scope.ts), always on, for
+ *      tenant-wide principals too: a read acting in no run sees only
+ *      `runId IS NONE`. Release N has no way to act in a run yet.
+ *
+ * Never rewrites the userId filter; it is only ever appended, and it
+ * always starts with `AND `. `userReadFence` and the search where-builder
+ * call it, so every read built on either carries both fences.
+ *
+ * @param userId the request's scoped end-user (undefined = tenant-global)
+ * @param param  bound-parameter name to use for the principal tag
+ */
+export function scopeFenceSql(
+  userId: string | undefined,
+  param = 'principalScopeTag',
+): { clause: string; params: Record<string, unknown> } {
+  const tags = tagFenceSql(userId, param);
+  const run = runFence();
+  return {
+    clause: `${tags.clause} ${run.clause}`.trim(),
+    params: { ...tags.params, ...run.params },
+  };
+}
+
+/**
+ * The scope-tag fence. Returns an ADDED AND-condition
  * that mirrors the `userId` filter tag-for-tag against the `scope`
  * column, or an empty fragment when the flag is off (fully inert — the
- * userId filter stays the sole enforcement). Never rewrites the userId
- * filter; it is only ever appended.
+ * userId filter stays the sole enforcement).
  *
  * Derived from the SAME scoped `userId` that drives the userId filter,
  * so parity is structural: for step-1 data where `scope` mirrors
@@ -128,9 +156,9 @@ export function principalScopeTags(): PrincipalScope {
  * @param userId the request's scoped end-user (undefined = tenant-global)
  * @param param  bound-parameter name to use for the principal tag
  */
-export function scopeFenceSql(
+function tagFenceSql(
   userId: string | undefined,
-  param = 'principalScopeTag',
+  param: string,
 ): { clause: string; params: Record<string, unknown> } {
   if (!scopeFenceActive()) return { clause: '', params: {} };
   const scoped = userId ?? getRequestContext()?.authUserId;

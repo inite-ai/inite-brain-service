@@ -38,6 +38,13 @@ export const RETRIEVAL_CONVEYOR: Conveyor = {
       gate: { profile: 'entityExpansion' },
     },
     {
+      step: '1d',
+      title: 'Facet coverage — one more retrieval per facet of an "X and Y" question',
+      consumes: ['query', 'candidate-rows', 'fact'],
+      produces: ['candidate-rows'],
+      gate: { profile: 'facetCoverage' },
+    },
+    {
       step: '2',
       title: 'Identity-merge re-attribution and the scope/ABAC row filter',
       consumes: ['candidate-rows', 'entity'],

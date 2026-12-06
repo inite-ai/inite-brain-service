@@ -103,6 +103,7 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
     expect(names).not.toContain('record_procedure');
     expect(names).not.toContain('retire_procedure');
     expect(names).not.toContain('record_decision');
+    expect(names).not.toContain('remember_conversation');
   });
 
   it('registers mutation tools when brain:write is present', async () => {
@@ -114,6 +115,7 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
     expect(names).toContain('record_procedure');
     expect(names).toContain('retire_procedure');
     expect(names).toContain('record_decision');
+    expect(names).toContain('remember_conversation');
   });
 
   it('does NOT register forget_entity without brain:admin (even with write)', async () => {

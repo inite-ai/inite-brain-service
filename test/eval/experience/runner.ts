@@ -14,7 +14,14 @@ import { RawRagArm, StatelessArm, StrategiesArm } from './arms';
 import { ALPHA, armMetrics, paired } from './metrics';
 import { readKeys, outcomeRecord, sameKey } from './slots';
 import { HarnessSolver, LlmSolver, ScriptedSolver } from './solvers';
-import { InBatteryExperienceMemory, STRATEGY_FLOOR, STRATEGY_MAX_K } from './strategy-adapter';
+import {
+  ACTIVATION_RULES,
+  DEFAULT_ACTIVATION,
+  InBatteryExperienceMemory,
+  STRATEGY_FLOOR,
+  STRATEGY_MAX_K,
+  type ActivationRule,
+} from './strategy-adapter';
 import { buildStream, keyOwners, loadFamilies } from './stream';
 import type {
   ArmMetrics,
@@ -39,11 +46,15 @@ export const PARAMS = {
 
 const ARMS: ArmName[] = ['stateless', 'raw-rag', 'strategies'];
 
-function makeArm(name: ArmName): MemoryArm {
+function makeArm(name: ArmName, activation: ActivationRule): MemoryArm {
   if (name === 'stateless') return new StatelessArm();
   if (name === 'raw-rag') return new RawRagArm(PARAMS.rawRagK);
   return new StrategiesArm(
-    new InBatteryExperienceMemory({ floor: PARAMS.strategyFloor, k: PARAMS.strategyK }),
+    new InBatteryExperienceMemory({
+      floor: PARAMS.strategyFloor,
+      k: PARAMS.strategyK,
+      activation,
+    }),
     PARAMS.distillEvery,
   );
 }
@@ -112,6 +123,8 @@ async function runArm(
 
 export interface BatteryResult {
   seed: number;
+  /** The strategies arm's activation rule (strategy-adapter.ts). */
+  activation: ActivationRule;
   tasks: number;
   reports: number;
   arms: ArmMetrics[];
@@ -125,11 +138,14 @@ export async function runBattery(
   fixture: FamiliesFixture,
   seed: number,
   solver: Solver,
+  activation: ActivationRule = DEFAULT_ACTIVATION,
 ): Promise<BatteryResult> {
   const stream = buildStream(fixture, seed);
   const owners = keyOwners(fixture);
   // Arms are independent: concurrent, so harness mode keeps three prompts open at a time.
-  const runs = await Promise.all(ARMS.map((name) => runArm(makeArm(name), stream, solver, owners)));
+  const runs = await Promise.all(
+    ARMS.map((name) => runArm(makeArm(name, activation), stream, solver, owners)),
+  );
   const outcomes = Object.fromEntries(ARMS.map((name, i) => [name, runs[i] ?? []])) as Record<
     ArmName,
     TaskOutcome[]
@@ -143,6 +159,7 @@ export async function runBattery(
   const vsRawRag = pairs[1]?.beats ?? false;
   return {
     seed,
+    activation,
     tasks: stream.filter((e) => e.kind === 'task').length,
     reports: stream.filter((e) => e.kind === 'report').length,
     arms: ARMS.map((name) => armMetrics(name, outcomes[name])),
@@ -163,7 +180,7 @@ export function scorecardLines(r: BatteryResult, solverMode: string): string[] {
     `experience battery — seed ${r.seed}, solver ${solverMode}, ${r.tasks} tasks + ${r.reports} unverified reports`,
   );
   out.push(
-    `rules: raw-rag k=${PARAMS.rawRagK} no floor · strategies k≤${PARAMS.strategyK} floor ${PARAMS.strategyFloor} · distill every ${PARAMS.distillEvery}`,
+    `rules: raw-rag k=${PARAMS.rawRagK} no floor · strategies k≤${PARAMS.strategyK} floor ${PARAMS.strategyFloor} activation ${r.activation} · distill every ${PARAMS.distillEvery}`,
   );
   out.push('─'.repeat(96));
   out.push(
@@ -214,6 +231,17 @@ function makeSolver(mode: string, harnessDir: string): Solver {
   throw new Error(`experience: EXP_SOLVER must be scripted|harness|llm, got "${mode}"`);
 }
 
+function activationOf(raw: string | undefined): ActivationRule {
+  if (raw === undefined || raw === '') return DEFAULT_ACTIVATION;
+  const rule = ACTIVATION_RULES.find((r) => r === raw);
+  if (rule === undefined) {
+    throw new Error(
+      `experience: EXP_ACTIVATION must be ${ACTIVATION_RULES.join('|')}, got "${raw}"`,
+    );
+  }
+  return rule;
+}
+
 async function main(): Promise<void> {
   const fixture = loadFamilies();
   const mode = process.env.EXP_SOLVER ?? 'scripted';
@@ -222,9 +250,10 @@ async function main(): Promise<void> {
   const reportDir = process.env.EXP_REPORT_DIR ?? join('var', 'experience');
   const harnessDir = process.env.EXP_HARNESS_DIR ?? join(reportDir, `harness-${runId}`);
   const solver = makeSolver(mode, harnessDir);
+  const activation = activationOf(process.env.EXP_ACTIVATION);
   if (mode === 'harness') console.error(`[harness] prompts under ${harnessDir}/<arm>/`);
 
-  const result = await runBattery(fixture, seed, solver);
+  const result = await runBattery(fixture, seed, solver, activation);
   for (const line of scorecardLines(result, mode)) console.log(line);
 
   // Scripted runs are free and deterministic: show how the verdict holds across stream orders.
@@ -240,7 +269,7 @@ async function main(): Promise<void> {
       .map((s) => Number(s.trim()))
       .filter((s) => Number.isFinite(s) && s !== seed);
     for (const s of seeds) {
-      const r = await runBattery(fixture, s, solver);
+      const r = await runBattery(fixture, s, solver, activation);
       robustness.push({
         seed: s,
         gainVsStateless: r.paired[0]?.gain ?? 0,
@@ -263,7 +292,7 @@ async function main(): Promise<void> {
     battery: 'experience',
     runId,
     solver: mode,
-    params: PARAMS,
+    params: { ...PARAMS, strategyActivation: activation },
     ...result,
     // scripts/ci/battery-summary.mjs reads `overall.pass/fail`: the strategies arm.
     overall: {

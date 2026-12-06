@@ -564,3 +564,107 @@ describe('expected end of a temporary state (0166)', () => {
     expect(out.results[0]!.facts[0]).not.toHaveProperty('expectedUntil');
   });
 });
+
+describe('focus view — facets and series (LME 60036106, eaca4986)', () => {
+  const chars = (s: string) => s.length;
+  const f = (
+    id: string,
+    predicate: string,
+    object: string,
+    relevance: number | undefined,
+    extra: { validFrom?: string; facet?: string } = {},
+  ) => ({
+    factId: id,
+    predicate,
+    object,
+    confidence: 0.9,
+    validFrom: extra.validFrom ?? '2023-05-29T10:00:00.000Z',
+    status: 'active',
+    score: relevance ?? 0.2,
+    breakdown: {
+      ...(relevance === undefined ? {} : { relevance }),
+      ...(extra.facet ? { facet: extra.facet } : {}),
+    },
+  });
+
+  it("keeps a facet's best fact below the relevance cut", () => {
+    const user = hit({
+      canonicalName: 'user',
+      relations: [],
+      facts: [
+        f('knowledge_fact:fb', 'previous_facebook_ad_campaign', 'reached around 2,000 people', 0.7),
+        f('knowledge_fact:plans', 'plans', 'run another Facebook ad campaign', 0.36),
+        f('knowledge_fact:poll', 'instagram_poll_result', 'around 50 people voted', 0.01),
+        // Chosen against its facet; the fact pass left it unscored.
+        f(
+          'knowledge_fact:inf',
+          'collaborated_with',
+          'an influencer with 10,000 followers',
+          undefined,
+          {
+            facet: 'people reached by my Instagram influencer collaboration?',
+          },
+        ),
+      ] as never,
+    });
+    const text = renderFocus({
+      out: { results: [user] },
+      sources: new Map(),
+      tokens: chars,
+      opts: { buffer: 0 },
+    });
+    expect(text).toContain('reached around 2,000 people');
+    expect(text).toContain('an influencer with 10,000 followers');
+    expect(text).not.toContain('around 50 people voted');
+  });
+
+  const songs = hit({
+    canonicalName: 'assistant',
+    relations: [],
+    facts: [
+      f('knowledge_fact:sad', 'wrote_song', 'sad song; chorus (G G G G A G F)', 0.4, {
+        validFrom: '2023-05-28T03:17:30.000Z',
+      }),
+      f('knowledge_fact:myth', 'mentioned_myth', 'myths heighten emotion', 0.05),
+      // Retrieved, but scored nothing better than the noise.
+      f(
+        'knowledge_fact:romantic',
+        'wrote_song',
+        'romantic song; chorus (C D E F G A B A G F E D C)',
+        undefined,
+        { validFrom: '2023-05-28T03:18:30.000Z' },
+      ),
+    ] as never,
+  });
+
+  it('an ordinal question keeps the series of a kept fact, oldest first', () => {
+    const text = renderFocus({
+      out: { results: [songs] },
+      sources: new Map(),
+      tokens: chars,
+      opts: {
+        buffer: 0,
+        query: 'What was the chord progression for the chorus in the second song?',
+      },
+    });
+    const sad = text.indexOf('G G G G A G F');
+    const romantic = text.indexOf('C D E F G A B A G F E D C');
+    expect(sad).toBeGreaterThanOrEqual(0);
+    expect(romantic).toBeGreaterThan(sad);
+    expect(text).not.toContain('myths heighten emotion');
+  });
+
+  it('without an ordinal the series is cut like anything else', () => {
+    const text = renderFocus({
+      out: { results: [songs] },
+      sources: new Map(),
+      tokens: chars,
+      opts: {
+        buffer: 0,
+        query: 'What was the chord progression for the chorus of the sad song?',
+      },
+    });
+    expect(text).toContain('G G G G A G F');
+    expect(text).not.toContain('C D E F G A B A G F E D C');
+  });
+});

@@ -19,6 +19,7 @@ import { UserEntityService } from './user-entity.service';
 import { UNKNOWN_START } from './event-time';
 import { stemLangOf } from '../search/internals/stem-lang';
 import { recordIdsOf } from '../db/record-key';
+import { runFence } from '../auth/run-scope';
 
 /** Names looked up per turn — the turn's own plus the conversation's. */
 const MAX_NAMES = 16;
@@ -331,6 +332,7 @@ export class MemoryContextService {
         `SELECT canonicalName, search::score(1) AS score FROM knowledge_entity
           WHERE canonicalName @1,OR@ $text AND mergedInto IS NONE
             AND ${userId ? '(userId IS NONE OR userId = $u)' : 'userId IS NONE'}
+            ${runFence().clause}
           ORDER BY score DESC LIMIT ${MAX_NAMES * 4}`,
         { text, u: userId },
       );

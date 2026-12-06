@@ -32,6 +32,12 @@ export function selectFactCentric(
     priority?: string[];
     /** Caller's entity limit; omitted → no slice (legacy behaviour). */
     limit?: number;
+    /**
+     * Rows kept whatever they score — a facet's best fact
+     * (facet-coverage.ts) — and their entities kept past `limit`. They
+     * take their budget slots first; none → the plain global cut.
+     */
+    pinned?: (row: EntityBucket['facts'][number]) => boolean;
   } = {},
 ): EntityBucket[] {
   const flat: Array<{
@@ -46,7 +52,13 @@ export function selectFactCentric(
   // Best selected fact per entity — the ordering key for buckets the
   // reranker never saw (it only ranks a bounded window).
   const bestScore = new Map<string, number>();
-  for (const { bucket, row } of flat.slice(0, Math.max(1, budget))) {
+  const pinnedRows = opts.pinned ? flat.filter((x) => opts.pinned?.(x.row) === true) : [];
+  const rest = pinnedRows.length > 0 ? flat.filter((x) => !pinnedRows.includes(x)) : flat;
+  const selected = [
+    ...pinnedRows,
+    ...rest.slice(0, Math.max(pinnedRows.length > 0 ? 0 : 1, budget - pinnedRows.length)),
+  ].sort((a, b) => b.row.score - a.row.score);
+  for (const { bucket, row } of selected) {
     let nb = rebuilt.get(bucket.entityId);
     if (!nb) {
       nb = { ...bucket, facts: [] };
@@ -64,5 +76,8 @@ export function selectFactCentric(
     if (ra !== rb) return ra - rb;
     return (bestScore.get(b.entityId) ?? 0) - (bestScore.get(a.entityId) ?? 0);
   });
-  return opts.limit !== undefined && opts.limit > 0 ? ordered.slice(0, opts.limit) : ordered;
+  if (opts.limit === undefined || opts.limit <= 0) return ordered;
+  const limit = opts.limit;
+  const holdsPinned = (b: EntityBucket) => b.facts.some((f) => opts.pinned?.(f) === true);
+  return ordered.filter((b, i) => i < limit || holdsPinned(b));
 }

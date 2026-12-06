@@ -25,7 +25,7 @@ beforeEach(() => {
 describe('buildEdgeFence', () => {
   it('fail-closed without a user: tenant-global edges and peers only', () => {
     const f = buildEdgeFence();
-    expect(f.cond).toBe('invalidatedAt IS NONE AND userId IS NONE');
+    expect(f.cond).toBe('invalidatedAt IS NONE AND userId IS NONE AND runId IS NONE');
     expect(f.params).toEqual({});
     expect(f.allowsPeer(undefined)).toBe(true);
     expect(f.allowsPeer(null)).toBe(true);
@@ -34,7 +34,9 @@ describe('buildEdgeFence', () => {
 
   it('scoped caller: global + own, never someone else', () => {
     const f = buildEdgeFence('alice');
-    expect(f.cond).toBe('invalidatedAt IS NONE AND (userId IS NONE OR userId = $edgeScopeUserId)');
+    expect(f.cond).toBe(
+      'invalidatedAt IS NONE AND (userId IS NONE OR userId = $edgeScopeUserId) AND runId IS NONE',
+    );
     expect(f.params).toEqual({ edgeScopeUserId: 'alice' });
     expect(f.allowsPeer(null)).toBe(true);
     expect(f.allowsPeer('alice')).toBe(true);
@@ -44,7 +46,7 @@ describe('buildEdgeFence', () => {
   it('asOf is a valid-time cut: what held at T, however it was closed later', () => {
     const f = buildEdgeFence('alice', '2026-09-22T12:00:00Z');
     expect(f.cond).toBe(
-      '(validFrom IS NONE OR validFrom <= $edgeAsOf) AND (validUntil IS NONE OR validUntil > $edgeAsOf) AND (userId IS NONE OR userId = $edgeScopeUserId)',
+      '(validFrom IS NONE OR validFrom <= $edgeAsOf) AND (validUntil IS NONE OR validUntil > $edgeAsOf) AND (userId IS NONE OR userId = $edgeScopeUserId) AND runId IS NONE',
     );
     expect(f.cond).not.toContain('invalidatedAt');
     expect(f.params).toEqual({
@@ -118,7 +120,9 @@ describe('edge expansion under the fence', () => {
       passesPolicy: () => true,
       config: { topSeeds: 3, maxNeighboursPerSeed: 5, alpha: 0.4 },
     });
-    expect(sql[0]).toContain('->(knowledge_edge WHERE invalidatedAt IS NONE AND userId IS NONE)');
+    expect(sql[0]).toContain(
+      '->(knowledge_edge WHERE invalidatedAt IS NONE AND userId IS NONE AND runId IS NONE)',
+    );
     expect(sql[0]).toContain('peer: out.{id, userId}');
     // The scoped peer never reaches the neighbour-fact fetch.
     expect(String(params[1]!.entityIds)).toContain('global');
@@ -212,7 +216,9 @@ describe('rerank neighbours under the fence', () => {
       logger: warnless,
       entityIds: ['knowledge_entity:a'],
     });
-    expect(sql[0]).toContain('->(knowledge_edge WHERE invalidatedAt IS NONE AND userId IS NONE)');
+    expect(sql[0]).toContain(
+      '->(knowledge_edge WHERE invalidatedAt IS NONE AND userId IS NONE AND runId IS NONE)',
+    );
     const names = (map.get('knowledge_entity:a') ?? []).map((n) => n.canonicalName);
     expect(names).toEqual(['Acme']);
   });

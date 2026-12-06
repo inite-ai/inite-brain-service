@@ -13,7 +13,7 @@ import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import { EpisodeReadStoreService, EpisodeQuoteRow } from '../episodes/episode-read-store.service';
 import { RetractFactDto } from './dto/retract.dto';
 import { BrainScope } from '../auth/api-key.types';
-import { pinUserScope, userReadFence } from '../auth/user-scope';
+import { pinUserScope, runCondition, userReadFence } from '../auth/user-scope';
 import { heldTagsFor } from '../auth/scope-principal';
 import {
   principalScopeTags,
@@ -612,7 +612,7 @@ export class FactsService {
           `SELECT id, predicate, object, confidence, validFrom, validUntil,
                   recordedAt, retractedAt, status, source, userId, scope,
                   derivedVersion, trustSnapshot, corroboration, derivedFrom
-             FROM knowledge_fact WHERE id INSIDE $ids`,
+             FROM knowledge_fact WHERE id INSIDE $ids AND ${runCondition().clause}`,
           { ids: ids.map((id) => new StringRecordId(id)) },
         );
         return rows ?? [];
@@ -764,7 +764,7 @@ export class FactsService {
               recordedAt, retractedAt, status, source, userId, scope,
               derivedVersion, trustSnapshot, corroboration, derivedFrom,
               groundingStatus
-         FROM type::record('knowledge_fact', $rid) LIMIT 1`,
+         FROM type::record('knowledge_fact', $rid) WHERE ${runCondition().clause} LIMIT 1`,
       { rid: ref.id },
     );
     const notFound = () => new NotFoundException(`Fact ${opts.factId} not found`);
@@ -1044,11 +1044,11 @@ export class FactsService {
       const clauses = [`entityId = type::record('knowledge_entity', $rid)`, `status = 'competing'`];
       const params: Record<string, unknown> = { rid: ref.id };
       if (scopeUserId !== undefined) {
-        clauses.push(`(userId IS NONE OR userId = $scopeUserId)`);
+        clauses.push(`(userId IS NONE OR userId = $scopeUserId)`, runCondition().clause);
         params.scopeUserId = scopeUserId;
       } else {
         // User scope (0055): competing adjudication is tenant-global v1.
-        clauses.push(`userId IS NONE`);
+        clauses.push(`userId IS NONE`, runCondition().clause);
       }
       if (opts.predicate) {
         clauses.push(`predicate = $predicate`);
@@ -1158,7 +1158,7 @@ export class FactsService {
       const clauses = [
         `predicate = $predicate`,
         // User scope (0055): pack tool reads are tenant-global v1.
-        `userId IS NONE`,
+        `userId IS NONE AND ${runCondition().clause}`,
         ...activeClauses,
       ];
       const params: Record<string, unknown> = { predicate, ...activeParams };
