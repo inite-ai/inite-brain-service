@@ -25,7 +25,7 @@ function userTables(): string[] {
   for (const f of readdirSync(MIGRATIONS).filter((n) => n.endsWith('.surql'))) {
     const sql = readFileSync(join(MIGRATIONS, f), 'utf8');
     for (const m of sql.matchAll(
-      /DEFINE FIELD (?:IF NOT EXISTS |OVERWRITE )?userId ON (?:TABLE )?(\w+)/g,
+      /DEFINE\s+FIELD\s+(?:IF\s+NOT\s+EXISTS\s+|OVERWRITE\s+)?userId\s+ON\s+(?:TABLE\s+)?(\w+)/g,
     )) {
       out.add(m[1]!);
     }
