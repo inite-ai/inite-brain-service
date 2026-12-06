@@ -1,4 +1,9 @@
-import { knownEntityId, supersededFactIds, type MemoryContext } from './memory-context';
+import {
+  declinedEntityIds,
+  knownEntityId,
+  supersededFactIds,
+  type MemoryContext,
+} from './memory-context';
 import {
   parseCardinality,
   type ExtractedEntity,
@@ -164,11 +169,18 @@ export function parseEntities(parsed: unknown, memory?: MemoryContext): Extracte
     // A handle the memory context did not issue maps to nothing — the
     // mention then resolves like any other.
     const known = knownEntityId(memory, e.known);
+    const name = e.name.trim();
+    const canonical = typeof e.canonical === 'string' ? e.canonical.trim() : undefined;
+    // `known: null` beside a known entity of the very name is the
+    // extractor saying "someone else" — kept so the ladder honours it.
+    // An unresolvable handle was an attempt to pin, not a decline.
+    const declined = e.known == null ? declinedEntityIds(memory, [name, canonical]) : [];
     out.push({
-      name: e.name.trim(),
+      name,
       ...classifyEntityType(e.type),
-      canonical: typeof e.canonical === 'string' ? e.canonical.trim() : undefined,
+      canonical,
       ...(known ? { known } : {}),
+      ...(declined.length > 0 ? { declined } : {}),
     });
   }
   return out;

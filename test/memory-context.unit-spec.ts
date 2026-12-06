@@ -213,6 +213,30 @@ describe('the parsers carry the memory-context fields', () => {
     expect(ents[1]).not.toHaveProperty('known');
   });
 
+  it('a new entity (known: null) that shares the name of a known one records the decline', () => {
+    // The extractor saw "Rui Almeida" (e2) and wrote a NEW "Rui Almeida":
+    // someone else who shares the name, by its reading of the sentence.
+    const reply = {
+      entities: [
+        { name: 'Rui Almeida', type: 'person', canonical: null, known: null },
+        { name: 'RK Imoveis', type: 'company', canonical: null, known: null },
+        { name: 'Ana', type: 'person', canonical: null, known: null },
+        { name: 'Rui', type: 'person', canonical: 'Rui Almeida', known: 'e2' },
+        { name: 'Rui Almeida', type: 'person', canonical: null, known: 'e9' },
+      ],
+    };
+    const ents = parseEntities(reply, ctx);
+    expect(ents[0]).toMatchObject({ declined: ['knowledge_entity:rui'] });
+    // The same name in another spelling (diacritics folded) is the same name.
+    expect(ents[1]).toMatchObject({ declined: ['knowledge_entity:rk'] });
+    expect(ents[2]).not.toHaveProperty('declined');
+    // A pin is no decline; an invented handle was an attempt to pin, not one.
+    expect(ents[3]).not.toHaveProperty('declined');
+    expect(ents[4]).not.toHaveProperty('declined');
+    // Without a memory context nothing was shown, so nothing was declined.
+    expect(parseEntities(reply)[0]).not.toHaveProperty('declined');
+  });
+
   it('parseRawFacts keeps a real day, drops an impossible one, maps supersedes', () => {
     const facts = parseRawFacts(raw, 2, ctx);
     expect(facts[0]).toMatchObject({ supersedes: ['knowledge_fact:b4000'] });

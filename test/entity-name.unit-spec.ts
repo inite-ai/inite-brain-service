@@ -1,7 +1,9 @@
 /**
  * An entity's name follows its `name` fact (src/ingest/entity-name.ts):
  *  - one UPDATE, gated on the predicate (canon `name`) and on the
- *    outcomes that make the fact current (INSERTED / SUPERSEDED);
+ *    outcomes that make the fact current (INSERTED / SUPERSEDED /
+ *    CORROBORATED), and on the name being stated: an extracted name in
+ *    the contract's inferred band renames nothing, a typed record does;
  *  - the WHERE reads the row itself: an entity still named by its
  *    reference id, or the user's own entity (its key among the refs);
  *  - the old canonical name stays an alias; the new name gains its
@@ -10,7 +12,11 @@
  * (src/synthesize/fact-index.ts) — subject and relation peer alike.
  */
 import type { Surreal } from 'surrealdb';
-import { followNameFact } from '../src/ingest/entity-name';
+import { EXPLICIT_ASSERTION, followNameFact } from '../src/ingest/entity-name';
+import {
+  EXTRACTION_PROMPT_HEADER,
+  EXTRACTION_PROMPT_HEADER_DIALOGUE,
+} from '../src/ai/extractor-internals/prompts';
 import { buildFactIndex } from '../src/synthesize/fact-index';
 import type { SearchHit } from '../src/search/search.service';
 
@@ -32,6 +38,8 @@ const base = {
   predicate: 'name',
   object: ' Sasha ',
   userId: 'u42',
+  // The extraction contract's explicit band (>0.8): "I'm Sasha".
+  confidence: 0.95,
   outcome: 'INSERTED',
 };
 
@@ -60,7 +68,7 @@ describe('followNameFact', () => {
     ).toBe(true);
     expect(await followNameFact(d, { ...base, predicate: 'nickname' })).toBe(false);
     expect(await followNameFact(d, { ...base, outcome: 'COMPETING' })).toBe(false);
-    expect(await followNameFact(d, { ...base, outcome: 'CORROBORATED' })).toBe(false);
+    expect(await followNameFact(d, { ...base, outcome: 'REJECTED' })).toBe(false);
     expect(await followNameFact(d, { ...base, outcome: undefined })).toBe(false);
     expect(await followNameFact(d, { ...base, object: '   ' })).toBe(false);
     expect(calls).toHaveLength(1);
@@ -71,6 +79,60 @@ describe('followNameFact', () => {
     expect(await followNameFact(d, { ...base, userId: undefined })).toBe(false);
     expect(calls[0]!.params['userKey']).toBe('');
     expect(calls[0]!.params['factUser']).toBeUndefined();
+  });
+
+  // LongMemEval, harness extraction: the user asked the assistant to edit
+  // a resume that belongs to Christina Hyde. The reply filed one `name`
+  // fact on the speaker (anchored `<conv>__user`, still named by its ref
+  // id) at 0.7 — the contract's INFERRED band. The entity took the name,
+  // the name became an alias, and the resume's facts (works_at Allstate,
+  // Kennedy King College) resolved onto the user by exact name.
+  describe('an inferred name never renames an identity', () => {
+    const christina = {
+      entityId: 'knowledge_entity:speaker',
+      predicate: 'name',
+      object: 'Christina Hyde',
+      userId: undefined,
+      confidence: 0.7,
+      outcome: 'INSERTED',
+    };
+
+    it('the speaker keeps its identity: the fact is stored, the entity is not renamed', async () => {
+      const { db: d, calls } = db(1);
+      expect(await followNameFact(d, christina)).toBe(false);
+      expect(calls).toHaveLength(0);
+    });
+
+    it("the band edge is the contract's: 0.8 is still inferred, above it explicit", async () => {
+      const { db: d } = db(1);
+      expect(await followNameFact(d, { ...christina, confidence: EXPLICIT_ASSERTION })).toBe(false);
+      expect(await followNameFact(d, { ...christina, confidence: 0.9 })).toBe(true);
+    });
+
+    it('the user saying it explicitly later renames, though the value was already on record', async () => {
+      // The inferred fact stands first; the explicit restatement of the
+      // same value comes back CORROBORATED and is what names the entity.
+      const { db: d, calls } = db(1);
+      expect(
+        await followNameFact(d, { ...christina, confidence: 0.95, outcome: 'CORROBORATED' }),
+      ).toBe(true);
+      expect(calls).toHaveLength(1);
+      // An inferred restatement is still no rename.
+      expect(await followNameFact(d, { ...christina, outcome: 'CORROBORATED' })).toBe(false);
+      expect(calls).toHaveLength(1);
+    });
+
+    it("a caller's typed record (onboarding) names the entity whatever its confidence", async () => {
+      // record_fact / POST /v1/ingest/fact default to 0.7 when the caller
+      // gives none; the caller states the name, nothing inferred it.
+      const { db: d } = db(1);
+      expect(await followNameFact(d, { ...christina, recordOutcomeMetric: true })).toBe(true);
+    });
+
+    it('EXPLICIT_ASSERTION is the band both extraction prompts state', () => {
+      expect(EXTRACTION_PROMPT_HEADER).toContain(`>${EXPLICIT_ASSERTION} for explicit`);
+      expect(EXTRACTION_PROMPT_HEADER_DIALOGUE).toContain(`>${EXPLICIT_ASSERTION} explicit`);
+    });
   });
 });
 
