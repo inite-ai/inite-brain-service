@@ -4092,6 +4092,7 @@ export function buildOpenApiDocument(): Json {
             'API key (`Authorization: Bearer <key>`); its SHA-256 must be ' +
             'registered in BRAIN_API_KEYS. Keys carry scopes ' +
             '(`brain:read`, `brain:write`, `brain:admin`, `brain:read_pii`, `brain:erase`, ' +
+            '`brain:forget`, `brain:retention`, ' +
             '`registry:publish`, `registry:curate`, `indexer:write`) — ' +
             'each operation states the scope it requires. Not an OAuth flow.',
         },

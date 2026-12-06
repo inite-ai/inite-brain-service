@@ -16,16 +16,21 @@ export const ISSUABLE_SCOPES: readonly BrainScope[] = [
   'brain:admin',
   'brain:read_pii',
   'brain:erase',
+  'brain:forget',
+  'brain:retention',
 ] as const;
 
 /**
  * Scopes a holder may grant without holding them itself, because what
  * they open is a strict subset of what the holder already can do. Only
- * for minting: the guard has no implication rule, the routes brain:erase
- * opens name brain:admin (or brain:write) next to it (RequireAnyScope).
+ * for minting: the guard has no implication rule, the routes brain:erase,
+ * brain:forget and brain:retention open name brain:admin (or brain:write)
+ * next to them (RequireAnyScope).
  */
 const GRANTABLE_BY: Readonly<Partial<Record<BrainScope, BrainScope>>> = {
   'brain:erase': 'brain:admin',
+  'brain:forget': 'brain:admin',
+  'brain:retention': 'brain:admin',
 };
 
 /**

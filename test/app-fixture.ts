@@ -66,6 +66,12 @@ export async function createApp(
        * scope + retract-ownership suites need to exercise.
        */
       userId?: string;
+      /**
+       * A key for ANOTHER tenant (default: the fixture's own). The
+       * tenancy suites need a second tenant's credential in the same boot
+       * to prove one tenant's key never reaches the other's database.
+       */
+      companyId?: string;
     }>;
   } = {},
 ): Promise<AppFixture> {
@@ -81,7 +87,7 @@ export async function createApp(
     },
     ...(opts.extraKeys ?? []).map((k, i) => ({
       keyHash: 'sha256:' + createHash('sha256').update(extraApiKeys[i]!).digest('hex'),
-      companyId,
+      companyId: k.companyId ?? companyId,
       scopes: k.scopes,
       ...(k.policies ? { policies: k.policies } : {}),
       ...(k.packIds ? { packIds: k.packIds } : {}),

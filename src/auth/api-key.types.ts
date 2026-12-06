@@ -12,6 +12,21 @@ export type BrainScope =
   // next to their usual scope, and no other route names it. A user-bound
   // token holding it still erases only its own user (pinUserScope).
   | 'brain:erase'
+  // Forget any entity or any person in the credential's OWN tenant: entity
+  // forget (POST /v1/entities/:id/forget) and user forget (POST
+  // /v1/users/:userId/forget). Wider than brain:erase (one end-user's
+  // personal memory, affect and consents) because it erases tenant-global
+  // entities too, so the two stay separate: a product backend answering
+  // "forget me" keeps brain:erase and never gains entity forget. For an
+  // operator service that cleans up named entities without brain:admin.
+  // Grants no read, no write, no other admin route, no MCP tool; the
+  // tenant is the credential's own (crossing tenants needs
+  // brain:platform_admin, which this scope never implies).
+  | 'brain:forget'
+  // Read and set the tenant's retention rule (GET/PUT /v1/admin/retention)
+  // and nothing else, in the credential's OWN tenant. Lets an operator
+  // service apply the family retention window without brain:admin.
+  | 'brain:retention'
   // Act for this credential's CHILD tenants (src/auth/child-tenant.ts, ADR
   // docs/adr/0001-child-tenants.md): with the X-Brain-Child-Tenant header a
   // request runs in `<own companyId>__<child>`, created on first use, and

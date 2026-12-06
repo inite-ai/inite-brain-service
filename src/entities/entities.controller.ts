@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { ApiKeyGuard, RequireAnyScope, RequireScopes } from '../auth/api-key.guard';
 import { PolicyAction } from '../policy/action-registry';
 import { EntitiesService } from './entities.service';
 import { ForgetEntityDto } from './dto/forget.dto';
@@ -103,8 +103,10 @@ export class EntitiesController {
     });
   }
 
+  // brain:forget opens this without brain:admin, for an operator service
+  // that cleans up named entities; the tenant stays the credential's own.
   @Post(':id/forget')
-  @RequireScopes('brain:admin')
+  @RequireAnyScope('brain:admin', 'brain:forget')
   @PolicyAction('forget_entity')
   async forget(
     @Req() req: AuthenticatedRequest,

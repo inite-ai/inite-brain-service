@@ -13,12 +13,13 @@ export class UserForgetController {
 
   /**
    * GDPR erasure of one end-user's personal memory scope — hard
-   * destructive cascade. brain:admin (same tier as entity forget) or the
+   * destructive cascade. brain:admin (same tier as entity forget), the
    * narrow brain:erase, which a product backend holds to answer an
-   * erasure request without operating the tenant.
+   * erasure request without operating the tenant, or brain:forget, the
+   * operator-service scope that also forgets entities.
    */
   @Post(':userId/forget')
-  @RequireAnyScope('brain:admin', 'brain:erase')
+  @RequireAnyScope('brain:admin', 'brain:erase', 'brain:forget')
   @PolicyAction('rest.users.forget')
   async forget(
     @Req() req: AuthenticatedRequest,
