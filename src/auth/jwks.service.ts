@@ -22,6 +22,10 @@ const VALID_SCOPES: ReadonlySet<BrainScope> = new Set([
   // Narrow erasure of one end-user (api-key.types.ts) — a product
   // backend's M2M token carries it instead of brain:admin.
   'brain:erase',
+  // Operator-ish narrow scopes (api-key.types.ts): forget entities and
+  // people, and the retention rule, in the token's own tenant only.
+  'brain:forget',
+  'brain:retention',
   // A B2B product's machine client acting for its client companies'
   // child tenants (child-tenant.ts, ADR 0001).
   'brain:tenants',

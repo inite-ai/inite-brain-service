@@ -46,8 +46,9 @@ interface IssuedPayload {
 
 const PROXY = '/api/app/proxy/v1/keys'
 // Never ticked by default: admin operates the tenant, erase deletes a
-// person's memory. Both are chosen on purpose.
-const OPT_IN_SCOPES = new Set(['brain:admin', 'brain:erase'])
+// person's memory, forget deletes entities and people, retention sets when
+// people are erased on a clock. All are chosen on purpose.
+const OPT_IN_SCOPES = new Set(['brain:admin', 'brain:erase', 'brain:forget', 'brain:retention'])
 
 export function KeysManager({ lang }: { lang: Lang }) {
   const t = getMessages(lang).keys

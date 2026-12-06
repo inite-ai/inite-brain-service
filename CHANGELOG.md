@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.16.0](https://github.com/inite-ai/inite-brain-service/compare/v2.15.4...v2.16.0) (2026-12-06)
+
+
+### Features
+
+* **auth:** brain:forget and brain:retention open the operator erasures without brain:admin ([#1056](https://github.com/inite-ai/inite-brain-service/issues/1056)) ([e4fd094](https://github.com/inite-ai/inite-brain-service/commit/e4fd09435260f8327f161ea24079b9f1f93ddff5))
+
 ## [2.15.4](https://github.com/inite-ai/inite-brain-service/compare/v2.15.3...v2.15.4) (2026-12-05)
 
 

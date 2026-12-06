@@ -209,7 +209,7 @@ describe('brain:erase — no other route names it', () => {
     expect(hits.sort()).toEqual([
       "src/affect/affect.controller.ts: @RequireAnyScope('brain:write', 'brain:erase')",
       "src/affect/affect.controller.ts: @RequireAnyScope('brain:write', 'brain:erase')",
-      "src/entities/user-forget.controller.ts: @RequireAnyScope('brain:admin', 'brain:erase')",
+      "src/entities/user-forget.controller.ts: @RequireAnyScope('brain:admin', 'brain:erase', 'brain:forget')",
     ]);
   });
 
@@ -241,7 +241,14 @@ describe('brain:erase — registered where scopes are enumerated', () => {
   it('is issuable, and a brain:admin caller may grant it without holding it', () => {
     expect(ISSUABLE_SCOPES).toContain('brain:erase');
     expect(IssuableScopeSchema.options).toContain('brain:erase');
-    expect(issuableFor(['brain:admin'])).toEqual(['brain:admin', 'brain:erase']);
+    // brain:forget and brain:retention ride the same rule
+    // (test/brain-forget-retention-scopes.unit-spec.ts).
+    expect(issuableFor(['brain:admin'])).toEqual([
+      'brain:admin',
+      'brain:erase',
+      'brain:forget',
+      'brain:retention',
+    ]);
     expect(issuableFor(['brain:erase'])).toEqual(['brain:erase']);
     // brain:erase grants nothing wider than itself.
     expect(issuableFor(['brain:read', 'brain:write'])).toEqual(['brain:read', 'brain:write']);

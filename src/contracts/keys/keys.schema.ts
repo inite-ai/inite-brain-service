@@ -5,7 +5,9 @@ import { z } from 'zod';
  * scripted provisioning share.
  *
  * Only the user-delegable scopes appear here (brain:erase is the narrow
- * erase-one-person scope, see src/auth/api-key.types.ts). The hosting-operator
+ * erase-one-person scope, brain:forget forgets entities and people,
+ * brain:retention reads and sets the retention rule; see
+ * src/auth/api-key.types.ts). The hosting-operator
  * scopes (`brain:platform_admin`, `brain:read_media`, `registry:*`,
  * `indexer:write`) are deliberately absent: they are granted through
  * operator configuration and must never be mintable through a token or a
@@ -17,6 +19,8 @@ export const IssuableScopeSchema = z.enum([
   'brain:admin',
   'brain:read_pii',
   'brain:erase',
+  'brain:forget',
+  'brain:retention',
 ]);
 
 export const IssueKeyRequestSchema = z.object({

@@ -66,6 +66,8 @@ export class ProtectedResourceController {
         'brain:admin',
         'brain:read_pii',
         'brain:erase',
+        'brain:forget',
+        'brain:retention',
       ],
       bearer_methods_supported: ['header'],
       // Docs are served by the landing app under a language prefix;
