@@ -27,6 +27,8 @@ interface MergedEntity {
   externalId?: string | undefined;
   /** knowledge_entity the extractor pinned the mention to (memory context). */
   known?: string | undefined;
+  /** Known entities a contributor saw under this name and did not pin — the union. */
+  declined?: string[] | undefined;
   /** Leader first; the rest fold to status 'merged'. */
   candidateIds: string[];
 }
@@ -171,9 +173,13 @@ function mergeEntities(rows: CandidateRow[], ctx: MergeContext): MergedEntity[] 
     ctx.scopeToKey.set(scopeRef(it.row.runId, it.row.chunkSeq, it.row.payload.entityIndex), key);
     const known = typeof it.row.payload.known === 'string' ? it.row.payload.known : undefined;
     const typeRaw = nonEmptyString(it.row.payload.typeRaw);
+    const declined = stringList(it.row.payload.declined);
     const existing = entities.get(key);
     if (existing) {
       existing.candidateIds.push(it.row.id);
+      if (declined.length > 0) {
+        existing.declined = [...new Set([...(existing.declined ?? []), ...declined])];
+      }
       fillFirstSeen(existing, {
         canonical: it.canonical,
         externalId: it.externalId,
@@ -189,6 +195,7 @@ function mergeEntities(rows: CandidateRow[], ctx: MergeContext): MergedEntity[] 
         canonical: it.canonical,
         externalId: it.externalId,
         ...(known ? { known } : {}),
+        ...(declined.length > 0 ? { declined } : {}),
         candidateIds: [it.row.id],
       });
     }
@@ -198,6 +205,10 @@ function mergeEntities(rows: CandidateRow[], ctx: MergeContext): MergedEntity[] 
 
 function nonEmptyString(v: unknown): string | undefined {
   return typeof v === 'string' && v ? v : undefined;
+}
+
+function stringList(v: unknown): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : [];
 }
 
 /** The optional fields a merged entity takes from the first candidate that has them. */

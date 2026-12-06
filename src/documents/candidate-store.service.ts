@@ -546,6 +546,9 @@ export class CandidateStoreService {
             // the knowledge_entity this mention refers to. Absent when the
             // extractor pinned nothing, so the row is unchanged for those.
             ...(e.known ? { known: e.known } : {}),
+            // The known entities of that name it saw and did not pin
+            // (ExtractedEntity.declined). Absent when none, likewise.
+            ...(e.declined?.length ? { declined: e.declined } : {}),
             ungrounded: e.ungrounded,
             indexerId: prov.indexerId,
             packVersion: prov.packVersion,

@@ -64,6 +64,13 @@ export interface ConfirmSameNameOptions {
   /** In the order the rung found them; the first non-contradicted one wins. */
   candidates: SameNameCandidate[];
   incomingFacts: string[];
+  /**
+   * Candidates the extractor was shown and did not pin the mention to
+   * (ExtractedEntity.declined). Reused only on positive evidence — a
+   * `same` verdict, or facts that agree on who the person is — never as
+   * the fallback nothing contradicted, and never on a factless mention.
+   */
+  declined?: ReadonlyArray<string> | undefined;
 }
 
 /**
@@ -227,6 +234,14 @@ export class EntityResolverService {
    * whatever the facts said, and that alone fused the Munich vet and the
    * Lisbon engineer whenever the judge hedged or timed out (#815).
    *
+   * A candidate the extractor DECLINED — it was a known entity in front of
+   * the extractor, which wrote a new entity instead of pinning to it — is
+   * held to positive evidence: `same`, or facts that agree. Nothing-
+   * contradicts is how two Rachels became one (a yoga instructor filed
+   * under the user's Arabic classmate: no attribute named on both sides);
+   * kept apart, the pair goes to the dedup pass — the judge, or in harness
+   * mode an entity_match item for the connected agent.
+   *
    * Never throws: a failing fact read counts as "nothing to contradict".
    */
   async confirmSameName({
@@ -234,11 +249,16 @@ export class EntityResolverService {
     name,
     candidates,
     incomingFacts,
+    declined = [],
   }: ConfirmSameNameOptions): Promise<SameNameOutcome> {
-    const first = candidates[0];
-    if (!first) return { kind: 'distinct' };
-    if (incomingFacts.length === 0) return { kind: 'reuse', entityId: first.entityId };
-    if (!this.isEnabled()) return this.sameNameBySlots(db, candidates, incomingFacts);
+    const held = new Set(declined);
+    const open = (id: string) => !held.has(id);
+    if (candidates.length === 0) return { kind: 'distinct' };
+    if (incomingFacts.length === 0) {
+      const first = candidates.find((c) => open(c.entityId));
+      return first ? { kind: 'reuse', entityId: first.entityId } : { kind: 'distinct' };
+    }
+    if (!this.isEnabled()) return this.sameNameBySlots(db, candidates, { incomingFacts, open });
     const incoming = incomingFacts.map((f) => `- ${f}`).join('\n');
     const check = this.contradictionCheck(db, incomingFacts);
     // The first candidate nothing contradicted — one whose identity the
@@ -272,7 +292,7 @@ export class EntityResolverService {
         contradicted,
       });
       if (verdict === 'same') return { kind: 'reuse', entityId: c.entityId };
-      if (verdict === 'unsure' && !contradicted) fallback ??= c.entityId;
+      if (verdict === 'unsure' && !contradicted && open(c.entityId)) fallback ??= c.entityId;
       if (verdict === 'unsure' && evidence === 'agrees') confirmed ??= c.entityId;
     }
     const kept = confirmed ?? fallback;
@@ -289,23 +309,24 @@ export class EntityResolverService {
   /**
    * The judge-less same-name decision: the first candidate the mention's
    * facts confirm, else the first they do not contradict, else a new
-   * entity. A failing read counts as nothing to contradict.
+   * entity. A failing read counts as nothing to contradict. A declined
+   * candidate (`open` false) is taken only when the facts confirm it.
    */
   private async sameNameBySlots(
     db: Surreal,
     candidates: ConfirmSameNameOptions['candidates'],
-    incomingFacts: string[],
+    p: { incomingFacts: string[]; open: (entityId: string) => boolean },
   ): Promise<SameNameOutcome> {
-    const check = this.contradictionCheck(db, incomingFacts);
+    const check = this.contradictionCheck(db, p.incomingFacts);
     // Several entities share the name: the mention goes to the one its
     // facts confirm, else to the first they do not contradict.
-    let open: string | undefined;
+    let fallback: string | undefined;
     for (const c of candidates) {
       const evidence = await check(c.entityId);
       if (evidence === 'agrees') return { kind: 'reuse', entityId: c.entityId };
-      if (evidence === 'unrelated') open ??= c.entityId;
+      if (evidence === 'unrelated' && p.open(c.entityId)) fallback ??= c.entityId;
     }
-    if (open) return { kind: 'reuse', entityId: open };
+    if (fallback) return { kind: 'reuse', entityId: fallback };
     // Ids only: the name is memory content.
     this.logger.log(
       `[ingest.inline_resolution] same-name candidates ` +

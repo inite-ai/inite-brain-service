@@ -46,6 +46,21 @@ describe('mergeCandidates', () => {
     expect(out.entities[0]!.candidateIds).toHaveLength(2);
   });
 
+  it('carries the known entities a chunk declined to pin, unioned across chunks', () => {
+    const declinedRow = (runId: string, declined: unknown) =>
+      row({
+        kind: 'entity',
+        runId,
+        payload: { entityIndex: 0, name: 'Rachel', type: 'person', declined },
+      });
+    const out = mergeCandidates([
+      declinedRow('indexer_run:r1', ['knowledge_entity:a']),
+      declinedRow('indexer_run:r2', ['knowledge_entity:b', 'knowledge_entity:a', 7]),
+    ]);
+    expect(out.entities[0]!.declined).toEqual(['knowledge_entity:a', 'knowledge_entity:b']);
+    expect(mergeCandidates([entity('Acme Corp', 0)]).entities[0]).not.toHaveProperty('declined');
+  });
+
   it('folds a bare-name entity with a canonical-bearing one via alias union', () => {
     // Indexer A: name only. Indexer B: same entity, name differs but its
     // canonical matches A's name. They must land in ONE entity, and a fact

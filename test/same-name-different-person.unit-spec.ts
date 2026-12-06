@@ -130,10 +130,10 @@ function makeLadder(rows: Row[], cfg: Record<string, string> = {}) {
   const upsert = new EntityUpsertService(resolver);
   const db = fakeDb(rows);
   const steps: string[] = [];
-  const resolve = (name: string, incomingFacts: string[], type = 'staff') =>
+  const resolve = (name: string, incomingFacts: string[], type = 'staff', declined?: string[]) =>
     upsert.resolveOrCreateNamedEntity({
       db: db as never,
-      e: { name, type },
+      e: { name, type, ...(declined ? { declined } : {}) },
       hint: undefined,
       _contextRef: { vertical: 'chat' },
       incomingFacts,
@@ -390,6 +390,97 @@ describe('same name, different person, no judge (#815)', () => {
     expect(await resolve('Anna Schmidt', ['employer: Orbital'])).toBe(engineer);
     expect(await resolve('Anna Schmidt', ['occupation: vet'])).toBe('knowledge_entity:vet');
     expect(rows).toHaveLength(2);
+  });
+});
+
+/**
+ * LongMemEval, harness extraction: the extractor read "my yoga instructor
+ * Rachel at Yoga Bliss" with the user's Arabic classmate Rachel in front of
+ * it as a KNOWN ENTITY, and wrote a NEW entity (`known: null`). The exact
+ * rung found the classmate by name, nothing on either side named the same
+ * attribute (`unrelated`), and the judge-less answer reused her: one node,
+ * two people. The extractor's refusal to pin is a resolution decision made
+ * where the sentence was read — the classmate is a `declined` candidate,
+ * and a name alone no longer files the mention under her.
+ */
+describe('a known entity the extractor declined to pin is not reused on its name alone', () => {
+  const OFF = { INGEST_INLINE_RESOLUTION_ENABLED: '0' };
+  const classmate = (): Row => ({
+    id: 'knowledge_entity:rachel',
+    canonicalName: 'Rachel',
+    aliases: ['Rachel'],
+    nameKeys: [nameKey('Rachel')],
+    facts: ['classmate_in: Arabic class', 'heritage: Lebanese'],
+  });
+  const INSTRUCTOR = ['occupation: Vinyasa yoga instructor', 'works_at: Yoga Bliss'];
+
+  it('without the decline (no memory shown) the name rung still reuses, as before', async () => {
+    const rows = [classmate()];
+    const { resolve, steps } = makeLadder(rows, OFF);
+    expect(await resolve('Rachel', INSTRUCTOR, 'person')).toBe('knowledge_entity:rachel');
+    expect(steps).toEqual(['exact']);
+  });
+
+  it('declined + nothing in common: a new entity, left for the dedup pass to pair', async () => {
+    const rows = [classmate()];
+    const { resolve, steps } = makeLadder(rows, OFF);
+    const id = await resolve('Rachel', INSTRUCTOR, 'person', ['knowledge_entity:rachel']);
+    expect(id).not.toBe('knowledge_entity:rachel');
+    expect(steps).toEqual(['created']);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.facts).toEqual(classmate().facts);
+  });
+
+  it('declined + no facts at all: nothing to confirm, a new entity', async () => {
+    const rows = [classmate()];
+    const { resolve, steps } = makeLadder(rows, OFF);
+    await resolve('Rachel', [], 'person', ['knowledge_entity:rachel']);
+    expect(steps).toEqual(['created']);
+  });
+
+  it('declined but the facts confirm who she is: reused (a missed pin, not a new person)', async () => {
+    const rows: Row[] = [{ ...classmate(), facts: ['occupation: yoga instructor'] }];
+    const { resolve, steps } = makeLadder(rows, OFF);
+    expect(await resolve('Rachel', INSTRUCTOR, 'person', ['knowledge_entity:rachel'])).toBe(
+      'knowledge_entity:rachel',
+    );
+    expect(steps).toEqual(['exact']);
+  });
+
+  it('only the declined candidate is held back: an undeclined namesake is still reused', async () => {
+    const other: Row = { ...classmate(), id: 'knowledge_entity:rachel2', facts: [] };
+    const rows = [classmate(), other];
+    const { resolve } = makeLadder(rows, OFF);
+    expect(await resolve('Rachel', INSTRUCTOR, 'person', ['knowledge_entity:rachel'])).toBe(
+      'knowledge_entity:rachel2',
+    );
+  });
+
+  it('with a judge, "unsure" on a declined candidate is no licence; "same" is', async () => {
+    const config = {
+      get: (k: string, d?: string) => (k === 'INGEST_INLINE_RESOLUTION_ENABLED' ? '1' : d),
+    } as never;
+    const judge = {
+      isAvailable: () => true,
+      fetchTopFacts: jest.fn().mockResolvedValue('- heritage: Lebanese'),
+      judge: jest.fn().mockResolvedValueOnce('unsure').mockResolvedValueOnce('same'),
+    };
+    const svc = new EntityResolverService(
+      config,
+      judge as never,
+      new EntityCandidateService(config, { embed: jest.fn() } as never),
+    );
+    const db = { query: jest.fn(async () => [[]]) };
+    const ask = () =>
+      svc.confirmSameName({
+        db: db as never,
+        name: 'Rachel',
+        candidates: [{ entityId: 'knowledge_entity:rachel' }],
+        incomingFacts: INSTRUCTOR,
+        declined: ['knowledge_entity:rachel'],
+      });
+    expect(await ask()).toEqual({ kind: 'distinct' });
+    expect(await ask()).toEqual({ kind: 'reuse', entityId: 'knowledge_entity:rachel' });
   });
 });
 

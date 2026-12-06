@@ -260,6 +260,8 @@ export class EntityUpsertService {
       typeRaw?: string | undefined;
       canonical?: string | undefined;
       known?: string | undefined;
+      /** Known entities the extractor saw under this name and did not pin (ExtractedEntity.declined). */
+      declined?: string[] | undefined;
     };
     hint: ParticipantHint | undefined;
     _contextRef: { vertical: string };
@@ -415,7 +417,12 @@ export class EntityUpsertService {
       e,
       incomingFacts,
     }: {
-      e: { name: string; type: string; canonical?: string | undefined };
+      e: {
+        name: string;
+        type: string;
+        canonical?: string | undefined;
+        declined?: string[] | undefined;
+      };
       incomingFacts: string[];
     },
   ): Promise<{ step: ResolutionStep; id: string } | 'distinct' | null> {
@@ -474,7 +481,9 @@ export class EntityUpsertService {
            LIMIT 2`,
           { variants },
         );
-        if (vRows.length === 1 && vRows[0]) {
+        // A variant the extractor declined is no unique match to take on
+        // a name alone (see `sameName`).
+        if (vRows.length === 1 && vRows[0] && !e.declined?.includes(String(vRows[0].id))) {
           return { step: 'article-variant', id: String(vRows[0].id) };
         }
       }
@@ -523,7 +532,10 @@ export class EntityUpsertService {
    * Which of the entities found under the mention's very name it is —
    * the first the mention's facts do not contradict (the resolver's
    * `confirmSameName`), or null when they contradict every one. Without a
-   * resolver this is the first row, the reuse the ladder always made.
+   * resolver this is the first row, the reuse the ladder always made — the
+   * first one the extractor did not decline: a known entity it read the
+   * sentence beside and chose not to pin is someone else until facts or a
+   * judge say otherwise (ExtractedEntity.declined).
    */
   private async sameName(
     db: Surreal,
@@ -532,7 +544,7 @@ export class EntityUpsertService {
       rows,
       incomingFacts,
     }: {
-      e: { name: string; canonical?: string | undefined };
+      e: { name: string; canonical?: string | undefined; declined?: string[] | undefined };
       rows: Array<{ id: unknown; canonicalName?: string }>;
       incomingFacts: string[];
     },
@@ -541,12 +553,15 @@ export class EntityUpsertService {
       entityId: String(r.id),
       canonicalName: r.canonicalName,
     }));
-    if (!this.entityResolver) return candidates[0]?.entityId ?? null;
+    if (!this.entityResolver) {
+      return candidates.find((c) => !e.declined?.includes(c.entityId))?.entityId ?? null;
+    }
     const outcome = await this.entityResolver.confirmSameName({
       db,
       name: e.canonical ?? e.name,
       candidates,
       incomingFacts,
+      declined: e.declined,
     });
     return outcome.kind === 'reuse' ? outcome.entityId : null;
   }
