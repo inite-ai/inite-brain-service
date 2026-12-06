@@ -32,12 +32,16 @@ export interface WindowedFact {
 /**
  * Flatten every scored row across the buckets and keep the top
  * `window` by fused score, descending — the slice a cross-encoder
- * pass can afford to rescore.
+ * pass can afford to rescore. A facet's best fact (facet-coverage.ts)
+ * stays out: it was chosen against the facet it answers, and judged
+ * against the whole question it would be remapped down by construction
+ * — the very ranking it was chosen to get past.
  */
 export function collectFactWindow(buckets: EntityBucket[], window: number): WindowedFact[] {
   const flat: WindowedFact[] = [];
   for (const bucket of buckets) {
-    for (const row of bucket.facts) flat.push({ bucket, row });
+    for (const row of bucket.facts)
+      if (row.breakdown?.facet === undefined) flat.push({ bucket, row });
   }
   flat.sort((a, b) => b.row.score - a.row.score);
   return flat.slice(0, Math.max(0, window));

@@ -2,6 +2,10 @@ import type { SearchHit } from '../search/search.types';
 import type { EntityProfile, TimelineEvent } from '../entities/entities.service';
 import { isoString } from '../common/surreal-date';
 import type { LinkedSourceResult } from '../contracts/search/search.schema';
+import { adaptiveK } from '../search/internals/adaptive-k';
+import { hasOrdinalCue } from '../search/internals/query-structure';
+
+export { adaptiveK };
 
 /** What SearchService.search returns, as compact reads it. */
 interface SearchOut {
@@ -187,10 +191,14 @@ export interface FocusOptions {
   /** Adaptive-k's B: facts kept past the largest drop. */
   buffer?: number;
   topRelations?: boolean;
+  /**
+   * The question. An ordinal one ("the second song", hasOrdinalCue)
+   * keeps a kept fact's siblings — the same entity's other values of
+   * the same predicate — beside it, oldest first.
+   */
+  query?: string;
 }
 
-/** Adaptive-k: the share of the ranking the largest drop is searched in (the paper's 90%). */
-const ADAPTIVE_K_SEARCH_SHARE = 0.9;
 /** Adaptive-k's buffer B, chosen on the accuracy/token curve (see the PR). */
 const ADAPTIVE_K_BUFFER = 1;
 export const QUOTE_MAX_CHARS = 400;
@@ -213,16 +221,22 @@ export function focusSelect(
     ranked.map((r) => r.relevance),
     opts.buffer ?? ADAPTIVE_K_BUFFER,
   );
-  const order = ranked.slice(0, k).map((r) => r.unit);
+  const cut = ranked.slice(0, k).map((r) => r.unit);
   // A dispute is shown whole: the other side of a kept competing value
   // stays whatever it scored, or the cut would settle the conflict the
-  // memory deliberately left open.
-  const keptFacts = order.filter(isKept);
+  // memory deliberately left open. A facet's best fact (search
+  // facet-coverage.ts) stays too: it was chosen against the facet it
+  // answers, and against the whole question it ranks below the cut by
+  // construction — "Facebook reach and influencer reach" kept two
+  // Facebook facts and no influencer one.
+  const keptFacts = cut.filter(isKept);
   const disputed = new Set(keptFacts.filter((x) => x.fact.status === 'competing').map(slotOf));
   for (const { unit } of ranked) {
-    if (!isKept(unit) || order.includes(unit)) continue;
-    if (unit.fact.status === 'competing' && disputed.has(slotOf(unit))) order.push(unit);
+    if (!isKept(unit) || cut.includes(unit)) continue;
+    const otherSide = unit.fact.status === 'competing' && disputed.has(slotOf(unit));
+    if (otherSide || unit.fact.breakdown?.facet !== undefined) cut.push(unit);
   }
+  const order = opts.query && hasOrdinalCue(opts.query) ? withSiblings(cut, all) : cut;
   const kept = order.filter(isKept);
   const keptBeliefs = order.filter((u): u is FocusBelief => !isKept(u));
   return {
@@ -231,6 +245,40 @@ export function focusSelect(
     order,
     omitted: all.length + beliefs.length - order.length,
   };
+}
+
+/**
+ * Each kept fact with its siblings — the other values its entity holds
+ * for the same predicate — in their place, oldest first. "The chorus in
+ * the second song" is one of two `wrote_song` values: the cut kept the
+ * first by relevance (the second scored nothing better against a
+ * question that names neither), and "second" is only answerable with the
+ * series shown whole and in order. Siblings come from the retrieved
+ * facts only; a series is never read past what the search returned.
+ */
+function withSiblings(order: Array<Kept | FocusBelief>, all: Kept[]): Array<Kept | FocusBelief> {
+  const bySlot = new Map<string, Kept[]>();
+  for (const x of all) bySlot.set(slotOf(x), [...(bySlot.get(slotOf(x)) ?? []), x]);
+  const out: Array<Kept | FocusBelief> = [];
+  const placed = new Set<string>();
+  for (const unit of order) {
+    if (!isKept(unit)) {
+      out.push(unit);
+      continue;
+    }
+    const slot = slotOf(unit);
+    if (placed.has(slot)) continue;
+    placed.add(slot);
+    const series = bySlot.get(slot) ?? [unit];
+    out.push(...[...series].sort((a, b) => instant(a.fact.validFrom) - instant(b.fact.validFrom)));
+  }
+  return out;
+}
+
+/** Epoch ms of a fact's validFrom (string or driver DateTime); unknown → 0. */
+function instant(v: unknown): number {
+  const t = Date.parse(v === null || v === undefined ? '' : isoString(v));
+  return Number.isFinite(t) ? t : 0;
 }
 
 /**
@@ -281,28 +329,6 @@ function rankByRelevance(all: Kept[]): Array<{ kept: Kept; relevance: number; sc
     relevance: signal(kept) ?? 0,
     scored: rel(kept) !== undefined,
   }));
-}
-
-/**
- * Adaptive-k (Taguchi, Maekawa, Bhutani — EMNLP 2025, Algorithm 1): over
- * scores sorted descending, k is the position of the largest drop
- * s[i] − s[i+1] searched within the top 90%, plus a buffer of B. One
- * score: k = 1.
- */
-export function adaptiveK(sortedDesc: number[], buffer: number): number {
-  const n = sortedDesc.length;
-  if (n <= 1) return n;
-  const searchable = Math.max(2, Math.ceil(n * ADAPTIVE_K_SEARCH_SHARE));
-  let cut = 0;
-  let widest = Number.NEGATIVE_INFINITY;
-  for (let i = 0; i < Math.min(searchable, n) - 1; i++) {
-    const gap = (sortedDesc[i] ?? 0) - (sortedDesc[i + 1] ?? 0);
-    if (gap > widest) {
-      widest = gap;
-      cut = i;
-    }
-  }
-  return Math.min(n, cut + 1 + Math.max(0, buffer));
 }
 
 function slotOf(k: Kept): string {

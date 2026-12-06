@@ -96,6 +96,23 @@ vector leg                  lexical leg
   discriminators (`dob`, `email`, `phone`) get 1.5 because a router
   call "this is a dob lookup" should reliably win against a same-
   entity name fact.
+- **Every facet of a question gets its fact** (profile `facetCoverage`,
+  on by default, no env flag; `src/search/internals/query-structure.ts`,
+  `facet-coverage.ts`). "People reached by my Facebook ad campaign and
+  Instagram influencer collaboration" or "per night in Hawaii compared
+  to Tokyo" is also retrieved once per facet, the shared frame
+  distributed over each conjunct ("… reached by my Instagram influencer
+  collaboration"). Rows both passes found keep the better fused score
+  (CombMAX), and each facet's top fact is pinned through the fact
+  cross-encoder window, the fact-centric budget and the focus view —
+  ranked against the whole question, the facet the wording leans on
+  took every slot. English coordinators only; anything else is
+  untouched.
+- **A series is shown whole for an ordinal question.** "The chorus in
+  the second song" keeps every retrieved value of a kept fact's
+  entity + predicate beside it, oldest first, in the focus view
+  (`src/mcp/compact-read.ts`). An ordinal naming the conversation or a
+  period ("our previous chat", "last week") does not count.
 - **Bitemporal cutoff is in WHERE** — `validFrom <= asOf < validUntil`
   and `retractedAt IS NONE OR retractedAt > asOf` push down into the
   leg query, no JS post-filter.

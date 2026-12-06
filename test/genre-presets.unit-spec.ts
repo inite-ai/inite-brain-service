@@ -189,6 +189,7 @@ describe('genre presets — full effective profile per genre (snapshot)', () => 
     wideProbe: true,
     wideProbeLimit: 12,
     entityExpansion: true,
+    facetCoverage: true,
     salienceScoring: true,
     updateStoryRendering: true,
     orderingFrame: true,

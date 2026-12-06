@@ -39,6 +39,7 @@ export const RetrievalProfileWireSchema = z.object({
   wideProbe: z.boolean(),
   wideProbeLimit: z.number().int(),
   entityExpansion: z.boolean(),
+  facetCoverage: z.boolean(),
   salienceScoring: z.boolean(),
   updateStoryRendering: z.boolean(),
   orderingFrame: z.boolean(),
