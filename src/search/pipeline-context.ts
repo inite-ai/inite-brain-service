@@ -1,6 +1,7 @@
 import { SearchDto, SearchMode } from './dto/search.dto';
 import type { RetrievalProfile, SearchTuning } from './retrieval-profile';
 import type { QueryTimeRange } from './internals/scoring';
+import type { FacetPlan } from './internals/facet-coverage';
 import type { ReadPin } from '../episodes/read-pin.service';
 import type { ProviderFailureClass } from '../ai/provider-failure';
 
@@ -60,4 +61,10 @@ export interface PipelineContext {
    * the server-models notice. Shared by reference like `degraded`.
    */
   providerFailures?: Set<ProviderFailureClass>;
+  /**
+   * The question's facets and what each facet's own retrieval brought
+   * (profile.facetCoverage, facet-coverage.ts); absent when the question
+   * names fewer than two.
+   */
+  facets?: FacetPlan;
 }

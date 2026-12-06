@@ -178,6 +178,12 @@ export interface ScoreBreakdown {
    * window, past the deadline).
    */
   relevance?: number;
+  /**
+   * The facet of a conjunctive question this fact is the best answer to
+   * (facet-coverage.ts): kept through the fact-centric cut and the
+   * focus view whatever it scored against the whole question.
+   */
+  facet?: string;
   /** Phase 3: isotonic-mapped raw → calibrated. Omitted when disabled. */
   calibratedConfidence?: number;
   /** Phase 3: semantic-entropy across N extraction passes. Omitted on N=1. */

@@ -71,7 +71,8 @@ export async function focusOf(
   more?: string,
 ): Promise<string> {
   const beliefs = await scoredBeliefs(ctx);
-  const { kept } = focusSelect(found, {}, beliefs);
+  const opts = { query: ctx.query };
+  const { kept } = focusSelect(found, opts, beliefs);
   const sources = ctx.deps.sourceTurns
     ? await ctx.deps.sourceTurns.turnsOf({
         companyId: ctx.companyId,
@@ -81,7 +82,7 @@ export async function focusOf(
       })
     : new Map<string, FocusSourceTurn[]>();
   const entailed = await entailedBySource(kept, sources, ctx.deps.entails);
-  return renderFocus({ out: found, sources, tokens: countTokens, entailed, beliefs, more });
+  return renderFocus({ out: found, sources, tokens: countTokens, entailed, beliefs, more, opts });
 }
 
 /**
