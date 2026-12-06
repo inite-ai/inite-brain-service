@@ -841,6 +841,98 @@
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "remember_conversation": {
+    "type": "object",
+    "properties": {
+      "conversationId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512,
+        "description": "The conversation the turns belong to, e.g. a session id"
+      },
+      "turns": {
+        "minItems": 1,
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16000
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When the turn was said"
+            },
+            "role": {
+              "description": "Who said it; default user",
+              "type": "string",
+              "enum": [
+                "user",
+                "assistant"
+              ]
+            },
+            "messageId": {
+              "description": "Client id of the turn; a turn already remembered under it is skipped",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "text",
+            "at"
+          ]
+        },
+        "description": "1 to 50 turns, oldest first"
+      },
+      "anchors": {
+        "description": "Known entities the turns are about; role speaker/addressee names a participant",
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "vertical": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "role": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "vertical",
+            "id"
+          ]
+        }
+      },
+      "timezone": {
+        "description": "IANA timezone of the speaker",
+        "type": "string",
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "conversationId",
+      "turns"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "rename_workspace": {
     "type": "object",
     "properties": {

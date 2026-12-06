@@ -18,6 +18,15 @@ export function restFactRecorder(actorId: string | undefined): string {
   return actorId ? `api_client:${actorId}` : 'api_client';
 }
 
+/**
+ * The recorder an MCP write carries: the acting agent (token act/client_id),
+ * not just "an MCP agent", so per-agent trust and audits can tell writers
+ * apart. record_fact and remember_conversation both stamp it.
+ */
+export function mcpAgentRecorder(actorId: string | undefined): string {
+  return actorId ? `mcp_agent:${actorId}` : 'mcp_agent';
+}
+
 export function withRestRecorder<S>(
   source: S,
   actorId: string | undefined,

@@ -66,6 +66,12 @@ export const ACTIONS: Record<string, ActionSpec> = {
   link_entities: { kind: 'write', family: 'mcp_write', title: 'Link entities' },
   forget_entity: { kind: 'write', family: 'mcp_write', title: 'Forget entity' },
   ingest_document: { kind: 'write', family: 'mcp_write', title: 'Ingest document' },
+  // Raw conversation turns over MCP (#1055): the batch twin of the mention route.
+  remember_conversation: {
+    kind: 'write',
+    family: 'mcp_write',
+    title: 'Remember conversation turns',
+  },
   record_decision: { kind: 'write', family: 'mcp_write', title: 'Record decision' },
   record_feedback: { kind: 'write', family: 'mcp_write', title: 'Record retrieval feedback' },
   // Harness extraction (#819): the connected agent reads pending documents.

@@ -5,6 +5,7 @@ import { ReadFocusDeps } from './read-focus.deps';
 import { ReadGistDeps } from './read-gist.deps';
 import { ReadContextDeps } from './read-context.deps';
 import { ReadFamilyDeps } from './read-family.deps';
+import { WriteRecordDeps } from './write-record.deps';
 import { WriteCaptureDeps } from './write-capture.deps';
 import { HarnessWorkDeps } from './harness-work.deps';
 import { WriteFamilyDeps } from './write-family.deps';
@@ -22,6 +23,7 @@ export {
   ReadGistDeps,
   ReadContextDeps,
   ReadFamilyDeps,
+  WriteRecordDeps,
   WriteCaptureDeps,
   HarnessWorkDeps,
   WriteFamilyDeps,
@@ -45,6 +47,7 @@ export const MCP_TOOL_DEPS = [
   ReadGistDeps,
   ReadContextDeps,
   ReadFamilyDeps,
+  WriteRecordDeps,
   WriteCaptureDeps,
   HarnessWorkDeps,
   WriteFamilyDeps,
