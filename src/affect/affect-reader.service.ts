@@ -25,6 +25,7 @@ import {
   type AffectObservationDraft,
   type AffectTurn,
 } from './affect-reading';
+import { runFence } from '../auth/run-scope';
 
 /** OWN turns one reading covers; the context around them rides along. */
 export const AFFECT_TURNS_PER_BATCH = 12;
@@ -208,7 +209,7 @@ export class AffectReaderService implements OnModuleInit {
           db,
           `SELECT id, conversationId, occurredAt FROM episode
             WHERE userId = $u AND kind = 'turn' AND speaker INSIDE $labels
-              AND id NOTINSIDE $read
+              AND id NOTINSIDE $read ${runFence().clause}
             ORDER BY occurredAt ASC LIMIT 1`,
           { u: userId, labels, read: readIds },
         )
@@ -217,7 +218,7 @@ export class AffectReaderService implements OnModuleInit {
       const conversation = await queryRows<EpisodeRow>(
         db,
         `SELECT id, conversationId, speaker, text, occurredAt, scope FROM episode
-          WHERE userId = $u AND kind = 'turn' AND conversationId = $c
+          WHERE userId = $u AND kind = 'turn' AND conversationId = $c ${runFence().clause}
           ORDER BY occurredAt ASC LIMIT 400`,
         { u: userId, c: first.conversationId ?? undefined },
       );

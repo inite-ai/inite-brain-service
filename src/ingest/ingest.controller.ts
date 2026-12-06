@@ -9,6 +9,7 @@ import { IngestLinkDto } from './dto/ingest-link.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
 import { mentionIngestLimit } from '../common/ingest-throttle';
 import { withRestRecorder } from './rest-recorder';
+import { RunCapable } from '../runs/run-capable.decorator';
 
 @Controller('v1/ingest')
 @UseGuards(ApiKeyGuard)
@@ -18,6 +19,7 @@ export class IngestController {
   @Post('fact')
   @RequireScopes('brain:write')
   @PolicyAction('record_fact')
+  @RunCapable('write')
   async ingestFact(@Req() req: AuthenticatedRequest, @Body() body: IngestFactDto) {
     return this.ingest.ingestFact(req.brainAuth.companyId, {
       ...body,
@@ -28,6 +30,7 @@ export class IngestController {
   @Post('mention')
   @RequireScopes('brain:write')
   @PolicyAction('rest.ingest.mention')
+  @RunCapable('write')
   // Queued (via the document pipeline): an enqueue, THROTTLE_INGEST_LIMIT
   // per credential. Direct: the LLM extractor runs in the request, 10/min.
   // See src/common/ingest-throttle.ts.

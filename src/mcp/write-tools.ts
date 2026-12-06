@@ -15,6 +15,7 @@ import type { BrainScope } from '../auth/api-key.types';
 import type { MetricsService } from '../metrics/metrics.service';
 import { asStructuredContent } from './structured';
 import { mcpAgentRecorder } from '../ingest/rest-recorder';
+import { RUN_ARG } from './run-context';
 
 export interface WriteToolDeps {
   ingest: IngestService;
@@ -82,6 +83,8 @@ const RECORD_FACT_INPUT = {
     .max(10)
     .optional()
     .describe('Up to 10 pointers to observations behind the claim; marks it grounded'),
+
+  run: RUN_ARG,
 };
 
 /**
@@ -221,6 +224,7 @@ export function registerWriteTools({
           .describe(
             "Who initiated the retraction — mirrors the REST RetractFactDto. Omit for the pre-existing default ({source: 'system'}); pass {source: 'human', userId} when relaying an operator/user decision so the audit trail records the real initiator",
           ),
+        run: RUN_ARG,
       },
     },
     async (args) => {

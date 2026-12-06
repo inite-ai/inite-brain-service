@@ -209,6 +209,14 @@ import {
 } from '../src/contracts/episodes/driver.schema';
 import { BatchOutcomeSchema } from '../src/contracts/common/batch-outcome.schema';
 import {
+  FindingsResponseSchema,
+  PromoteRequestSchema,
+  PromoteResponseSchema,
+  RunFindingSchema,
+  RunSchema,
+  StartRunRequestSchema,
+} from '../src/contracts/runs/runs.schema';
+import {
   FactProvenanceEpisodeSchema,
   FactProvenanceResponseSchema,
   FactReadResponseSchema,
@@ -345,6 +353,13 @@ type Json = Record<string, unknown>;
 /** Every zod contract exposed as a named component. Nested contracts
  *  listed here become `$ref`s inside their parents. */
 const ZOD_COMPONENTS: Record<string, z.ZodType> = {
+  // --- per-run memory (src/contracts/runs/runs.schema.ts, #1043)
+  StartRunRequest: StartRunRequestSchema,
+  Run: RunSchema,
+  PromoteRequest: PromoteRequestSchema,
+  PromoteResponse: PromoteResponseSchema,
+  RunFinding: RunFindingSchema,
+  RunFindingsResponse: FindingsResponseSchema,
   // --- global pack registry (src/contracts/registry/registry.schema.ts)
   DomainPackManifest: DomainPackManifestSchema,
   PublishPackRequest: PublishPackRequestSchema,
@@ -2727,6 +2742,99 @@ function memoryReadPaths(): Json {
         },
       }),
     },
+    '/v1/runs': {
+      post: operation({
+        operationId: 'startRun',
+        tag: 'Runs',
+        summary: 'Start a run: working memory for one orchestrated job',
+        description:
+          'Opens a run and returns its server-minted `runId`. An ' +
+          'orchestrator hands it to its subagents, which then act in the ' +
+          'run per call (the MCP `run` argument) or per connection ' +
+          '(`Brain-Run` / `Brain-Agent` headers, or `?run=&agent=` on the ' +
+          'MCP URL). What they write in it is invisible outside the run: ' +
+          'to the slot alone (`private`) or to every agent of the run ' +
+          '(`run`), until the owner promotes it. `ttlHours` defaults to 24, ' +
+          'at most 168; then run_retention deletes everything not ' +
+          'promoted. The run keeps the caller user (a user-bound token: its ' +
+          'own). 429 past the open-run quota. Source: src/runs/runs.controller.ts.',
+        scope: 'brain:write',
+        requestBody: jsonBody(ref('StartRunRequest')),
+        responses: {
+          '201': jsonResponse('The run.', ref('Run')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+        },
+      }),
+    },
+    '/v1/runs/{runId}/close': {
+      post: operation({
+        operationId: 'closeRun',
+        tag: 'Runs',
+        summary: 'End a run',
+        description:
+          'No new writes; the run stays readable to itself for one more ' +
+          'hour (or until its own expiry, if sooner), then everything not ' +
+          'promoted is deleted. Idempotent. Owner only: anyone else gets 404.',
+        scope: 'brain:write',
+        parameters: [pathParam('runId', 'The run id start returned.')],
+        responses: {
+          '200': jsonResponse('The closed run.', ref('Run')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+          '404': errorRef('NotFound'),
+        },
+      }),
+    },
+    '/v1/runs/{runId}/promote': {
+      post: operation({
+        operationId: 'promoteRunFindings',
+        tag: 'Runs',
+        summary: 'Promote run findings into durable memory',
+        description:
+          'Copies each run fact into durable memory through the normal ' +
+          'resolver (it may supersede, compete with or corroborate what ' +
+          'memory holds), recorded by the promoting agent with ' +
+          '`meta.promotedFrom` / `promotedFromRun` / `promotedBy`. The ' +
+          'copy keeps the fact user and circle; `target: tenant` widens a ' +
+          'personal finding to tenant-global memory, only for a credential ' +
+          'that could write it directly. The run fact stays, marked ' +
+          'promoted. Owner only. Source: src/runs/run-promotion.service.ts.',
+        scope: 'brain:write',
+        parameters: [pathParam('runId', 'The run id.')],
+        requestBody: jsonBody(ref('PromoteRequest')),
+        responses: {
+          '200': jsonResponse('What happened to each fact.', ref('PromoteResponse')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+          '404': errorRef('NotFound'),
+        },
+      }),
+    },
+    '/v1/runs/{runId}/findings': {
+      get: operation({
+        operationId: 'listRunFindings',
+        tag: 'Runs',
+        summary: "List a run's findings",
+        description:
+          "The run's facts, newest first, across every slot, for its " +
+          'owner to decide what to promote. Owner only.',
+        scope: 'brain:read',
+        parameters: [
+          pathParam('runId', 'The run id.'),
+          queryParam('layer', '`private` (a slot note) or `run` (shared).'),
+          queryParam('agent', 'One slot only.'),
+          queryParam('promoted', '`true` or `false`.'),
+          queryParam('limit', '1-500, default 100.', { type: 'integer' }),
+        ],
+        responses: {
+          '200': jsonResponse('The findings.', ref('RunFindingsResponse')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+          '404': errorRef('NotFound'),
+        },
+      }),
+    },
     '/v1/keys': {
       get: operation({
         operationId: 'listApiKeys',
@@ -3983,6 +4091,14 @@ export function buildOpenApiDocument(): Json {
           'Derived surfaces as first-class records: lifecycle status, ' +
           'watermark, builder identity, and rebuild as the public verb. ' +
           'Flag: PROJECTIONS_API_ENABLED (off → 404).',
+      },
+      {
+        name: 'Runs',
+        description:
+          'Per-run memory for orchestrated subagents (#1043): a run is ' +
+          'working memory for one job, private to a slot or shared by the ' +
+          'run, invisible outside it, promoted into durable memory as a ' +
+          'copy, and deleted when it expires.',
       },
       {
         name: 'Facts',

@@ -53,6 +53,12 @@ const PLATFORM_OPERATIONS: Array<[string, string]> = [
   ['/v1/admin/registry/packs/{packId}/{version}/yank', 'post'],
   ['/v1/admin/registry/packs/{packId}/{version}/unyank', 'post'],
   ['/v1/registry/publishers/{publisher}', 'get'],
+  // Per-run memory for orchestrated subagents (#1043): start, close,
+  // promote and read a run's findings.
+  ['/v1/runs', 'post'],
+  ['/v1/runs/{runId}/close', 'post'],
+  ['/v1/runs/{runId}/promote', 'post'],
+  ['/v1/runs/{runId}/findings', 'get'],
   ['/v1/admin/registry/packs/{packId}/pricing', 'put'],
   ['/v1/admin/registry/packs/{packId}/pricing', 'delete'],
   ['/v1/admin/registry/packs/{packId}/feature', 'post'],

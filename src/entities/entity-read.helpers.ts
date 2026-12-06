@@ -13,6 +13,7 @@ import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { BrainScope } from '../auth/api-key.types';
 import { principalScopeTags, scopeFenceActive, visibleUnderScope } from '../auth/scope-visibility';
 import { visibleUnderRun, type RunScopedRow } from '../auth/run-scope';
+import { actingRun } from '../auth/acting-run';
 
 /**
  * Split a raw entity reference into the bare record id and the full
@@ -156,7 +157,7 @@ export function entityRowVisible(
   const owner = typeof entity.userId === 'string' && entity.userId !== '' ? entity.userId : null;
   if (owner !== null && owner !== readerUserId) return false;
   // Run scope (#1043): a run's entity is invisible outside the run.
-  if (!visibleUnderRun(entity)) return false;
+  if (!visibleUnderRun(entity, actingRun())) return false;
   if (!scopeFenceActive() || !Array.isArray(entity.scope)) return true;
   return visibleUnderScope(entity.scope.map(String), principalScopeTags());
 }

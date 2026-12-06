@@ -42,6 +42,7 @@ import type { RetrievalProfile } from '../search/retrieval-profile';
 import type { SynthesizeDto } from '../synthesize/dto/synthesize.dto';
 import type { EvidenceCitation, SynthesizeResult } from '../synthesize/synthesize.types';
 import { isEdgeCitation, type Citation } from '../synthesize/fact-index';
+import { actingRun } from '../auth/acting-run';
 
 /**
  * Generator/verifier PROMPT SHAPE version baked into the cache key.
@@ -391,7 +392,10 @@ export class AnswerCacheService {
     // explain=true asks for a per-fact DecisionLog a stored answer
     // cannot carry — those requests bypass both serve and admit.
     const normalizedQuery = normalizeQuery(opts.dto.query ?? '');
-    if (opts.dto.explain === true || normalizedQuery.length === 0) {
+    // A call acting in a run (#1043) neither serves nor admits: its answer
+    // may rest on the run's scratch, which no durable reader may be served,
+    // and a durable answer would hide what the run itself has found.
+    if (opts.dto.explain === true || normalizedQuery.length === 0 || actingRun()) {
       this.metrics?.countAnswerCache('bypass');
       traceArtifact('synthesize.answer_cache', { decision: 'bypass' });
       return undefined;

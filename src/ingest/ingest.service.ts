@@ -9,6 +9,7 @@ import { IngestResult } from './ingest-result';
 import { FactIngestService } from './fact-ingest.service';
 import { MentionIngestService } from './mention-ingest.service';
 import { LinkIngestService } from './link-ingest.service';
+import { actingRun } from '../auth/acting-run';
 
 // Re-exported for callers that import the result types from this module.
 export type { IngestResult } from './ingest-result';
@@ -61,7 +62,14 @@ export class IngestService {
       const { meta: _raw, ...rest } = dto;
       dto = meta ? { ...rest, meta } : rest;
     }
-    if (this.mentionViaDocument && envFlagEnabled(process.env.INGEST_MENTION_VIA_DOCUMENT)) {
+    // A run's turn (#1043) is extracted inline, never via the document
+    // pipeline: its background read re-enters a document row, which has no
+    // run column, so the scratch would come back as durable memory.
+    if (
+      this.mentionViaDocument &&
+      envFlagEnabled(process.env.INGEST_MENTION_VIA_DOCUMENT) &&
+      !actingRun()
+    ) {
       return this.mentionViaDocument.ingest(companyId, dto);
     }
     return this.mentionIngest.ingestMention(companyId, dto);
