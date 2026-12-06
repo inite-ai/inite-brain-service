@@ -83,7 +83,8 @@ describe('the read fence with group tags', () => {
 
   it('the fence is inert while the flag is off', () => {
     process.env.SCOPE_TAGS_ENABLED = '0';
-    expect(scopeFenceSql('u1')).toEqual({ clause: '', params: {} });
+    // No tag clause; only the always-on run fence (#1043).
+    expect(scopeFenceSql('u1')).toEqual({ clause: 'AND runId IS NONE', params: {} });
   });
 
   it('a principal holding a group sees the group’s rows, and nobody else’s', () => {

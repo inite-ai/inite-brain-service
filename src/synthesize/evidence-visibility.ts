@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mediaPiiAllowed } from '../common/media-pii';
 import { sceneVisibleToUser } from '../auth/segment-scope';
+import { visibleUnderRun, type RunScopedRow } from '../auth/run-scope';
 
 /**
  * ONE per-evidence visibility fence and ONE lifecycle stamp per evidence
@@ -131,15 +132,17 @@ export function sceneVisible(
 }
 
 /** An `episode` row as the fence reads it. */
-export interface EpisodeVisibilityRow {
+export interface EpisodeVisibilityRow extends RunScopedRow {
   userId?: unknown;
   piiClass?: unknown;
 }
 
-/** Episode-lane fence stack (EpisodeReadStoreService piiGate + userGate). */
+/** Episode-lane fence stack (EpisodeReadStoreService piiGate + userGate + run fence). */
 export function episodeVisible(row: EpisodeVisibilityRow, caller: EvidenceCaller): boolean {
   return (
-    textPiiVisible(row.piiClass, caller.callerScopes) && ownerVisible(row.userId, caller.userId)
+    textPiiVisible(row.piiClass, caller.callerScopes) &&
+    ownerVisible(row.userId, caller.userId) &&
+    visibleUnderRun(row)
   );
 }
 

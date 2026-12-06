@@ -12,6 +12,7 @@ import { summaryEpisodeStampEnabled, supportEdgesEnabled } from '../common/prove
 import { unionEpisodeIds } from '../common/episode-ids';
 import { insertDerivedFromEdges } from './support-edge-mirror';
 import { compactionOverridesFor } from './compaction-overrides';
+import { runFence } from '../auth/run-scope';
 
 /**
  * CompactionRunnerService — the retention engine.
@@ -120,6 +121,7 @@ export class CompactionRunnerService {
            FROM knowledge_fact
            WHERE status != 'compacted'
              AND embedding != NONE
+             ${runFence().clause}
              ${versionClause}
              AND ((validUntil != NONE AND validUntil < $cutoff)
                   OR (retractedAt != NONE AND retractedAt < $cutoff))

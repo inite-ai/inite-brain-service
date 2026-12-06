@@ -360,7 +360,7 @@ describe('PromotionRunnerService — ungrounded exclude (EVIDENCE_UNGROUNDED_EXC
        WHERE entityId = $entity AND predicate = $predicate
          AND status = 'active' AND retractedAt IS NONE
          AND recordedAt < $cutoff
-         AND userId IS NONE
+         AND userId IS NONE AND runId IS NONE
        ORDER BY validFrom ASC`,
     );
     expect(select.sql).not.toContain('groundingStatus');
