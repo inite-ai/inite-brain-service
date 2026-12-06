@@ -11,7 +11,7 @@ import { clampLlmInputText } from '../common/input-limits';
 import { pinUserScope } from '../auth/user-scope';
 import { MetricsService } from '../metrics/metrics.service';
 import { SynthesisGuardrails, SynthesizeDto } from './dto/synthesize.dto';
-import { buildDecisionLog } from './decision-log';
+import { buildDecisionLog, type DecisionLogEntry } from './decision-log';
 import { applyConformalGuardrail } from './conformal-guardrail';
 import { coverageAbstention, finalizeVerdict, refineKeepsAnswer } from './verdict';
 import {
@@ -481,7 +481,7 @@ export class SynthesizeService {
     ({ results, factIndex, promptFactLines, dateMathLines } = produced);
 
     let citations = resolveCitations(generated.citedFactIds, generated.answer, factIndex);
-    let decisionLog = explain
+    let decisionLog: DecisionLogEntry[] | undefined = explain
       ? buildDecisionLog(results, new Set(citations.map((c) => c.factId)))
       : undefined;
 
@@ -720,8 +720,16 @@ export class SynthesizeService {
     // citation carries? Flag off / no registry ⇒ absent ⇒ byte-identical.
     const fetchGrounding = makeGroundingFetchPort(this.surreal);
     const registry = this.predicateRegistry;
-    const checked = await this.checkAnswerClaims(ctx, draftArgs);
+    const claimCheck = await this.checkAnswerClaims(ctx, draftArgs);
+    const checked = claimCheck && { answer: claimCheck.answer, citations: claimCheck.citations };
     const args = checked ? { ...draftArgs, ...checked } : draftArgs;
+    // Abstain diagnostics only (metric label + explain-mode abstain entry):
+    // what the generator wrote before the claim check edited it.
+    const abstainContext = {
+      generatorAnswer: draftArgs.answer,
+      generatorCitations: draftArgs.citations.length,
+      claimCheckRemoved: claimCheck?.removed ?? 0,
+    };
     // Every cited sentence was contradicted by what it cites: nothing is left to serve.
     const verdict: VerifierOutput =
       checked && !checked.answer ? { ...draftVerdict, verdict: 'unsupported' } : draftVerdict;
@@ -734,6 +742,7 @@ export class SynthesizeService {
       questionAnswered: verdict.questionAnswered,
       ...args,
       ...gate,
+      abstainContext,
     });
     // 0107: usage is what was actually SERVED — emitted AFTER every gate
     // (answer-integrity Parts A + C, evidence capability, ungrounded
@@ -777,7 +786,7 @@ export class SynthesizeService {
   private async checkAnswerClaims(
     ctx: FinalizeContext,
     args: { answer: string; citations: Citation[] },
-  ): Promise<{ answer: string; citations: Citation[] } | undefined> {
+  ): Promise<{ answer: string; citations: Citation[]; removed: number } | undefined> {
     if (!ctx.profile?.claimCheck || !args.answer || args.citations.length === 0) return undefined;
     const byId = new Map(args.citations.map((c) => [c.factId, c]));
     const nli = this.nli;
@@ -795,6 +804,7 @@ export class SynthesizeService {
     return {
       answer: result.answer,
       citations: args.citations.filter((c) => !dropped.has(c.factId)),
+      removed: result.removed.length,
     };
   }
 
