@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { retryingQueries } from '../db/surreal-retry';
+import { runsOwnedBy } from '../auth/run-scope';
 import { EvidenceStoreService } from '../evidence/evidence-store.service';
 import {
   deleteDocumentIdentityRows,
@@ -248,6 +249,7 @@ export class UserForgetService {
       await db.query(`DELETE knowledge_entity WHERE userId = $u`, {
         u: userId,
       });
+      await this.deleteUserRuns(db, userId);
       // L0 episode substrate (P1): user-scoped verbatim turns go with the
       // user. Episodes without a userId are tenant-global and follow the
       // tenant's own deletion path — the substrate redesign's forget≠
@@ -596,6 +598,25 @@ export class UserForgetService {
    * user-scoped mention that committed zero facts still left its text in
    * source_document/source_chunk, unreachable fact-mediatedly.
    */
+  /**
+   * The user's orchestration runs (#1043, 0203): the row holds the run's
+   * purpose text, so it goes with the user; its scratch rows carry the
+   * userId and fall to the fact/entity/episode deletes. Ids first, then
+   * DELETE $ids (the 3.2.4 DELETE-through-index trap noted above). The
+   * coverage gate missed this table because 0203 aligns
+   * `userId       ON agent_run`.
+   */
+  private async deleteUserRuns(db: QueryHandle, userId: string): Promise<void> {
+    const owned = runsOwnedBy(userId);
+    const [runIds] = await db.query<[unknown[]]>(
+      `SELECT VALUE id FROM agent_run WHERE ${owned.clause}`,
+      owned.params,
+    );
+    if (Array.isArray(runIds) && runIds.length > 0) {
+      await db.query(`DELETE $ids`, { ids: runIds });
+    }
+  }
+
   private async cascadeDocuments(
     db: QueryHandle,
     userId: string,
