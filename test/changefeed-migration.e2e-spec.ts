@@ -17,6 +17,7 @@
  */
 import { AppFixture, createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
+import { retryingQueries } from '../src/db/surreal-retry';
 
 const SOURCES = ['knowledge_entity', 'knowledge_fact', 'knowledge_edge'] as const;
 
@@ -66,7 +67,13 @@ describe('0105 changefeed overwrite: live feed on a 3.x-first tenant', () => {
 
     // The 2.x-migrated-tenant path: the feed is already live and 0105 runs
     // anyway. History recorded before the re-define must remain readable.
-    await surreal.withCompany(f.companyId, async (db) => {
+    // The app's background passes write knowledge_entity while this runs,
+    // and the re-define then aborts with "Transaction conflict: Resource
+    // busy … can be retried" (it failed CI three times on 2026-12-06,
+    // blocking the 2.17.0 deploy). Each statement is idempotent here, so it
+    // is retried the way production retries the same store answer.
+    await surreal.withCompany(f.companyId, async (raw) => {
+      const db = retryingQueries(raw);
       await db.query(
         'DEFINE TABLE OVERWRITE knowledge_entity SCHEMAFULL CHANGEFEED 30d INCLUDE ORIGINAL',
       );
