@@ -1,5 +1,6 @@
 /**
- * Generic worker_thread entry point used by JobWorkerPool.
+ * Generic worker_thread entry point used by JobWorkerPool (and by
+ * ParseThread, as a thread or a forked process).
  *
  * Each pool worker boots, signals ready, and then handles inbound
  * `{ id, modulePath, input }` requests by:
@@ -46,15 +47,44 @@ interface JobWorkerHandlerModule {
 
 const moduleCache = new Map<string, JobWorkerHandlerModule>();
 
-if (!parentPort) {
-  // We were imported (not spawned via new Worker) — exit silently so
-  // ts-jest's typecheck doesn't run worker code in the main test
-  // process. Real worker entry always has parentPort.
+/**
+ * The channel to the parent: a pool thread's parentPort, or the IPC
+ * channel of a forked process (ParseThread `isolation: 'process'`, the
+ * speech-recognition decode: onnxruntime-node cannot load again in a
+ * process whose loading thread was terminated, src/ai/model-process.ts).
+ * Inlined rather than imported from src/ai/model-port.ts: under dev / jest
+ * this .ts runs through Node's type stripping, which does no extension
+ * search for a relative import.
+ */
+interface RunnerPort {
+  postMessage(value: Outbound): void;
+  on(event: 'message', listener: (msg: Inbound) => void): unknown;
+}
+
+function runnerPort(): RunnerPort | null {
+  if (parentPort) return parentPort;
+  const send = process.send?.bind(process);
+  if (!send) return null;
+  // A forked runner never outlives the process that owns it.
+  process.once('disconnect', () => process.exit(0));
+  return {
+    postMessage: (value) => {
+      send(value);
+    },
+    on: (_event, listener) => process.on('message', listener as (msg: unknown) => void),
+  };
+}
+
+const maybePort = runnerPort();
+if (!maybePort) {
+  // We were imported (neither a thread nor a forked process) — exit
+  // silently so ts-jest's typecheck doesn't run worker code in the main
+  // test process.
 
   process.exit(0);
 }
 
-const port = parentPort;
+const port = maybePort;
 
 const onMessage = async (msg: Inbound): Promise<void> => {
   if (msg.kind === 'shutdown') {
