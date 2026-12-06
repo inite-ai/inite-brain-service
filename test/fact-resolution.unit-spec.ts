@@ -1,3 +1,5 @@
+import { RESOLUTION_CANDIDATES } from '../src/dreams/fact-resolution';
+import { EDGE_RESOLUTION_CANDIDATES } from '../src/dreams/edge-resolution';
 /**
  * Fact resolution (#828, src/dreams/fact-resolution.ts): the judge names
  * the relation; valid time decides which of two successive values is the
@@ -133,5 +135,15 @@ describe('resolutionUserContent — sources', () => {
     ]);
     expect(text).toContain('— from "Meridian API docs v2.3 state 16:30 UTC."');
     expect(text).toContain('— from written by mcp_agent (Priya)');
+  });
+});
+
+describe('resolution candidate caps (#1066)', () => {
+  it('judges at most 6 candidates per fact, the measured operating point', () => {
+    expect(RESOLUTION_CANDIDATES).toBe(6);
+  });
+
+  it('keeps edges at 10, which the fact measurement does not cover', () => {
+    expect(EDGE_RESOLUTION_CANDIDATES).toBe(10);
   });
 });

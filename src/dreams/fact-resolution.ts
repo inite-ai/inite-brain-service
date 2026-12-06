@@ -21,8 +21,17 @@
  * revision but two stayed current beside the value it replaced.
  */
 
-/** Candidates judged per new fact — Mem0's s (top-s similar memories). */
-export const RESOLUTION_CANDIDATES = 10;
+/**
+ * Candidates judged per new fact — Mem0's s (top-s similar memories), by
+ * cosine order. 6, measured (#1066): on ~109k judged (fact, candidate)
+ * pairs from a LongMemEval harness run, 246 of 255 positives
+ * (same / replaces / contradicts) sat in the top 3 and a cap of 6 kept
+ * 99.2% of them held-out (leave-one-tenant-out) while cutting ~33% of this
+ * pass's input and ~39% of its output tokens. Rank carries signal beyond
+ * similarity (not judge order bias). 10 sent the judge mostly unrelated
+ * sibling facts of busy entities (the user entity above all).
+ */
+export const RESOLUTION_CANDIDATES = 6;
 /** New facts per judged batch (one model call, or one harness batch). */
 export const RESOLUTION_FACTS_PER_BATCH = 8;
 
