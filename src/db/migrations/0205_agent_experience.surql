@@ -110,6 +110,9 @@ DEFINE FIELD IF NOT EXISTS nHelpful ON strategy_memory TYPE option<int>
 DEFINE FIELD IF NOT EXISTS nHarmful ON strategy_memory TYPE option<int>
     ASSERT $value = NONE OR $value >= 0;
 
--- recall_strategies (N+1): a user's active strategies of one role.
-DEFINE INDEX IF NOT EXISTS strategy_user_role_status_idx ON strategy_memory
-    FIELDS userId, agentRole, status;
+-- recall_strategies (N+1): a user's strategies. Single-field on purpose
+-- (the 0120 rule): a compound (userId, agentRole, status) index put the
+-- inward lane's `companyId = … AND userId IS NONE … AND status INSIDE …`
+-- read into the planner class that matches zero rows (seen in this PR's
+-- e2e on 3.3.5). agentRole and status filter the user's O(10^1) rows.
+DEFINE INDEX IF NOT EXISTS strategy_user_idx ON strategy_memory FIELDS userId;
