@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.17.0](https://github.com/inite-ai/inite-brain-service/compare/v2.16.0...v2.17.0) (2026-12-06)
+
+
+### Features
+
+* **mcp:** an OAuth-only client can capture conversation turns with remember_conversation ([#1060](https://github.com/inite-ai/inite-brain-service/issues/1060)) ([82a3b6f](https://github.com/inite-ai/inite-brain-service/commit/82a3b6f38e9c1ef06db575e2424ebb15ced0ea60))
+* **scope:** every read hides a run's memory, ahead of the run tools that write it ([#1064](https://github.com/inite-ai/inite-brain-service/issues/1064)) ([8dcd764](https://github.com/inite-ai/inite-brain-service/commit/8dcd7644a388759609835f9280c389637df21839)), closes [#1043](https://github.com/inite-ai/inite-brain-service/issues/1043)
+* **synthesize:** a low_coverage decline names the gate that declined ([#1061](https://github.com/inite-ai/inite-brain-service/issues/1061)) ([05858cf](https://github.com/inite-ai/inite-brain-service/commit/05858cf4a9ff32bda17fa3e84aac7c266c5d7b7c))
+
+
+### Bug Fixes
+
+* **ingest:** an inferred name no longer renames the user, and a known entity the extractor declined is not merged on its name ([#1068](https://github.com/inite-ai/inite-brain-service/issues/1068)) ([117f322](https://github.com/inite-ai/inite-brain-service/commit/117f32297b9df9388f364d2e79e90d36c71b1a72))
+* **search:** each facet of an "X and Y" question gets its fact, and an ordinal question sees the whole series ([#1069](https://github.com/inite-ai/inite-brain-service/issues/1069)) ([62dcdcf](https://github.com/inite-ai/inite-brain-service/commit/62dcdcfd3a1b72ebdfb79e5a939e1082824587e2))
+* **synthesize:** a sentence that repeats its fact's date is no longer cut as a misread number ([#1062](https://github.com/inite-ai/inite-brain-service/issues/1062)) ([5c09518](https://github.com/inite-ai/inite-brain-service/commit/5c09518a81577d4297571132d9e30ee551c6203f))
+
 ## [2.16.0](https://github.com/inite-ai/inite-brain-service/compare/v2.15.4...v2.16.0) (2026-12-06)
 
 
