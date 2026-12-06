@@ -9,6 +9,7 @@ import { withGenAiCall } from '../common/gen-ai-observability';
 import { DecisionService } from './decisions/decision.service';
 import type { ChoiceAnswer } from './decisions/decision.types';
 import { serverModelsRefused } from '../common/model-source';
+import { runFence } from '../auth/run-scope';
 
 export type EntityVerdict = 'same' | 'different' | 'unsure';
 
@@ -254,12 +255,14 @@ export class EntityJudgeService {
     // `fence` is for a reader outside the server — the harness agent
     // (dreams-work.service.ts) sees only the slice its credential reads:
     // tenant-global, plus its own user's.
-    const gate =
+    // A run's scratch (#1043) is never evidence for a durable merge.
+    const userGate =
       fence === undefined
         ? ''
         : fence.userId
           ? 'AND (userId IS NONE OR userId = $fenceUser)'
           : 'AND userId IS NONE';
+    const gate = `${userGate} ${runFence().clause}`;
     // An entity already joined to another by `identity_of` (the nightly
     // dedup links duplicates, it does not delete them) is judged on the
     // facts of both: "Александр Волков" holding only `lives_in: Warsaw` was

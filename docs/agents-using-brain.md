@@ -89,6 +89,24 @@ workspace consented to, and remembered with the file as provenance; on a
 server running `EVIDENCE_BLOB_UPLOAD_ENABLED`; the JSON body cap, 1 MB by
 default, bounds the file, so larger ones go over `POST /v1/ingest/evidence-blob`).
 
+`remember_conversation` (also `brain:write`; listed in `full`, not in `core`)
+is `POST /v1/ingest/mention` for a batch, for a client that holds only the MCP
+connection (OAuth, no API key): `turns` (1–50, oldest first, each
+`{ text, at, role?: 'user'|'assistant', messageId? }`), `conversationId`,
+optional `anchors` (known entities, the mention's `knownEntities` shape) and
+`timezone`. Each turn becomes its own mention stamped with its own `at`, so
+the episode substrate, background extraction and the forget cascade are the
+mention path's. There is no `userId` argument: the turns are the
+credential's own user's (a machine credential writes tenant-global turns),
+and the recorder is the acting agent (`mcp_agent:<client>`). An assistant
+turn names the agent as its speaker, so its "I" is not filed as the user's.
+Idempotent on `(conversationId, messageId)` per user: a turn already
+captured is skipped before extraction (a turn without a `messageId` is
+keyed on its time and text). Each new turn takes one hit from a
+per-credential bucket with the mention route's limit and window; past it
+the rest of the batch comes back as `deferred`. The answer is counts only:
+`{ accepted, duplicates, deferred }`.
+
 Admin (adds with `brain:admin`): `forget_entity` — GDPR hard-delete with a
 synchronous cascade and tombstones.
 

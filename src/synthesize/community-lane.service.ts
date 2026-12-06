@@ -3,6 +3,7 @@ import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { sameWidthGate } from '../db/vector-width';
 import { rrfFuse } from './segment-lane.service';
+import { runFence } from '../auth/run-scope';
 
 /** Community summaries surfaced per answer — GraphRAG's local-first read takes the top few. */
 const COMMUNITY_LIMIT = 3;
@@ -73,6 +74,7 @@ export class CommunityLaneService {
                    WHERE in INSIDE $parent->community_member.out
                      AND out INSIDE $parent->community_member.out
                      AND invalidatedAt IS NONE AND userId IS NONE AND (scope ?? []) = []
+                     ${runFence().clause}
                      AND $parent.lastBuiltMaxEdgeAt != NONE
                      AND createdAt > $parent.lastBuiltMaxEdgeAt) AS newerEdges
                FROM community_node WHERE id INSIDE array::union($lex, $vec))

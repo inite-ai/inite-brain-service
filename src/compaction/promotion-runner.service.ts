@@ -15,6 +15,7 @@ import { ungroundedExcludeEnabled } from '../common/evidence-flags';
 import { unionEpisodeIds } from '../common/episode-ids';
 import { insertDerivedFromEdges } from './support-edge-mirror';
 import { compactionOverridesFor } from './compaction-overrides';
+import { runFence } from '../auth/run-scope';
 
 /**
  * PromotionRunnerService — episodic→semantic promotion.
@@ -530,7 +531,8 @@ function scopeFilterFor(group: { userId?: string | null }): {
   scopeParams: Record<string, unknown>;
 } {
   return {
-    scopeClause: group.userId ? 'AND userId = $scopeUser' : 'AND userId IS NONE',
+    // A run's scratch (#1043) is never promoted by compaction.
+    scopeClause: `${group.userId ? 'AND userId = $scopeUser' : 'AND userId IS NONE'} ${runFence().clause}`,
     scopeParams: group.userId ? { scopeUser: group.userId } : {},
   };
 }

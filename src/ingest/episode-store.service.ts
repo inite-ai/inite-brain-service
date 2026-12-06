@@ -86,7 +86,7 @@ export class EpisodeStoreService {
       const row = {
         kind: 'turn',
         conversationId: dto.contextRef.conversationId,
-        messageId: this.messageIdFor(dto),
+        messageId: this.turnKey(dto),
         speaker: nameOf(participant('speaker')),
         addressee: nameOf(participant('addressee')),
         text,
@@ -190,11 +190,44 @@ export class EpisodeStoreService {
   }
 
   /**
+   * The turn keys among `keys` this user already has captured in this
+   * conversation — the read side of the unique (ownerKey, conversationKey,
+   * messageId) index, for a batch writer that must not re-extract a turn
+   * it has already stored (remember_conversation). The episode INSERT is
+   * idempotent on that key, but the extraction behind it is not: a replayed
+   * turn would be read by the model again. Empty when the substrate is off
+   * or the read fails — the caller then ingests, and the INSERT IGNORE still
+   * keeps the episode single.
+   */
+  async capturedTurnKeys(
+    companyId: string,
+    turn: { userId: string | undefined; conversationId: string; keys: string[] },
+  ): Promise<Set<string>> {
+    if (!this.isEnabled() || turn.keys.length === 0) return new Set();
+    try {
+      const rows = await this.surreal.withCompany(companyId, async (db) => {
+        const [found] = await db.query<[Array<unknown>]>(
+          `SELECT VALUE messageId FROM episode
+            WHERE ownerKey = $owner AND conversationKey = $conv AND messageId IN $mids`,
+          { owner: turn.userId ?? '', conv: turn.conversationId, mids: turn.keys },
+        );
+        return found ?? [];
+      });
+      return new Set(rows.filter((m): m is string => typeof m === 'string'));
+    } catch (e) {
+      this.logger.warn(
+        `captured-turn lookup failed (companyId=${companyId}): ${(e as Error).message}`,
+      );
+      return new Set();
+    }
+  }
+
+  /**
    * Stable idempotency key: caller-provided messageId/eventId when present,
    * else a content hash — a retried mention with identical text+time maps to
    * the same episode row either way.
    */
-  private messageIdFor(dto: IngestMentionDto): string {
+  turnKey(dto: Pick<IngestMentionDto, 'contextRef' | 'emittedAt' | 'text'>): string {
     if (dto.contextRef.messageId) return dto.contextRef.messageId;
     if (dto.contextRef.eventId) return dto.contextRef.eventId;
     return createHash('sha256').update(`${dto.emittedAt}${dto.text}`).digest('hex').slice(0, 24);

@@ -47,6 +47,17 @@ function tags(n: number, pool: readonly string[]): string[] {
 }
 const RUNS = 2000;
 
+/**
+ * The tag part of a scopeFenceSql clause. Every clause ends with the
+ * always-on run fence (#1043); the rows generated here are all durable
+ * (runId NONE), so it keeps every one of them and only the tag part decides.
+ */
+function tagPart(clause: string): string {
+  const run = 'AND runId IS NONE';
+  expect(clause.endsWith(run)).toBe(true);
+  return clause.slice(0, -run.length).trim();
+}
+
 describe('scope fence — properties over generated rows and principals', () => {
   it('1. a tenant-global row is visible to every principal', () => {
     for (let i = 0; i < RUNS; i++) {
@@ -127,7 +138,8 @@ describe('scope fence — the SQL a search leg appends agrees with the semantics
   });
 
   /** Evaluates the fence shapes scopeFenceSql emits against one row's scope. */
-  function evaluate(clause: string, params: Record<string, unknown>, scope: string[]): boolean {
+  function evaluate(fence: string, params: Record<string, unknown>, scope: string[]): boolean {
+    const clause = tagPart(fence);
     const eq = /^AND \(scope = \[\] OR scope = \[\$(\w+)\]\)$/.exec(clause);
     if (eq) return scope.length === 0 || (scope.length === 1 && scope[0] === params[eq[1]!]);
     const inside = /^AND \(scope = \[\] OR scope ALLINSIDE \$(\w+)\)$/.exec(clause);
@@ -147,8 +159,9 @@ describe('scope fence — the SQL a search leg appends agrees with the semantics
     }
   });
 
-  it('a tenant-wide caller gets no clause: the tenant boundary is the database', () => {
-    expect(scopeFenceSql(undefined)).toEqual({ clause: '', params: {} });
+  it('a tenant-wide caller gets no tag clause: the tenant boundary is the database', () => {
+    // Only the run fence (#1043), which holds for tenant-wide principals too.
+    expect(scopeFenceSql(undefined)).toEqual({ clause: 'AND runId IS NONE', params: {} });
   });
 });
 
@@ -164,7 +177,8 @@ describe('scope fence — a credential acting in a trust circle', () => {
   const CIRCLES = ['c1', 'c2'];
   const POOL = [...VALID, ...CIRCLES.map(circleTag), ...MALFORMED];
 
-  function keeps(clause: string, params: Record<string, unknown>, scope: string[]): boolean {
+  function keeps(fence: string, params: Record<string, unknown>, scope: string[]): boolean {
+    const clause = tagPart(fence);
     const eq = /^AND \(scope = \[\] OR scope = \[\$(\w+)\]\)$/.exec(clause);
     if (eq) return scope.length === 0 || (scope.length === 1 && scope[0] === params[eq[1]!]);
     const inside = /^AND \(scope = \[\] OR scope ALLINSIDE \$(\w+)\)$/.exec(clause);

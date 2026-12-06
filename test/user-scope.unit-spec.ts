@@ -55,7 +55,7 @@ describe('userReadFence — the knowledge_fact.userId fence of a read surface', 
   it('no user in play → tenant-global rows only, nothing bound', () => {
     expect(userReadFence(undefined)).toEqual({
       userId: undefined,
-      clause: 'userId IS NONE',
+      clause: 'userId IS NONE AND runId IS NONE',
       params: {},
     });
   });
@@ -63,7 +63,7 @@ describe('userReadFence — the knowledge_fact.userId fence of a read surface', 
   it('an M2M caller naming a user reads global plus that user', () => {
     expect(userReadFence('u1')).toEqual({
       userId: 'u1',
-      clause: '(userId IS NONE OR userId = $scopeUserId)',
+      clause: '(userId IS NONE OR userId = $scopeUserId) AND runId IS NONE',
       params: { scopeUserId: 'u1' },
     });
   });
@@ -79,7 +79,7 @@ describe('userReadFence — the knowledge_fact.userId fence of a read surface', 
     process.env.READ_SURFACE_USER_SCOPE = '0';
     expect(userReadFence('u1')).toEqual({
       userId: undefined,
-      clause: 'userId IS NONE',
+      clause: 'userId IS NONE AND runId IS NONE',
       params: {},
     });
   });
@@ -88,7 +88,7 @@ describe('userReadFence — the knowledge_fact.userId fence of a read surface', 
     runWithRequestContext({ correlationId: 'c1', actingCircle: 'c9' }, () => {
       const fence = userReadFence(undefined);
       expect(fence.clause).toMatch(
-        /^userId IS NONE AND \(scope = \[\] OR scope ALLINSIDE \$readScopeTag\)$/,
+        /^userId IS NONE AND \(scope = \[\] OR scope ALLINSIDE \$readScopeTag\) AND runId IS NONE$/,
       );
       expect(fence.params.readScopeTag).toEqual([expect.stringContaining('c9')]);
     });

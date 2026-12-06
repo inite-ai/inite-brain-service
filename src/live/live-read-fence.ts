@@ -1,11 +1,11 @@
 /**
  * The read fence of one live subscriber, resolved ONCE at subscribe time.
  *
- * Every documented read applies three fences to a fact row: the per-user
- * `userId` fence (`userReadFence`), the scope-tag / trust-circle fence
- * (`scopeFenceSql` / `visibleUnderScope`) and the row policy (predicate
- * scope gate + ABAC, `makeRowPolicyFilter`). All three read the ALS request
- * context. A live event is pushed long after the subscribing request
+ * Every documented read applies four fences to a fact row: the per-user
+ * `userId` fence (`userReadFence`), the run fence (`visibleUnderRun`), the
+ * scope-tag / trust-circle fence (`scopeFenceSql` / `visibleUnderScope`)
+ * and the row policy (predicate scope gate + ABAC, `makeRowPolicyFilter`).
+ * The user, tag and policy fences read the ALS request context. A live event is pushed long after the subscribing request
  * returned — and on whatever async stack the tenant channel's socket was
  * opened on, which is the FIRST subscriber's request. Reading ALS at push
  * time would therefore fence every subscriber with nobody's identity, or
@@ -26,6 +26,7 @@ import {
 } from '../auth/scope-visibility';
 import { heldTagsFor } from '../auth/scope-principal';
 import { actingCircleTags } from '../auth/circle-scope';
+import { visibleUnderRun, type RunScopedRow } from '../auth/run-scope';
 import {
   getCorrelationId,
   getPolicyContext,
@@ -91,7 +92,7 @@ function capturePrincipal(userId: string | undefined): PrincipalScope | null {
 }
 
 /** The fields of a pushed `knowledge_fact` row the fences read. */
-export interface LiveFenceRow extends PolicyFilterableRow {
+export interface LiveFenceRow extends PolicyFilterableRow, RunScopedRow {
   userId?: string | null;
   /** `array<string>` in the schema; typed loosely because the fence fails closed on any other shape. */
   scope?: unknown;
@@ -106,6 +107,9 @@ export function liveRowVisible(fence: LiveReadFence, row: LiveFenceRow): boolean
   // userReadFence: `userId IS NONE` [OR `userId = $scopeUserId`].
   const owner = row.userId ?? null;
   if (owner !== null && owner !== fence.userId) return false;
+  // The run fence (#1043): a subscriber acting in no run never gets a
+  // run's scratch pushed to it, whatever its authority.
+  if (!visibleUnderRun(row)) return false;
   if (fence.principal === null) return true;
   // TENANT_WIDE is only captured without an acting circle, where
   // `visibleUnderScope` answers true for every row; deciding it here keeps

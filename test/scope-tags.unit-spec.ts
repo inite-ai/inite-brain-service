@@ -132,8 +132,9 @@ describe('scopeFenceSql — flag-gated SQL mirror of the userId filter', () => {
   it('is fully inert when the flag is off', () => {
     process.env.SCOPE_TAGS_ENABLED = '0';
     expect(scopeTagsEnabled()).toBe(false);
-    expect(scopeFenceSql('user_a')).toEqual({ clause: '', params: {} });
-    expect(scopeFenceSql(undefined)).toEqual({ clause: '', params: {} });
+    // The tag fence is inert; the run fence (#1043) is always on.
+    expect(scopeFenceSql('user_a')).toEqual({ clause: 'AND runId IS NONE', params: {} });
+    expect(scopeFenceSql(undefined)).toEqual({ clause: 'AND runId IS NONE', params: {} });
   });
 
   it('mirrors the userId filter tag-for-tag when on', () => {
@@ -141,7 +142,7 @@ describe('scopeFenceSql — flag-gated SQL mirror of the userId filter', () => {
     expect(scopeTagsEnabled()).toBe(true);
     // Scoped user → global OR own tag.
     expect(scopeFenceSql('user_a')).toEqual({
-      clause: 'AND (scope = [] OR scope = [$principalScopeTag])',
+      clause: 'AND (scope = [] OR scope = [$principalScopeTag]) AND runId IS NONE',
       params: { principalScopeTag: 'user:user_a' },
     });
     // No scoped user and no user-bound token → TENANT-WIDE authority,
@@ -150,13 +151,14 @@ describe('scopeFenceSql — flag-gated SQL mirror of the userId filter', () => {
     // ownerless row's scope WAS always `[]` — and it keeps parity with
     // the userId fence once an org connection writes `team:` tags on
     // ownerless rows.
-    expect(scopeFenceSql(undefined)).toEqual({ clause: '', params: {} });
+    // Only the always-on run fence (#1043) remains.
+    expect(scopeFenceSql(undefined)).toEqual({ clause: 'AND runId IS NONE', params: {} });
   });
 
   it('honors a custom bound-parameter name', () => {
     process.env.SCOPE_TAGS_ENABLED = 'true';
     expect(scopeFenceSql('user_a', 'pTag')).toEqual({
-      clause: 'AND (scope = [] OR scope = [$pTag])',
+      clause: 'AND (scope = [] OR scope = [$pTag]) AND runId IS NONE',
       params: { pTag: 'user:user_a' },
     });
   });

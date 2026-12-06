@@ -18,6 +18,10 @@ import { ForbiddenException } from '@nestjs/common';
 import { getRequestContext } from '../common/request-context';
 import { readSurfaceUserScopeEnabled } from '../common/read-scope-flags';
 
+// The run fence (#1043) is re-exported so a read surface that spells its
+// own user clause takes every fence it needs from this one module.
+export { runCondition, runFence } from './run-scope';
+
 /**
  * Resolve the effective per-user scope for a request.
  *

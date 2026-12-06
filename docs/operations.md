@@ -1509,6 +1509,34 @@ database.
 - **Log** (counts only): `retention <tenant>: window=730d expired=N
 forgotten=N failed=N remaining=N`.
 
+## Run scope (0203, #1043)
+
+Per-run memory for orchestrated subagents is shipping in two releases
+(expand, then use). This release ships the fence only: nothing writes a run
+yet, and nothing changes for any caller.
+
+- **Columns.** `runId` and `runAgent` (both optional, indexed) on
+  `knowledge_fact`, `knowledge_entity`, `knowledge_edge`, `episode` and
+  `episode_segment`; `promotedAt` on `knowledge_fact`; a new `agent_run`
+  table whose `expiresAt` is asserted to be at most 7 days after
+  `createdAt`. Every existing row has `runId = NONE`.
+- **The fence.** `src/auth/run-scope.ts`. A read that is not acting in a run
+  sees `runId IS NONE` only, whatever the caller's authority (tenant-wide
+  keys included, unlike trust circles). It is composed into `scopeFenceSql`,
+  so `userReadFence`, the search where-builder, the segment gate and every
+  seam that appends the scope-tag fence carry it; the in-memory checks (fact
+  and entity by id, live stream, episode lane, answer-cache dependencies)
+  apply `visibleUnderRun`. Background passes (dreams, compaction,
+  communities, aggregates, edge and fact resolution) skip run rows.
+  `test/fence-literal-gate.unit-spec.ts` refuses a hand-written
+  `runId IS NONE` outside `src/auth/` and the where-builder.
+- **Settlement.** `fn::settle_fact` (0204) only meets priors of the same run
+  and slot, so a run's note can never close, compete with or corroborate a
+  durable fact. With every row `runId = NONE` it picks the same pool as 0177.
+- **Forget is run-blind.** User and entity forget see rows in every run.
+- **Rollback.** A rollback from the release that adds run tools re-pins this
+  one, which still hides run rows, so scratch never reads as tenant memory.
+
 ## Data migrations (0197)
 
 Schema migrations (`src/db/migrations/`) define schema only, from 0197 on.

@@ -7,6 +7,7 @@ import {
   PREDICATE_SEMANTICS_SYSTEM,
   predicateSemanticsUserContent,
 } from './predicate-semantics-judge.service';
+import { runFence } from '../auth/run-scope';
 
 /** Predicates per batch: one name and one example each. */
 const PREDICATES_PER_BATCH = 20;
@@ -173,7 +174,7 @@ export class PredicateSemanticsWorkService {
     userId: string | undefined,
   ): Promise<string | undefined> {
     return this.surreal.withCompany(companyId, async (db) => {
-      const gate = userId ? '(userId IS NONE OR userId = $u)' : 'userId IS NONE';
+      const gate = `${userId ? '(userId IS NONE OR userId = $u)' : 'userId IS NONE'} ${runFence().clause}`;
       const [rows] = await db.query<[Array<{ object: string }>]>(
         `SELECT object, recordedAt FROM knowledge_fact
           WHERE predicate = $p AND retractedAt IS NONE AND ${gate}

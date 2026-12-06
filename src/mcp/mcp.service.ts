@@ -34,6 +34,7 @@ import { registerPackTools } from './pack-tools';
 import { toolObservationsEnabled } from '../common/tool-observation-flags';
 import { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import { registerHarnessWorkTools } from './harness-work-tools';
+import { registerCaptureTools } from './capture-tools';
 import { MediaReadingWorkService } from '../evidence/media-reading-work.service';
 import { registerMediaReadTools, registerMediaWriteTools, type MediaToolDeps } from './media-tools';
 import { EvidenceUploadService } from '../evidence/evidence-upload.service';
@@ -133,6 +134,68 @@ export class McpService {
   }
 
   /** The evidence services the media tools read and write with, resolved per call. */
+  /**
+   * The brain:write families (write, capture, code memory, media, harness
+   * work), split out of buildServer for its line budget. Same deps, same
+   * order of registration as before.
+   */
+  private registerWriteSurface(
+    server: McpServer,
+    ctx: {
+      companyId: string;
+      scopes: BrainScope[];
+      actorKeyHash: string;
+      actorId: string | undefined;
+    },
+  ): void {
+    const { companyId, scopes, actorKeyHash, actorId } = ctx;
+    const { core } = this.read;
+    const { knowledge } = this.catalogue;
+    const { capture, harness } = this.write;
+    registerWriteTools({
+      server,
+      companyId,
+      scopes,
+      actorKeyHash,
+      actorId,
+      deps: {
+        ingest: capture.ingest,
+        facts: core.facts,
+        procedural: knowledge.procedural,
+        documents: capture.documents,
+        feedback: capture.record.feedback,
+        metrics: this.gates.metrics,
+      },
+    });
+    registerCaptureTools({
+      server,
+      companyId,
+      actorKeyHash,
+      actorId,
+      deps: { conversation: capture.record.conversation, metrics: this.gates.metrics },
+    });
+    registerCodeMemoryWriteTools({
+      server,
+      companyId,
+      deps: { ingest: capture.ingest },
+    });
+    registerMediaWriteTools({ server, companyId, deps: this.mediaDeps() });
+    registerHarnessWorkTools({
+      server,
+      companyId,
+      deps: {
+        extraction: harness.extraction,
+        resolution: harness.resolution,
+        predicates: harness.predicates,
+        dreams: this.write.dreams,
+        scenes: () => this.adminWork(SceneSummaryWorkService),
+        beliefs: () => this.adminWork(BeliefStatementWorkService),
+        media: () => this.adminWork(MediaReadingWorkService),
+        affect: () => this.adminWork(AffectReadingWorkService),
+      },
+    });
+  }
+
   private mediaDeps(): MediaToolDeps {
     return {
       uploads: () => this.adminWork(EvidenceUploadService),
@@ -713,7 +776,6 @@ export class McpService {
     applyToolAnnotations(server, packToolKinds);
     const { core } = this.read;
     const { knowledge, workspace, packs } = this.catalogue;
-    const { capture, harness } = this.write;
     const workspaceStatus = workspace.workspaceStatus;
     registerReadTools({
       server,
@@ -770,40 +832,11 @@ export class McpService {
       });
     }
     if (scopes.includes('brain:write')) {
-      registerWriteTools({
-        server,
+      this.registerWriteSurface(server, {
         companyId,
         scopes,
         actorKeyHash,
         actorId: caller?.actorId,
-        deps: {
-          ingest: capture.ingest,
-          facts: core.facts,
-          procedural: knowledge.procedural,
-          documents: capture.documents,
-          feedback: capture.feedback,
-          metrics: this.gates.metrics,
-        },
-      });
-      registerCodeMemoryWriteTools({
-        server,
-        companyId,
-        deps: { ingest: capture.ingest },
-      });
-      registerMediaWriteTools({ server, companyId, deps: this.mediaDeps() });
-      registerHarnessWorkTools({
-        server,
-        companyId,
-        deps: {
-          extraction: harness.extraction,
-          resolution: harness.resolution,
-          predicates: harness.predicates,
-          dreams: this.write.dreams,
-          scenes: () => this.adminWork(SceneSummaryWorkService),
-          beliefs: () => this.adminWork(BeliefStatementWorkService),
-          media: () => this.adminWork(MediaReadingWorkService),
-          affect: () => this.adminWork(AffectReadingWorkService),
-        },
       });
     }
     if (scopes.includes('brain:admin')) {
