@@ -48,6 +48,7 @@ import type { Surreal } from 'surrealdb';
 import { StringRecordId } from 'surrealdb';
 import { nameKeysFor } from '../common/name-key';
 import { userEntityKey } from './user-entity';
+import { actingRun } from '../auth/acting-run';
 
 /** The core predicate the extractor and the onboarding write file names under. */
 const NAME_PREDICATE = 'name';
@@ -83,6 +84,9 @@ export async function followNameFact(
   },
 ): Promise<boolean> {
   if ((p.predicateAlias ?? p.predicate) !== NAME_PREDICATE) return false;
+  // A name said in a run (#1043) is a scratch claim: it never renames the
+  // (tenant-wide) entity; a promotion, written outside the run, does.
+  if (actingRun()) return false;
   if (!p.outcome || !CURRENT_OUTCOMES.has(p.outcome)) return false;
   if (p.recordOutcomeMetric !== true && !(p.confidence > EXPLICIT_ASSERTION)) return false;
   const name = p.object.trim();

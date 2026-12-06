@@ -1,5 +1,5 @@
 import { privacySegmentUserFenceEnabled } from '../common/privacy-flags';
-import { runFence } from './run-scope';
+import { actingRunFence } from './acting-run';
 
 /**
  * Per-member user-scope gate for verbatim window reads (episode_segment,
@@ -52,7 +52,7 @@ export function segmentUserGate(userId: string | undefined): {
   // The run fence (#1043) rides along, as it does on scopeFenceSql: a
   // segment of a run's turns is never served outside the run.
   const owner = segmentOwnerGate(userId);
-  const run = runFence();
+  const run = actingRunFence();
   return { clause: `${owner.clause} ${run.clause}`, params: { ...owner.params, ...run.params } };
 }
 

@@ -5,6 +5,7 @@ import { EntitiesService } from '../entities/entities.service';
 import { BrainScope } from '../auth/api-key.types';
 import { getPolicyContext } from '../common/request-context';
 import { actingCircleTags } from '../auth/circle-scope';
+import { actingRun } from '../auth/acting-run';
 
 /**
  * summarize_entity — one-liner-per-entity surface for LLM context.
@@ -164,7 +165,11 @@ function buildCacheKey(
     '::' +
     (getPolicyContext()?.keyHash ?? 'no-policy') +
     '::' +
-    [...actingCircleTags()].sort().join(',');
+    [...actingCircleTags()].sort().join(',') +
+    // The run and slot (#1043): a summary built inside a run bakes in its
+    // scratch, so it is that run's and slot's entry only.
+    '::' +
+    runKey();
   const raw = `${companyId}::${args.entityId}::${asOf}::${style}::${visibility}::${args.userId ?? ''}`;
   return createHash('sha256').update(raw).digest('hex').slice(0, 32);
 }
@@ -246,4 +251,9 @@ interface CachedSummary {
   /** Wall-clock watermark (max recordedAt) captured at build time. */
   watermark: string | null;
   insertedAt: number;
+}
+
+function runKey(): string {
+  const run = actingRun();
+  return run ? `${run.runId}/${run.agent ?? ''}` : '';
 }

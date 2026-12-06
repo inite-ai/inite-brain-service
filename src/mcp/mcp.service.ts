@@ -35,6 +35,8 @@ import { toolObservationsEnabled } from '../common/tool-observation-flags';
 import { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import { registerHarnessWorkTools } from './harness-work-tools';
 import { registerCaptureTools } from './capture-tools';
+import { applyRunContext } from './run-context';
+import { registerRunReadTools, registerRunWriteTools } from './run-tools';
 import { MediaReadingWorkService } from '../evidence/media-reading-work.service';
 import { registerMediaReadTools, registerMediaWriteTools, type MediaToolDeps } from './media-tools';
 import { EvidenceUploadService } from '../evidence/evidence-upload.service';
@@ -174,6 +176,7 @@ export class McpService {
       actorId,
       deps: { conversation: capture.record.conversation, metrics: this.gates.metrics },
     });
+    registerRunWriteTools({ server, companyId, actorKeyHash, actorId, deps: capture.record.runs });
     registerCodeMemoryWriteTools({
       server,
       companyId,
@@ -698,6 +701,7 @@ export class McpService {
     },
   ): Promise<McpServer> {
     const actorKeyHash = caller?.actorKeyHash ?? `mcp:${companyId}`;
+    const actorId = caller?.actorId;
     const policy = caller?.policy;
     const profile = caller?.toolProfile ?? resolveToolProfile();
     // Bindings are fetched BEFORE the wrappers so the ABAC gate knows
@@ -764,6 +768,15 @@ export class McpService {
         actionOf: resourceActionOf,
       });
     }
+    // The run gate (#1043): inside the policy and grant gates, so a
+    // denied call never reads agent_run; a call naming a run is verified
+    // and runs inside it.
+    applyRunContext(server, {
+      companyId,
+      runs: this.write.capture.record.runs.runs,
+      actorId,
+      keyHash: actorKeyHash,
+    });
     // Applied LAST = INNERMOST: inside policy + grant gates (denied
     // calls record nothing) and inside wrapToolErrors (thrown errors are
     // recorded ok:false then rethrown to keep the client shape).
@@ -782,6 +795,13 @@ export class McpService {
       companyId,
       scopes,
       deps: this.readToolDeps(),
+    });
+    registerRunReadTools({
+      server,
+      companyId,
+      actorKeyHash,
+      actorId,
+      deps: this.write.capture.record.runs,
     });
     registerProceduralReadTools(server, companyId, {
       procedural: knowledge.procedural,
@@ -836,7 +856,7 @@ export class McpService {
         companyId,
         scopes,
         actorKeyHash,
-        actorId: caller?.actorId,
+        actorId,
       });
     }
     if (scopes.includes('brain:admin')) {

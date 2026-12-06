@@ -74,6 +74,13 @@ export interface RequestContext {
    */
   actingCircle?: string;
   /**
+   * The run the connection acts in (#1043, auth/acting-run.ts): from
+   * `?run=&agent=` or the Brain-Run / Brain-Agent headers, set by the
+   * run-context interceptor only after the run was found open and owned
+   * by the caller. Absent = no run, today's behaviour.
+   */
+  actingRun?: import('../auth/acting-run').RunAct;
+  /**
    * Per-tenant retrieval profile, resolved once by ApiKeyGuard next to
    * brainAuth. Entry points hand it down by argument; the ALS slot
    * exists so old no-argument call sites resolve the same object

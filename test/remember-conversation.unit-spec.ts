@@ -227,7 +227,8 @@ describe('remember_conversation tool', () => {
   it('takes no userId and no recorder from the caller', () => {
     const { configs } = register({});
     const keys = Object.keys(configs['remember_conversation']!.inputSchema);
-    expect(keys.sort()).toEqual(['anchors', 'conversationId', 'timezone', 'turns']);
+    // `run` (#1043) names a run the turns belong to, never a user or recorder.
+    expect(keys.sort()).toEqual(['anchors', 'conversationId', 'run', 'timezone', 'turns']);
   });
 
   it('passes the credential identity through and answers counts only', async () => {

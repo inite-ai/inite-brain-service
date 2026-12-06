@@ -314,6 +314,33 @@ user-enumeration oracle either.
 | `POST /v1/entities/:id/forget`  | Hard GDPR cascade — facts + edges + embeddings deleted, HMAC tombstone retained. `brain:admin` or `brain:forget`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `POST /v1/users/:userId/forget` | GDPR erasure of one end-user's memory scope (migration 0055): personal facts (incl. those on shared entities), personal entities + edges + dedup refs, usage/feedback rows, audit mirror. `brain:admin`, `brain:erase` or `brain:forget`; a user-bound token erases only its own user. Leaves a tombstone (`user_tombstone`, 0200: an HMAC of the user id and the time): work accepted before the forget and still running (background extraction, a request whose client gave up, a job) writes nothing after it; an in-flight document write answers 409 `user_forgotten`, a typed fact `REJECTED` with reason `user_forgotten`. Writes accepted after the forget are stored normally (re-consent is the product's call; a fresh forget moves the line). |
 
+## Runs: per-run memory for orchestrated subagents (#1043)
+
+A run is working memory for one orchestrated job. What a subagent writes in
+it is invisible outside the run (`runId IS NONE` is the default fence on
+every read, for every credential): to its own slot alone (`layer: private`)
+or to every agent of the run (`layer: run`), until the run's owner promotes
+it. The run belongs to the credential that started it: anyone else gets 404.
+
+| Endpoint                       | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/runs`                | Start a run: `{ purpose?, ttlHours? (1-168, default 24), userId? }` → `{ runId, status, expiresAt, … }`. The run keeps the caller's user (a user-bound token: its own) and circle; every row written in it keeps them too. `brain:write`. 429 past 200 open runs per tenant.                                                                                                                                                            |
+| `POST /v1/runs/:runId/close`   | End a run: no new writes; readable to the run for one more hour (or until its own expiry, if sooner). Idempotent. `brain:write`. Also on MCP as `end_run`.                                                                                                                                                                                                                                                                              |
+| `POST /v1/runs/:runId/promote` | `{ factIds (1-50), note?, target?: 'tenant' }`: copies run facts into durable memory through the normal resolver (they may supersede, compete with or corroborate), recorded by the promoting agent with `meta.promotedFrom` / `promotedFromRun` / `promotedBy`. The copy keeps the fact's user and circle; `target: 'tenant'` only for a credential that writes tenant-global memory. `brain:write`. Also on MCP as `promote_finding`. |
+| `GET /v1/runs/:runId/findings` | The run's facts, newest first, every slot: `?layer=private\|run&agent=&promoted=true\|false&limit=`. `brain:read`. Also on MCP as `list_run_findings`.                                                                                                                                                                                                                                                                                  |
+
+Acting in a run on the existing routes: send `Brain-Run: <runId>` and,
+for a slot, `Brain-Agent: <slot>` (the MCP URL also takes `?run=&agent=`;
+the two spellings disagreeing is a 400). `POST /v1/search`,
+`POST /v1/synthesize`, the GET reads, `POST /v1/ingest/fact`,
+`POST /v1/ingest/mention` and `POST /v1/facts/:id/retract` take a run; any
+other write answers 400 rather than file its rows as durable memory
+(documents and connectors cannot carry one). A write in a closed run is 409;
+past 5,000 rows a run takes no more (429). Inside a run, retract reaches only
+the run's own facts. A synthesize answer in a run is never cached. When the
+run expires, the `run_retention` job deletes every row not promoted
+([operations](operations.md#run-scope-0203-1043)).
+
 ## A person's emotional data and consents (#909)
 
 Always on — these are rights, not features. A user-bound token acts only for

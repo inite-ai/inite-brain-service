@@ -17,6 +17,7 @@ import { scopeFenceSql } from './scope-visibility';
 import { ForbiddenException } from '@nestjs/common';
 import { getRequestContext } from '../common/request-context';
 import { readSurfaceUserScopeEnabled } from '../common/read-scope-flags';
+import { actingRun } from './acting-run';
 
 // The run fence (#1043) is re-exported so a read surface that spells its
 // own user clause takes every fence it needs from this one module.
@@ -34,13 +35,29 @@ export { runCondition, runFence } from './run-scope';
  */
 export function pinUserScope(requested: string | undefined): string | undefined {
   const authUserId = getRequestContext()?.authUserId;
-  if (!authUserId) return requested;
+  if (!authUserId) return pinToRunUser(requested);
   if (requested !== undefined && requested !== authUserId) {
     throw new ForbiddenException(
       'userId does not match the authenticated user scope of this token',
     );
   }
   return authUserId;
+}
+
+/**
+ * Acting in a run started for a user (#1043), an M2M caller reads and
+ * writes as that user: every row written in the run keeps the run's
+ * user, so the run can never file one user's scratch as tenant-global
+ * memory or under somebody else. A user-bound token never gets here —
+ * its runs are its own user's (RunStoreService.actFor).
+ */
+function pinToRunUser(requested: string | undefined): string | undefined {
+  const runUser = actingRun()?.userId;
+  if (!runUser) return requested;
+  if (requested !== undefined && requested !== runUser) {
+    throw new ForbiddenException('userId does not match the user of the run this call acts in');
+  }
+  return runUser;
 }
 
 /**

@@ -3,6 +3,7 @@ import { scopeForUser } from '../auth/scope-tags';
 import { Surreal, StringRecordId } from 'surrealdb';
 import { isUniqueViolation, queryFirst } from '../db/surreal.service';
 import { addEdgeSupport, withDocumentSupport } from './edge-support';
+import { actingRun } from '../auth/acting-run';
 
 /** `knowledge_edge` row projection — the id, plus the period on a UNIQUE hit. */
 interface EdgeIdRow {
@@ -159,6 +160,12 @@ export function edgeWidenStatements(
  * the idempotency rule cannot drift between copies.
  */
 export async function createEdgeBetween(db: Surreal, p: EdgeWrite): Promise<string | null> {
+  // Per-run memory (#1043): a run holds facts and turns, not relations. An
+  // edge's identity is (in, out, kind, scopeKey) with scopeKey = the user,
+  // so a run edge would BE the durable edge of the same relation — the
+  // scratch would land in durable memory, or a later durable statement on
+  // a row retention deletes. Nothing is written while acting in a run.
+  if (actingRun()) return null;
   const fromRid = new StringRecordId(p.fromEntityId);
   const toRid = new StringRecordId(p.toEntityId);
   const time = edgeTimeContent(p);

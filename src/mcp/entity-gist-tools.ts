@@ -8,6 +8,7 @@ import { compactTimeline, renderProfile, renderTimeline } from './compact-read';
 import { profileGist, timelineEpisodes, timelineGist } from './entity-views';
 import type { RegisterReadToolsOptions } from './read-tools';
 import { userScopeArg } from './user-scope-arg';
+import { RUN_ARG } from './run-context';
 
 /**
  * get_entity_profile and get_entity_timeline — the entity reads whose
@@ -59,6 +60,7 @@ export function registerEntityProfileTool({
           .describe(
             'text (default): with userId, current state as beliefs, disputes and an attribute index. compact: every current fact. full: JSON with ids',
           ),
+        run: RUN_ARG,
       },
     },
     async (args) => {
