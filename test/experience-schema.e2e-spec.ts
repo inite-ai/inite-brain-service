@@ -155,10 +155,16 @@ describe('experience memory schema, fences and forget (release N of #1059)', () 
 
   it('the inward lane serves the admin row and never a client row', async () => {
     const svc = f.app.get(StrategyMemoryService);
-    const served = await svc.retrieve(f.companyId, 'date questions\ntemporal question class', 2);
-    for (const s of served) expect(s.strategyId).toBe(adminId);
+    // The exact text create() embedded: cosine 1 to the admin row and to
+    // every client row. The stub embedder's vectors are signed hashes, so
+    // any other text scores ~0 and often below 0, under findSimilar's
+    // floor of 0 (and retrieve's 0.4), and the read returns nothing for a
+    // reason that has nothing to do with the fence.
+    const text = 'date questions\ntemporal question class';
+    const served = await svc.retrieve(f.companyId, text, 2);
+    expect(served.map((s) => s.strategyId)).toEqual([adminId]);
 
-    const neighbours = await svc.findSimilar(f.companyId, 'date questions', 3);
+    const neighbours = await svc.findSimilar(f.companyId, text, 3);
     expect(neighbours.map((n) => n.strategyId)).toEqual([adminId]);
 
     const listed = await svc.list(f.companyId);

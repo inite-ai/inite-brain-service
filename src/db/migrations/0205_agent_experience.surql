@@ -110,6 +110,8 @@ DEFINE FIELD IF NOT EXISTS nHelpful ON strategy_memory TYPE option<int>
 DEFINE FIELD IF NOT EXISTS nHarmful ON strategy_memory TYPE option<int>
     ASSERT $value = NONE OR $value >= 0;
 
--- No new strategy_memory index in release N: nothing reads by user yet.
--- Recall (N+1) reads one user's O(10^1) rows and brings a measured index
--- if it needs one (single-field, the 0120 rule).
+-- recall_strategies (N+1) and the user forget: a user's strategies.
+-- Single-field on purpose (the 0120 rule: a compound index is the 3.2.4
+-- planner class where a WHERE matches zero rows); agentRole and status
+-- filter the user's O(10^1) rows.
+DEFINE INDEX IF NOT EXISTS strategy_user_idx ON strategy_memory FIELDS userId;
