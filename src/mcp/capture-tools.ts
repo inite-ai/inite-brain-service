@@ -16,28 +16,19 @@ export const REMEMBER_CONVERSATION_MAX_TURNS = 50;
  * acting agent, stamped server-side.
  */
 const REMEMBER_CONVERSATION_INPUT = {
-  conversationId: z
-    .string()
-    .min(1)
-    .max(512)
-    .describe('The conversation the turns belong to, e.g. a session id'),
+  conversationId: z.string().min(1).max(512),
   turns: z
     .array(
       z.object({
         text: z.string().min(1).max(MENTION_TEXT_MAX),
-        at: isoDateTime().describe('When the turn was said'),
-        role: z.enum(['user', 'assistant']).optional().describe('Who said it; default user'),
-        messageId: z
-          .string()
-          .min(1)
-          .max(512)
-          .optional()
-          .describe('Client id of the turn; a turn already remembered under it is skipped'),
+        at: isoDateTime().describe('When it was said'),
+        role: z.enum(['user', 'assistant']).optional(),
+        messageId: z.string().min(1).max(512).optional(),
       }),
     )
     .min(1)
     .max(REMEMBER_CONVERSATION_MAX_TURNS)
-    .describe('1 to 50 turns, oldest first'),
+    .describe('Oldest first'),
   anchors: z
     .array(
       z.object({
@@ -49,8 +40,8 @@ const REMEMBER_CONVERSATION_INPUT = {
     )
     .max(20)
     .optional()
-    .describe('Known entities the turns are about; role speaker/addressee names a participant'),
-  timezone: z.string().max(64).optional().describe('IANA timezone of the speaker'),
+    .describe('Known entities; role speaker/addressee'),
+  timezone: z.string().max(64).optional().describe('IANA'),
 };
 
 /**
@@ -80,7 +71,7 @@ export function registerCaptureTools({
     {
       title: 'Remember conversation turns',
       description:
-        'Stores up to 50 raw conversation turns, each as its own mention with the time it was said; extraction reads them in the background. Idempotent per conversationId and messageId. Returns counts only: accepted, duplicates, deferred (over the rate limit, safe to resend).',
+        'Stores raw conversation turns, each as a mention at its own time. Idempotent per conversationId + messageId. Returns counts: accepted, duplicates, deferred (rate-limited; resendable).',
       inputSchema: REMEMBER_CONVERSATION_INPUT,
       annotations: { idempotentHint: true },
     },

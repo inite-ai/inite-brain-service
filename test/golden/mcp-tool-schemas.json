@@ -847,8 +847,7 @@
       "conversationId": {
         "type": "string",
         "minLength": 1,
-        "maxLength": 512,
-        "description": "The conversation the turns belong to, e.g. a session id"
+        "maxLength": 512
       },
       "turns": {
         "minItems": 1,
@@ -865,10 +864,9 @@
             "at": {
               "type": "string",
               "format": "date-time",
-              "description": "When the turn was said"
+              "description": "When it was said"
             },
             "role": {
-              "description": "Who said it; default user",
               "type": "string",
               "enum": [
                 "user",
@@ -876,7 +874,6 @@
               ]
             },
             "messageId": {
-              "description": "Client id of the turn; a turn already remembered under it is skipped",
               "type": "string",
               "minLength": 1,
               "maxLength": 512
@@ -887,10 +884,10 @@
             "at"
           ]
         },
-        "description": "1 to 50 turns, oldest first"
+        "description": "Oldest first"
       },
       "anchors": {
-        "description": "Known entities the turns are about; role speaker/addressee names a participant",
+        "description": "Known entities; role speaker/addressee",
         "maxItems": 20,
         "type": "array",
         "items": {
@@ -922,7 +919,7 @@
         }
       },
       "timezone": {
-        "description": "IANA timezone of the speaker",
+        "description": "IANA",
         "type": "string",
         "maxLength": 64
       }
