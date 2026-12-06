@@ -16,7 +16,14 @@
  */
 import { StringRecordId, type Surreal } from 'surrealdb';
 import { isoString } from '../common/surreal-date';
-import { RESOLUTION_CANDIDATES, type ResolvableFact } from './fact-resolution';
+import { type ResolvableFact } from './fact-resolution';
+
+/**
+ * Candidate edges judged per open edge. Kept at 10: the #1066 measurement
+ * covered fact items only (edge items were excluded), so the fact cap of 6
+ * is not evidence for edges.
+ */
+export const EDGE_RESOLUTION_CANDIDATES = 10;
 import { runFence } from '../auth/run-scope';
 
 /** Open on both axes: still holds in the world, and memory still believes it. */
@@ -83,7 +90,7 @@ export async function edgeCandidates(db: Surreal, row: OpenEdgeRow): Promise<Ope
     `SELECT ${EDGE_FIELDS} FROM knowledge_edge
       WHERE id != $id AND ${EDGE_OPEN} AND scopeKey = $sk AND (in = $in OR out = $out)
       ORDER BY createdAt DESC LIMIT $k`,
-    { id: row.id, sk: row.scopeKey ?? '', in: row.in, out: row.out, k: RESOLUTION_CANDIDATES },
+    { id: row.id, sk: row.scopeKey ?? '', in: row.in, out: row.out, k: EDGE_RESOLUTION_CANDIDATES },
   );
   return rows ?? [];
 }
