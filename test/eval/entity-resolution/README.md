@@ -132,7 +132,29 @@ Rules, written before the runs:
 - No regression: the `m01`–`m56` rung log identical on both refs and to the 2026-11-02
   judge-off row (15 / 0 / 16 links, no false merge).
 
-RESULTS_PLACEHOLDER
+Measured (judge `off`, SurrealDB v3.3.5 in memory; before = `src/` at `62dcdcfd`, the parent of #1068 (the only `src/` difference), after =
+`origin/main` `5404506b`; 67 mentions):
+
+|                                   | before #1068          | **after #1068**              |
+| --------------------------------- | --------------------- | ---------------------------- |
+| false merges, `inferred-name`     | 1 (`m58`)             | **0**                        |
+| false merges, `declined-namesake` | 1 (`m66`)             | **0**                        |
+| false merges, all other           | 0                     | 0                            |
+| controls joined (4)               | 4                     | 4                            |
+| auto-merge precision              | 90.9% (20/22)         | **100% (20/20)**             |
+| pairwise P / R / F1               | 83.3% / 48.1% / 61.0% | **100%** / 48.1% / **64.9%** |
+| B³ F1                             | 82.8%                 | **84.4%**                    |
+| links: ladder / judge / missed    | 20 / 0 / 16           | 20 / 0 / 16                  |
+
+Before, `m58` (`Christina Hyde`, data analyst) landed on the speaker via `exact`: the
+inferred name had renamed it, and nothing in her facts contradicted the speaker's city;
+`m59` followed. `m66` (`Rachel`, yoga instructor) landed on the classmate via `exact`:
+no attribute on both sides, so the judge-less slot check reused her. After, both are new
+entities, and the four controls join as before (`m61`, `m63`, `m67`, `m65`, all
+`exact`). The `m01`–`m56` rung log is identical line for line on both refs, with the
+same 16 misses as the 2026-11-02 judge-off row (its 15 ladder links plus the 5 new
+links here). Oracle and deferred were not run: there the judge keeps both pairs apart on
+either ref, so they do not measure these rules.
 
 ### 2026-11-02 — the nightly dedup blocks on names too
 
