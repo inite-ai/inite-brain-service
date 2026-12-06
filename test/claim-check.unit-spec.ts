@@ -188,6 +188,35 @@ describe("a sentence that repeats the cited fact's date", () => {
     expect(r.removed).toHaveLength(1);
   });
 
+  it('a dated fact with no figures does not start judging the numbers a sentence carries', async () => {
+    // The regression CI caught: the date gave a digit-free premise digits,
+    // so "SurrealDB 3" and friends began to clash.
+    const lives: CitedFact = {
+      canonicalName: 'Maya',
+      predicate: 'lives_in',
+      object: 'Porto',
+      validFrom: '2026-03-01T00:00:00.000Z',
+    };
+    const r = await check('Maya lives in Porto, 3 streets from the river [f1].', lives);
+    expect(r.removed).toEqual([]);
+  });
+
+  it('a belief or scene id left in the sentence is not read as a misread figure', async () => {
+    // CI e2e (belief / scene / answer-cache lanes): a non-fact handle stays
+    // in the claim text with its hex digits; a dated premise must not judge them.
+    const decided: CitedFact = {
+      canonicalName: 'inventory service',
+      predicate: 'code_memory__decided',
+      object: 'we will use Postgres as the main database',
+      validFrom: '2026-08-01T00:00:00.000Z',
+    };
+    const r = await check(
+      'Postgres was decided first [f1]; the inventory service now uses SurrealDB [semantic_belief:12c6a95f4db7cf206606a287].',
+      decided,
+    );
+    expect(r.removed).toEqual([]);
+  });
+
   it('an undated fact keeps the old premise (no date to repeat)', async () => {
     const undated: CitedFact = { ...offer, validFrom: undefined };
     const r = await check('Anya Kovac submitted an offer of €710k on 14 Birch Lane [f1].', undated);

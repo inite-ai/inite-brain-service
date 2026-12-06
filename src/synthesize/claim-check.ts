@@ -170,6 +170,33 @@ function claimPremise(fact: CitedFact): string {
   return `${fact.canonicalName} — ${fact.predicate.replace(/_/gu, ' ')}: ${fact.object}${asOf}`;
 }
 
+/** The `(as of YYYY-MM-DD)` suffix claimPremise appends. */
+const AS_OF = / \(as of (\d{4})-(\d{2})-(\d{2})\)/gu;
+
+/**
+ * The number check against what the generator was shown, without letting
+ * the date suffix change what the check is about. `numberClash` only judges
+ * a premise that states numbers of its own; the date must not make a
+ * digit-free fact ("Maya — lives in: Porto") start judging every number a
+ * sentence carries. So the check runs on the premise without its dates,
+ * and the sentence's numbers that are parts of a cited fact's date
+ * (year, month, day, with or without the leading zero) are taken out first:
+ * a sentence repeating the date the generator saw is the fact's own, not a
+ * misread figure. A number that only coincides with a date part is waved
+ * through by this; the NLI label still judges it.
+ */
+function datedNumberClash(premise: string, hypothesis: string): boolean {
+  const parts = new Set<string>();
+  for (const [, y = '', mo = '', d = ''] of premise.matchAll(AS_OF)) {
+    for (const p of [y, mo, String(Number(mo)), d, String(Number(d))]) parts.add(p);
+  }
+  const core = premise.replace(AS_OF, '');
+  const rest = parts.size
+    ? hypothesis.replace(/\d+/gu, (n) => (parts.has(n) ? ' ' : n))
+    : hypothesis;
+  return numberClash(core, rest);
+}
+
 /** The three-way NLI labels of hypotheses under one premise; undefined when no model can answer. */
 export type NliPort = (
   premise: string,
@@ -214,7 +241,7 @@ export async function checkClaims(
       group.map((p) => p.hypothesis),
     );
     for (const [i, pair] of group.entries()) {
-      if (!claimStands(labels[i]) || numberClash(premise, pair.hypothesis)) {
+      if (!claimStands(labels[i]) || datedNumberClash(premise, pair.hypothesis)) {
         unsupported.add(pair.sentence);
       }
     }
