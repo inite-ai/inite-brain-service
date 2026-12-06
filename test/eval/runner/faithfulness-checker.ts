@@ -63,6 +63,29 @@ function extractDiagnostics(
   };
 }
 
+/** The explain-mode abstain entry (src/synthesize/decision-log.ts), as the runner reads it. */
+interface AbstainEntry {
+  abstainPath?: string;
+  verdict?: string;
+  generatorAnswer?: string;
+  generatorCitations?: number;
+  claimCheckRemoved?: number;
+}
+
+/**
+ * The trailing `kind: 'abstain'` entry of an explain-mode decisionLog —
+ * present only on a low_coverage decline; undefined otherwise, or against
+ * a server that predates it.
+ */
+export function abstainEntryOf(decisionLog: unknown): AbstainEntry | undefined {
+  if (!Array.isArray(decisionLog)) return undefined;
+  const entry: unknown = decisionLog.find(
+    (e: unknown) =>
+      typeof e === 'object' && e !== null && (e as { kind?: unknown }).kind === 'abstain',
+  );
+  return entry === undefined ? undefined : (entry as AbstainEntry);
+}
+
 /**
  * Runs each scenario's synthesizeQueries via brain's /v1/synthesize
  * endpoint and pipes (answer, citations) through the RAGAS-style
@@ -91,12 +114,19 @@ export class FaithfulnessChecker {
         // production refusal contract — so the verifier actually
         // fail-closes on an unsupported premise. Everything else keeps
         // the lenient path.
+        // explain: the decisionLog carries, on a low_coverage decline,
+        // the abstain entry naming the gate and the withheld generator
+        // answer (src/synthesize/decision-log.ts) — printed by the debug
+        // dump below. Diagnostics only: explain changes no verdict (it
+        // bypasses the answer cache, which a fresh eval tenant misses).
         const res = await this.brain.synthesize({
           query: e.query,
           limit: 5,
           synthesisGuardrails: e.expectRefusal ? 'strict' : 'lenient',
           asOf: e.asOf,
+          explain: true,
         });
+        const abstain = abstainEntryOf(res.decisionLog);
 
         const answer = res.answer;
         const diag = extractDiagnostics(answer, res, e.expectedAnswerLang);
@@ -216,8 +246,17 @@ export class FaithfulnessChecker {
           console.log(
             `[faithfulness-debug] ${scenario.id} q="${e.query}" ` +
               `score=${score.faithfulness === null ? 'null' : score.faithfulness.toFixed(2)} ` +
-              `claims=${score.totalClaims} reason=${res.reason ?? '-'} answer="${answer.slice(0, 200)}"`,
+              `claims=${score.totalClaims} reason=${res.reason ?? '-'} ` +
+              `abstainPath=${abstain?.abstainPath ?? '-'} answer="${answer.slice(0, 200)}"`,
           );
+          if (abstain) {
+            console.log(
+              `[faithfulness-debug] abstain: verdict=${abstain.verdict ?? '-'} ` +
+                `generatorCitations=${abstain.generatorCitations ?? '-'} ` +
+                `claimCheckRemoved=${abstain.claimCheckRemoved ?? '-'} ` +
+                `generatorAnswer="${(abstain.generatorAnswer ?? '-').slice(0, 300)}"`,
+            );
+          }
 
           console.log(
             `[faithfulness-debug] sourceFacts: ${sourceFacts.map((f) => `[${f.factId.slice(-8)}] ${f.predicate}=${f.object.slice(0, 60)}`).join(' | ')}`,

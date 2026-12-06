@@ -26,10 +26,45 @@
 
 import type { SearchHit } from '../search/search.types';
 import type { ScoreBreakdown } from '../search/internals/types';
+import type { AbstainPath } from '../metrics/synthesize-outcome';
 
 type DecisionRejectReason = 'low_score' | 'not_relevant_to_query' | 'duplicate_predicate';
 
-export interface DecisionLogEntry {
+/**
+ * One entry of the explain-mode log: a per-fact trace, or — on a
+ * `low_coverage` decline only — one trailing abstain entry naming the gate
+ * that declined. Consumers tell them apart by `kind === 'abstain'`; fact
+ * entries carry no `kind` (unchanged since Phase 1).
+ */
+export type DecisionLogEntry = FactDecisionLogEntry | AbstainDecisionLogEntry;
+
+/**
+ * Why a synthesize answered "I don't have that in my memory." Several
+ * gates share that wire reason (`low_coverage`), and nothing in the
+ * response said which one fired — the nightly quality eval failed on
+ * declines over retrieved, on-point facts and could not tell a citation
+ * guard from a verifier verdict (2026-12). Explain mode only (the log is
+ * absent otherwise), so a normal response is byte-identical.
+ */
+export interface AbstainDecisionLogEntry {
+  kind: 'abstain';
+  /** The gate; same value as the `path` label of brain_abstain_path_total. */
+  abstainPath: AbstainPath;
+  /** The verifier's verdict on the answer the gate withheld (absent before generation). */
+  verdict?: 'supported' | 'partial' | 'unsupported' | undefined;
+  /**
+   * The generator's answer the gate withheld, before the claim check edited
+   * it (absent before generation). The caller's own memory, in the caller's
+   * own explain response — never logged.
+   */
+  generatorAnswer?: string | undefined;
+  /** Fact/edge citations the generator's answer resolved to before the gates. */
+  generatorCitations?: number | undefined;
+  /** Sentences the claim check (claim-check.ts) removed from that answer. */
+  claimCheckRemoved?: number | undefined;
+}
+
+export interface FactDecisionLogEntry {
   factId: string;
   entityId: string;
   canonicalName: string;
@@ -66,9 +101,9 @@ export function buildDecisionLog(
   hits: SearchHit[],
   citedFactIds: ReadonlySet<string>,
   opts: BuildDecisionLogOptions = {},
-): DecisionLogEntry[] {
+): FactDecisionLogEntry[] {
   const lowScoreThreshold = opts.lowScoreThreshold ?? 0.1;
-  const entries: DecisionLogEntry[] = [];
+  const entries: FactDecisionLogEntry[] = [];
   const seenPredicatesByEntity = new Map<string, Set<string>>();
 
   for (const hit of hits) {
