@@ -197,6 +197,7 @@ export class CommitWriterService {
               typeRaw: me.typeRaw,
               canonical: me.canonical,
               known: me.known,
+              declined: me.declined,
             },
             // Two anchors, most specific first. A system-of-record id names
             // WHICH entity this is (a CRM contact by its id, whatever it is

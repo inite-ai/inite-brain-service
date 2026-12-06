@@ -24,6 +24,15 @@ export interface ExtractedEntity {
    * memory did not already hold.
    */
   known?: string | undefined;
+  /**
+   * The known entities of the memory context that carry this mention's
+   * name and that the extractor did NOT pin it to (`known: null`): it read
+   * the sentence with them in front of it and wrote a new entity. A
+   * resolution decision like the pin, in the other direction — the naming
+   * ladder does not file the mention under one of them on its name alone
+   * (entity-upsert.service.ts). Absent when nothing was declined.
+   */
+  declined?: string[] | undefined;
 }
 
 export interface ExtractedFact {

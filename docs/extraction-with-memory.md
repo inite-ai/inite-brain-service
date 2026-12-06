@@ -165,7 +165,27 @@ Mike"), or the fact a client writes at onboarding —
 `record_fact({entityRef: {vertical: 'user', id}, predicate: 'name',
 object, userId})`, the same node. The old name stays an alias. The rule
 is narrow: an entity minted from a name keeps it; only one still named
-by its reference id, or the user's own entity, follows the fact. The
+by its reference id, or the user's own entity, follows the fact. And
+only a STATED name moves it: an extracted `name` fact in the contract's
+inferred band (confidence ≤ 0.8) is kept as a fact and renames nothing,
+so "help me edit Christina Hyde's resume" filed as `name: Christina Hyde`
+at 0.7 on the speaker no longer turns the user into Christina Hyde (and
+her resume's employer into theirs). An explicit assertion renames —
+also when it restates a value already on record (CORROBORATED) — and
+so does a caller's typed record, whatever confidence it left at default.
+
+**A known entity left unpinned is a decision too.** When the extractor
+writes a NEW entity (`known: null`) while a known entity of the very
+name sits in its context, it has read the sentence beside that entity
+and said "someone else". The mention carries those ids as `declined`
+(the candidate payload keeps them through the document path), and the
+naming ladder's name rungs reuse a declined entity only on positive
+evidence — a judge's `same`, or facts that agree on who the person is
+(`compareIdentity`) — never because nothing contradicted it. Otherwise
+a new entity is minted, and the same-named pair is the dedup pass's to
+judge (in harness mode an `entity_match` item). A yoga instructor
+Rachel and the user's Arabic classmate Rachel used to become one node
+this way. The
 caller's speaker anchor with a `name` names the entity directly as well
 (`nameParticipant`). The memory context pins the user's entity as KNOWN
 on every turn of theirs, resolved by its key, never by name, so "I moved

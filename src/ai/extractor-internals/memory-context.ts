@@ -29,6 +29,7 @@
  * are mapped back to record ids here, by a pure function, so an
  * invented handle can never reach the graph.
  */
+import { nameKey } from '../../common/name-key';
 
 export interface MemoryTurn {
   /** ISO instant the turn occurred. */
@@ -215,6 +216,22 @@ export function knownEntityId(ctx: MemoryContext | undefined, raw: unknown): str
   const handle = normalizeHandle(raw, 'e');
   if (!handle || !ctx) return undefined;
   return ctx.entities.find((e) => e.handle === handle)?.id;
+}
+
+/**
+ * The known entities the extractor was shown under one of these names —
+ * compared by transliterated key (name-key.ts), the ladder's own notion
+ * of "the same name". For a mention it did not pin, these are the ones it
+ * read the sentence beside and declined.
+ */
+export function declinedEntityIds(
+  ctx: MemoryContext | undefined,
+  names: ReadonlyArray<string | undefined>,
+): string[] {
+  if (!ctx) return [];
+  const keys = new Set(names.map((n) => (n ? nameKey(n) : '')).filter((k) => k !== ''));
+  if (keys.size === 0) return [];
+  return [...new Set(ctx.entities.filter((e) => keys.has(nameKey(e.name))).map((e) => e.id))];
 }
 
 /** Map the fact handles the extractor returned to record ids, dropping the invented ones. */

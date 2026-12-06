@@ -19,6 +19,21 @@
  * identity is whatever they last said it is. Both conditions are read
  * off the row itself in the one UPDATE, so nothing is fetched first.
  *
+ * And the name must be STATED, not inferred. A name is an identity claim:
+ * the moment it lands the entity answers to it, the old placeholder becomes
+ * an alias, and the next mention of that name resolves onto this node by
+ * the exact rung. An extracted `name` fact in the contract's inferred band
+ * (confidence <= EXPLICIT_ASSERTION) is kept as a fact and renames nothing
+ * — measured on LongMemEval: a user asking for help with Christina Hyde's
+ * resume got `name: Christina Hyde` at 0.7, became "Christina Hyde", and
+ * the resume's employer and college were filed as the user's. What does
+ * rename: an explicit assertion (above the band — "I'm Sasha"), including
+ * an explicit restatement of a value already on record (CORROBORATED: the
+ * inferred fact came first and must not block it), and a caller's typed
+ * record on the reference (the direct path, `recordOutcomeMetric` —
+ * conflict-flags.ts uses the same marker), which states the name whatever
+ * confidence the caller left at its default.
+ *
  * And the fact's scope must be the entity's: identity is tenant-wide
  * while a fact may be personal (0055), so a user's private `name` fact
  * on a shared node stays theirs — the node's visible name never comes
@@ -38,8 +53,20 @@ import { actingRun } from '../auth/acting-run';
 /** The core predicate the extractor and the onboarding write file names under. */
 const NAME_PREDICATE = 'name';
 
-/** The outcomes after which the fact IS the entity's current name. */
-const CURRENT_OUTCOMES: ReadonlySet<string> = new Set(['INSERTED', 'SUPERSEDED']);
+/**
+ * The extraction contract's line between an explicit assertion and an
+ * inferred one (prompts.ts: "reserve >0.8 for explicit assertions,
+ * 0.5–0.8 for inferred"); pinned to the prompt text by
+ * test/entity-name.unit-spec.ts.
+ */
+export const EXPLICIT_ASSERTION = 0.8;
+
+/**
+ * The outcomes after which the fact IS the entity's current name —
+ * CORROBORATED included: the same value already stood (inferred, say),
+ * and this statement of it is the one that may carry the name.
+ */
+const CURRENT_OUTCOMES: ReadonlySet<string> = new Set(['INSERTED', 'SUPERSEDED', 'CORROBORATED']);
 
 export async function followNameFact(
   db: Surreal,
@@ -49,6 +76,10 @@ export async function followNameFact(
     predicateAlias?: string | undefined;
     object: string;
     userId?: string | undefined;
+    /** The fact's confidence — the extractor's band, or the caller's value. */
+    confidence: number;
+    /** Set by the typed direct path only: the caller's own record. */
+    recordOutcomeMetric?: boolean | undefined;
     outcome: string | undefined;
   },
 ): Promise<boolean> {
@@ -57,6 +88,7 @@ export async function followNameFact(
   // (tenant-wide) entity; a promotion, written outside the run, does.
   if (actingRun()) return false;
   if (!p.outcome || !CURRENT_OUTCOMES.has(p.outcome)) return false;
+  if (p.recordOutcomeMetric !== true && !(p.confidence > EXPLICIT_ASSERTION)) return false;
   const name = p.object.trim();
   if (!name) return false;
   // SET evaluates left to right: the union sees the old canonical name.

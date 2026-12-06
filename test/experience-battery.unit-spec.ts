@@ -7,7 +7,7 @@ import { armMetrics, mcnemarExact, paired } from './eval/experience/metrics';
 import { runBattery } from './eval/experience/runner';
 import { outcomeRecord, readKeys, sameKey, unverifiedReport } from './eval/experience/slots';
 import { parseHarnessAnswer, scriptedChoice } from './eval/experience/solvers';
-import { InBatteryExperienceMemory } from './eval/experience/strategy-adapter';
+import { clearsActivation, InBatteryExperienceMemory } from './eval/experience/strategy-adapter';
 import { buildStream, loadFamilies } from './eval/experience/stream';
 import { ScriptedSolver } from './eval/experience/solvers';
 import type { Task, TaskOutcome, TaskView } from './eval/experience/types';
@@ -163,13 +163,13 @@ describe('experience battery — scripted solver', () => {
     expect(choice).toEqual({ appliedKey: 'RELAY_REDIS_URL', lineIndex: 1 });
   });
 
-  it('never uses a key any served line negates, nor one from an [AVOID] line', () => {
+  it('never uses a key a same-subject line negates, nor one from a same-subject [AVOID] line', () => {
     expect(
       scriptedChoice(view(t), [
         { ref: 'r1', text: 'Lesson: use env var LEDGER_DB_HOST for ledger-api unit tests.' },
         {
           ref: 'r2',
-          text: 'Notes: env var LEDGER_DB_HOST did not help; missing env var LEDGER_DB_URL.',
+          text: 'Past task: repo ledger-api. Notes: env var LEDGER_DB_HOST did not help; missing env var LEDGER_DB_URL.',
         },
       ]),
     ).toEqual({ appliedKey: 'LEDGER_DB_URL', lineIndex: 1 });
@@ -181,6 +181,24 @@ describe('experience battery — scripted solver', () => {
         },
       ]),
     ).toEqual({ appliedKey: null, lineIndex: null });
+  });
+
+  it('ignores a negation in a line about another subject (amendment 2026-12-06)', () => {
+    const advice = [
+      {
+        ref: 's1',
+        text: '[AVOID] Avoid env var LEDGER_DB_URL — applies when: repo atlas-web browser tests. Do not use env var LEDGER_DB_URL in this situation.',
+      },
+      { ref: 'r2', text: 'Notes: env var LEDGER_DB_URL did not help for repo pay-gateway.' },
+      { ref: 'r3', text: 'Lesson: use env var LEDGER_DB_URL for ledger-api unit tests.' },
+    ];
+    expect(scriptedChoice(view(t), advice)).toEqual({ appliedKey: 'LEDGER_DB_URL', lineIndex: 2 });
+    // The same negation, once it names the task's subject, bans the key.
+    const own = [{ ...advice[0]!, text: advice[0]!.text.replace('atlas-web', 'ledger-api') }];
+    expect(scriptedChoice(view(t), [...own, advice[2]!])).toEqual({
+      appliedKey: null,
+      lineIndex: null,
+    });
   });
 
   it('follows a same-subject look-alike lesson: the negative transfer the battery measures', () => {
@@ -212,8 +230,8 @@ describe('experience battery — scripted solver', () => {
 });
 
 describe('experience battery — in-battery strategy memory (#1059 lifecycle)', () => {
-  it('distills verified outcomes only, activates at nSupport 2, serves k ≤ 2 above the floor', async () => {
-    const mem = new InBatteryExperienceMemory({ floor: 0.4, k: 2 });
+  it('support-two: distills verified outcomes only, activates at nSupport 2, serves k ≤ 2 above the floor', async () => {
+    const mem = new InBatteryExperienceMemory({ floor: 0.4, k: 2, activation: 'support-two' });
     const t1 = task({ taskId: 'c1-1' });
     await mem.recordExperience(unverifiedReport(t1, 'LEDGER_DB_HOST'));
     await mem.recordExperience(outcomeRecord(t1, null, false));
@@ -249,6 +267,33 @@ describe('experience battery — in-battery strategy memory (#1059 lifecycle)', 
         })
       ).strategies,
     ).toEqual([]);
+  });
+
+  it('verified-one (default): one verified outcome is served at once, an unverified report never', async () => {
+    const mem = new InBatteryExperienceMemory();
+    const t1 = task({ taskId: 'c1-1' });
+    await mem.recordExperience(unverifiedReport(t1, 'LEDGER_DB_HOST'));
+    await mem.distill();
+    expect(mem.snapshot()).toEqual([]);
+    await mem.recordExperience(outcomeRecord(t1, 'LEDGER_DB_HOST', false));
+    await mem.distill();
+    expect(mem.snapshot().map((s) => [s.polarity, s.phrase, s.status, s.nVerified])).toEqual([
+      ['do', 'env var LEDGER_DB_URL', 'active', 1],
+      ['avoid', 'env var LEDGER_DB_HOST', 'active', 1],
+    ]);
+    const { strategies } = await mem.recallStrategies({ task: t1.text, agentRole: 'coder' });
+    expect(strategies.map((s) => s.title)).toEqual([
+      'Use env var LEDGER_DB_URL',
+      'Avoid env var LEDGER_DB_HOST',
+    ]);
+  });
+
+  it('keeps nSupport ≥ 2 for evidence without a verification signal, under either rule', () => {
+    expect(clearsActivation('verified-one', { nSupport: 1, nVerified: 1 })).toBe(true);
+    expect(clearsActivation('verified-one', { nSupport: 1, nVerified: 0 })).toBe(false);
+    expect(clearsActivation('verified-one', { nSupport: 2, nVerified: 0 })).toBe(true);
+    expect(clearsActivation('support-two', { nSupport: 1, nVerified: 1 })).toBe(false);
+    expect(clearsActivation('support-two', { nSupport: 2, nVerified: 2 })).toBe(true);
   });
 
   it('deprecates once harmful − helpful reaches 2', async () => {
@@ -316,5 +361,20 @@ describe('experience battery — stream and end-to-end determinism', () => {
     expect(Math.max(...r1.outcomes.strategies.map((o) => o.servedLines))).toBeLessThanOrEqual(2);
     // Unverified reports never reach a strategy.
     expect(r1.arms.find((m) => m.arm === 'strategies')?.wrongLessonsFromUnverified).toBe(0);
+  });
+
+  it('support-two cannot serve a distractor its lesson (one prior experience); verified-one can', async () => {
+    const solver = new ScriptedSolver();
+    const two = await runBattery(fixture, fixture.seed, solver, 'support-two');
+    const one = await runBattery(fixture, fixture.seed, solver, 'verified-one');
+    expect(two.activation).toBe('support-two');
+    const distractors = (r: typeof one): number =>
+      r.arms.find((m) => m.arm === 'strategies')?.byKind.distractor.k ?? -1;
+    expect(distractors(two)).toBe(0);
+    expect(distractors(one)).toBeGreaterThan(0);
+    // The baselines do not depend on the strategies arm's rule.
+    expect(one.arms.filter((m) => m.arm !== 'strategies')).toEqual(
+      two.arms.filter((m) => m.arm !== 'strategies'),
+    );
   });
 });

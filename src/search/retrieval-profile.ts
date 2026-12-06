@@ -342,6 +342,16 @@ export interface RetrievalProfile {
    */
   entityExpansion: boolean;
   /**
+   * Facet coverage (src/search/internals/query-structure.ts): a
+   * conjunctive or comparative question ("X and Y", "X compared to Y")
+   * is also retrieved once per facet, and each facet's best fact is
+   * kept through the fact-centric cut and the focus view, so a sum or
+   * a difference over two facts has both. Not an env flag: on in every
+   * genre, a tenant overlay can turn it off. A question with fewer than
+   * two facets is untouched either way.
+   */
+  facetCoverage: boolean;
+  /**
    * V8 §4 importance scoring: fold the deriver-stamped source.salience
    * (0-3, DERIVER_SALIENCE_STAMP) into ranking as a multiplicative
    * factor. Unstamped rows sit on the neutral grade; off →
@@ -780,6 +790,7 @@ function resolveForGenre(genre: RetrievalGenre, env: NodeJS.ProcessEnv): Retriev
       'RETRIEVAL_ENTITY_EXPANSION',
       preset.entityExpansion,
     ),
+    facetCoverage: true,
     salienceScoring: presetFlagNotDisabled(
       env,
       'RETRIEVAL_SALIENCE_SCORING',
@@ -981,6 +992,7 @@ export function resolveRetrievalProfileFor(
     'enumStrict',
     'wideProbe',
     'entityExpansion',
+    'facetCoverage',
     'salienceScoring',
     'updateStoryRendering',
     'orderingFrame',
