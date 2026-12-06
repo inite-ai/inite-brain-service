@@ -44,7 +44,7 @@
 --   source      option<string>; NONE or 'admin' = Brain's own inward lane
 --               (every row today), 'client' = distilled from
 --               agent_experience. The inward lane and the admin routes read
---               NONE/'admin' only (src/auth/experience-scope.ts), so a
+--               non-client rows only (src/auth/experience-scope.ts), so a
 --               client row never reaches Brain's synthesize prompt or
 --               another user.
 --   nHelpful / nHarmful  option<int>, >= 0; feedback from served outcomes
@@ -110,10 +110,6 @@ DEFINE FIELD IF NOT EXISTS nHelpful ON strategy_memory TYPE option<int>
 DEFINE FIELD IF NOT EXISTS nHarmful ON strategy_memory TYPE option<int>
     ASSERT $value = NONE OR $value >= 0;
 
--- NO new strategy_memory index, on purpose. Both a compound
--- (userId, agentRole, status) and a single-field userId index made the
--- inward lane's read (`companyId = … AND userId IS NONE … AND status
--- INSIDE …`, ORDER BY the cosine) match zero rows on 3.3.5 in this PR's
--- e2e: the planner class 0120 documents. The table keeps exactly the
--- indexes its readers had before; recall (N+1) reads one user's O(10^1)
--- rows and brings its own measured index if it needs one.
+-- No new strategy_memory index in release N: nothing reads by user yet.
+-- Recall (N+1) reads one user's O(10^1) rows and brings a measured index
+-- if it needs one (single-field, the 0120 rule).

@@ -142,6 +142,17 @@ describe('experience memory schema, fences and forget (release N of #1059)', () 
     expect(ids.map(String)).toEqual([adminId]);
   });
 
+  it('the inward fence keeps the admin row next to the serving predicates', async () => {
+    const fence = inwardStrategyFence();
+    const ids = await query<unknown[]>(
+      `SELECT VALUE id FROM strategy_memory
+         WHERE companyId = $c AND ${fence.clause}
+           AND status INSIDE ['candidate', 'active'] AND embedding != NONE`,
+      { c: f.companyId, ...fence.params },
+    );
+    expect(ids.map(String)).toEqual([adminId]);
+  });
+
   it('the inward lane serves the admin row and never a client row', async () => {
     const svc = f.app.get(StrategyMemoryService);
     const served = await svc.retrieve(f.companyId, 'date questions\ntemporal question class', 2);

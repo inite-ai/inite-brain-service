@@ -37,7 +37,11 @@ interface Fence {
  */
 export function inwardStrategyFence(): Fence {
   return {
-    clause: "(userId IS NONE AND (source IS NONE OR source = 'admin'))",
+    // `!=` rather than `IS NONE OR = 'admin'`: NONE passes either way and
+    // 0205's ASSERT admits only 'admin' | 'client', so the row set is the
+    // same; one conjunction keeps the read next to the (companyId, status)
+    // index plain.
+    clause: "(userId IS NONE AND source != 'client')",
     params: {},
   };
 }

@@ -12,7 +12,7 @@
  *    strategy_memory rows stamped with them.
  *
  * The fences are evaluated against rows with a small interpreter of the
- * SurrealQL subset they use (IS NONE, =, AND, OR, parentheses), so each
+ * SurrealQL subset they use (IS NONE, =, !=, AND, OR, parentheses), so each
  * test states a row set, not a string.
  */
 import { readFileSync } from 'node:fs';
@@ -37,10 +37,10 @@ import { sweepExpiredRuns, type RunRetentionDb } from '../src/runs/run-retention
 type Row = Record<string, unknown>;
 
 function tokenize(sql: string): string[] {
-  return sql.match(/\(|\)|'[^']*'|\$\w+|[A-Za-z_]\w*|=/g) ?? [];
+  return sql.match(/\(|\)|'[^']*'|\$\w+|[A-Za-z_]\w*|!=|=/g) ?? [];
 }
 
-/** Evaluate a fence clause on one row: IS NONE, =, AND, OR, parentheses. */
+/** Evaluate a fence clause on one row: IS NONE, =, !=, AND, OR, parentheses. */
 function evaluate(clause: string, row: Row, params: Record<string, unknown>): boolean {
   const toks = tokenize(clause);
   let i = 0;
@@ -63,6 +63,10 @@ function evaluate(clause: string, row: Row, params: Record<string, unknown>): bo
     if (toks[i] === 'IS' && toks[i + 1] === 'NONE') {
       i += 2;
       return value(t) === undefined;
+    }
+    if (toks[i] === '!=') {
+      i++;
+      return value(t) !== value(toks[i++]!);
     }
     if (toks[i] === '=') {
       i++;
