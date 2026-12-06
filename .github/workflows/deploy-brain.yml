@@ -386,7 +386,7 @@ jobs:
       # target already passed this deploy's gates when it first ran.
       - name: Install cosign
         if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Verify the image signature
         if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
         env:
