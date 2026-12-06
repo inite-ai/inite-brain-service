@@ -1,6 +1,7 @@
 import { UnauthorizedException } from '@nestjs/common';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { BrainScope } from '../auth/api-key.types';
+import { registerCaptureTools } from './capture-tools';
 import { registerCodeMemoryReadTools, registerCodeMemoryWriteTools } from './code-memory-tools';
 import { registerCommunityTools } from './community-tools';
 import { registerHarnessWorkTools } from './harness-work-tools';
@@ -89,6 +90,7 @@ function record(): Recorded[] {
     actorId: undefined,
     deps: none,
   });
+  registerCaptureTools({ server, companyId, actorKeyHash: '', deps: none });
   registerCodeMemoryWriteTools({ server, companyId, deps: none });
   registerMediaWriteTools({ server, companyId, deps: {} });
   registerHarnessWorkTools({ server, companyId, deps: {} });
@@ -144,6 +146,7 @@ export function requiredScopeOf(name: string): BrainScope | null {
       actorId: undefined,
       deps: none,
     });
+    registerCaptureTools({ server: ws, companyId: '', actorKeyHash: '', deps: none });
     registerCodeMemoryWriteTools({ server: ws, companyId: '', deps: none });
     registerMediaWriteTools({ server: ws, companyId: '', deps: {} });
     registerHarnessWorkTools({ server: ws, companyId: '', deps: {} });

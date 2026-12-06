@@ -25,6 +25,7 @@ import {
   WorkspaceDeps,
   WriteCaptureDeps,
   WriteFamilyDeps,
+  WriteRecordDeps,
 } from '../src/mcp/tool-deps';
 
 export interface McpServiceStubs {
@@ -45,6 +46,7 @@ export interface McpServiceStubs {
   embedder?: unknown;
   documents?: unknown;
   feedback?: unknown;
+  conversation?: unknown;
   policyGate?: unknown;
   packToolsReader?: unknown;
   packToolProxy?: unknown;
@@ -78,7 +80,11 @@ export function mcpServiceWith(s: McpServiceStubs = {}): McpService {
     ),
   );
   const write = new WriteFamilyDeps(
-    new WriteCaptureDeps(req(s.ingest), req(s.documents), req(s.feedback)),
+    new WriteCaptureDeps(
+      req(s.ingest),
+      req(s.documents),
+      new WriteRecordDeps(req(s.feedback), req(s.conversation)),
+    ),
     new HarnessWorkDeps(opt(s.extractionWork), opt(s.factResolution), opt(s.predicateWork)),
     opt(s.dreamsWork),
   );

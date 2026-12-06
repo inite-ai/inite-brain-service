@@ -33,6 +33,9 @@ export interface KnownEntity {
   name?: string;
 }
 
+/** The mention text cap, shared with the MCP batch door (remember_conversation). */
+export const MENTION_TEXT_MAX = 16_000;
+
 export class IngestMentionDto {
   // Hard ceiling on mention text. A 16 000-char mention chunks to
   // ~4 000 tokens for the extractor — well above any realistic chat
@@ -40,7 +43,7 @@ export class IngestMentionDto {
   // payload can't blow the OpenAI bill. Service-side truncation in
   // ExtractorService is the defence-in-depth backstop.
   @IsString()
-  @MaxLength(16_000)
+  @MaxLength(MENTION_TEXT_MAX)
   text!: string;
 
   /**

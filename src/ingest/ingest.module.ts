@@ -12,6 +12,7 @@ import { MentionPersistService } from './mention-persist.service';
 import { MentionIngestService } from './mention-ingest.service';
 import { MentionProjectionService } from './mention-projection.service';
 import { LinkIngestService } from './link-ingest.service';
+import { ConversationIngestService } from './conversation-ingest.service';
 
 /**
  * The legacy ingest routes (fact / mention / link). Write primitives live
@@ -36,7 +37,8 @@ import { LinkIngestService } from './link-ingest.service';
     MentionIngestService,
     MentionProjectionService,
     LinkIngestService,
+    ConversationIngestService,
   ],
-  exports: [IngestService, IngestPredictionService, IngestCoreModule],
+  exports: [IngestService, ConversationIngestService, IngestPredictionService, IngestCoreModule],
 })
 export class IngestModule {}

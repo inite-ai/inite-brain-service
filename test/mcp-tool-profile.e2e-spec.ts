@@ -130,7 +130,10 @@ describe('MCP tool profiles over HTTP', () => {
     // down from 10 120 before the schema fix and the profile. Tool
     // annotations (tool-annotations.ts, required by Claude's connector
     // directory) cost ~510 on the full surface: 8 322 → 8 830.
-    expect(full).toBeLessThan(9_000);
+    // remember_conversation (#1055, the MCP capture door, listed in full
+    // and not in core) costs ~430 more: ~9 260, so the ceiling moved by
+    // one tool's worth. Core is unchanged.
+    expect(full).toBeLessThan(9_500);
     expect(core).toBeLessThan(2_600);
   });
 

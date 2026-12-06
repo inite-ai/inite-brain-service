@@ -73,6 +73,7 @@ describe('MCP tool input schemas vs test/golden/mcp-tool-schemas.json', () => {
       'take_memory_work',
       'ingest_document',
       'record_feedback',
+      'remember_conversation',
       'rename_workspace',
       'relationship_context',
     ]) {
