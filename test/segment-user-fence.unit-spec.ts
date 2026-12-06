@@ -27,10 +27,11 @@ import type { SceneVersionService } from '../src/scenes/scene-version';
  * visibility, fail-closed on un-backfilled rows) and the write side
  * (both composers persist the sorted member set).
  */
-const GLOBAL_ONLY = 'AND userId IS NONE';
-const SCOPED_LEGACY = 'AND (userId IS NONE OR userId = $scopeUserId)';
-const SCOPED_FENCED =
-  'AND (userId = $scopeUserId OR (userId IS NONE AND userIds IS NOT NONE AND (array::len(userIds) = 0 OR userIds CONTAINS $scopeUserId)))';
+// Every branch carries the run fence (#1043, src/auth/run-scope.ts) last.
+const RUN = ' AND runId IS NONE';
+const GLOBAL_ONLY = `AND userId IS NONE${RUN}`;
+const SCOPED_LEGACY = `AND (userId IS NONE OR userId = $scopeUserId)${RUN}`;
+const SCOPED_FENCED = `AND (userId = $scopeUserId OR (userId IS NONE AND userIds IS NOT NONE AND (array::len(userIds) = 0 OR userIds CONTAINS $scopeUserId)))${RUN}`;
 
 const savedFence = process.env.PRIVACY_SEGMENT_USER_FENCE;
 function fenceOn(): void {

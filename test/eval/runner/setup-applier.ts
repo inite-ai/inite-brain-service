@@ -131,21 +131,36 @@ export class SetupApplier {
     // nightly's extraction-predicate-recall sat at 0.00 for that reason.
     await this.brain.drainExtraction();
 
-    // Read back the predicates surfaced on the speaker entity (or, if no
-    // hint, on the most recently created entity).
+    // Read back the predicates surfaced on the anchored entity. A search
+    // over the first 80 characters finds it when the text opens with that
+    // entity, but a briefing that never names it up front (the content
+    // scenario) left it outside the top 5, and every expected predicate read
+    // as missing while 10 facts had been extracted. The profiles of the
+    // entities the mention touched are the fallback; `readback` says which
+    // path found the anchor, and on a miss the refs that were seen.
     const observed: string[] = [];
-    if (step.knownEntities?.[0]) {
-      const ref = step.knownEntities[0];
-      const search = await this.brain.search({
-        query: step.text.slice(0, 80),
-        limit: 5,
-      });
+    let readback = 'no-anchor';
+    const refsSeen: string[] = [];
+    const ref = step.knownEntities?.[0];
+    if (ref) {
       const refTag = `${ref.vertical}__${ref.id}`;
-      const hit = search.results.find((r) => r.externalRefs && r.externalRefs[refTag] === ref.id);
-      if (hit) {
-        for (const f of hit.facts) {
-          if (!observed.includes(f.predicate)) observed.push(f.predicate);
+      const search = await this.brain.search({ query: step.text.slice(0, 80), limit: 5 });
+      let facts: { predicate: string }[] | undefined = search.results.find(
+        (r) => r.externalRefs && r.externalRefs[refTag] === ref.id,
+      )?.facts;
+      readback = facts ? 'search' : 'miss';
+      for (const id of facts ? [] : out.extractedEntityIds) {
+        const profile = await this.brain.entities.profile(id);
+        const refs = profile.externalRefs ?? {};
+        refsSeen.push(...Object.keys(refs));
+        if (refs[refTag] === ref.id) {
+          facts = profile.facts ?? [];
+          readback = 'profile';
+          break;
         }
+      }
+      for (const f of facts ?? []) {
+        if (!observed.includes(f.predicate)) observed.push(f.predicate);
       }
     }
 
@@ -163,7 +178,8 @@ export class SetupApplier {
       console.log(
         `[extraction-debug] scenario=${scenarioId} expected=${JSON.stringify(expected)} ` +
           `observed=${JSON.stringify(observed)} entitiesExtracted=${out.extractedEntityIds.length} ` +
-          `factsExtracted=${out.extractedFactIds.length} recall=${recall.toFixed(2)}`,
+          `factsExtracted=${out.extractedFactIds.length} recall=${recall.toFixed(2)} readback=${readback}` +
+          (readback === 'miss' ? ` refsSeen=${JSON.stringify([...new Set(refsSeen)])}` : ''),
       );
     }
 
