@@ -30,6 +30,7 @@ import { StrategyMemoryService } from '../src/strategy/strategy-memory.service';
 import { UserForgetService } from '../src/entities/user-forget.service';
 import type { SurrealService } from '../src/db/surreal.service';
 import type { EmbedderService } from '../src/ai/embedder.service';
+import { sweepExpiredRuns, type RunRetentionDb } from '../src/runs/run-retention.service';
 
 // ── a tiny evaluator for the fence grammar ───────────────────────────
 
@@ -297,5 +298,30 @@ describe('UserForgetService: experience memory', () => {
     expect(
       visible({ clause: experienceOwnerCondition('u'), params: { u: 'alice' } }, rows),
     ).toEqual(['mine', 'mineInRun']);
+  });
+});
+
+// ── run retention ────────────────────────────────────────────────────
+
+describe('run_retention: an expired run takes its experiences with it', () => {
+  it('selects the run’s agent_experience ids and deletes them by id', async () => {
+    const sql: Array<{ q: string; p?: Record<string, unknown> | undefined }> = [];
+    let left = 2;
+    const db: RunRetentionDb = {
+      query: async <T>(q: string, p?: Record<string, unknown>): Promise<T> => {
+        sql.push({ q, p });
+        if (q.includes('FROM agent_run')) return [['run_1']] as unknown as T;
+        if (q.includes('FROM agent_experience WHERE runId = $runId')) {
+          const ids = Array.from({ length: left }, (_, i) => `agent_experience:${i}`);
+          left = 0;
+          return [ids] as unknown as T;
+        }
+        return [[]] as unknown as T;
+      },
+    };
+    const sweep = await sweepExpiredRuns(db);
+    expect(sweep).toEqual({ runs: 1, deleted: 2, finished: 1, more: false });
+    const del = sql.find((c) => c.q === 'DELETE $ids')!;
+    expect(del.p).toEqual({ ids: ['agent_experience:0', 'agent_experience:1'] });
   });
 });
