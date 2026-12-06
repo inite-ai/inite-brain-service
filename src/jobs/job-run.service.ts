@@ -30,7 +30,8 @@ export type JobType =
   | 'read_safety'
   | 'read_voice_affect'
   | 'data_migrations'
-  | 'user_retention';
+  | 'user_retention'
+  | 'run_retention';
 
 export type JobStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 

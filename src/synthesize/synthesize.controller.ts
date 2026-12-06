@@ -5,6 +5,7 @@ import { PolicyAction } from '../policy/action-registry';
 import { SynthesizeService } from './synthesize.service';
 import { SynthesizeDto } from './dto/synthesize.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
+import { RunCapable } from '../runs/run-capable.decorator';
 
 @Controller('v1/synthesize')
 @UseGuards(ApiKeyGuard)
@@ -14,6 +15,7 @@ export class SynthesizeController {
   @Post()
   @RequireScopes('brain:read')
   @PolicyAction('synthesize')
+  @RunCapable('read')
   // Generator + verifier each cost one chat completion; treat as expensive.
   @Throttle({ expensive: { limit: 10, ttl: 60_000 } })
   async run(@Req() req: AuthenticatedRequest, @Body() body: SynthesizeDto) {

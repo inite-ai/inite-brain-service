@@ -73,6 +73,11 @@ export const ACTIONS: Record<string, ActionSpec> = {
     title: 'Remember conversation turns',
   },
   record_decision: { kind: 'write', family: 'mcp_write', title: 'Record decision' },
+  // Per-run memory for orchestrated subagents (#1043); REST shares these names.
+  start_run: { kind: 'write', family: 'mcp_write', title: 'Start a run' },
+  end_run: { kind: 'write', family: 'mcp_write', title: 'End a run' },
+  promote_finding: { kind: 'write', family: 'mcp_write', title: 'Promote run findings' },
+  list_run_findings: { kind: 'read', family: 'mcp_read', title: 'List run findings' },
   record_feedback: { kind: 'write', family: 'mcp_write', title: 'Record retrieval feedback' },
   // Harness extraction (#819): the connected agent reads pending documents.
   take_memory_work: { kind: 'write', family: 'mcp_write', title: 'Take memory work' },

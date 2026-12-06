@@ -70,6 +70,19 @@
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "end_run": {
+    "type": "object",
+    "properties": {
+      "runId": {
+        "type": "string",
+        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+      }
+    },
+    "required": [
+      "runId"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "find_entity_communities": {
     "type": "object",
     "properties": {
@@ -188,6 +201,30 @@
           "text",
           "compact",
           "full"
+        ]
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
         ]
       }
     },
@@ -485,6 +522,38 @@
     },
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "list_run_findings": {
+    "type": "object",
+    "properties": {
+      "runId": {
+        "type": "string",
+        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+      },
+      "layer": {
+        "type": "string",
+        "enum": [
+          "private",
+          "run"
+        ]
+      },
+      "agent": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._-]{1,64}$"
+      },
+      "promoted": {
+        "type": "boolean"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      }
+    },
+    "required": [
+      "runId"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "match_procedure": {
     "type": "object",
     "properties": {
@@ -553,6 +622,42 @@
     "required": [
       "from",
       "to"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "promote_finding": {
+    "type": "object",
+    "properties": {
+      "runId": {
+        "type": "string",
+        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+      },
+      "factIds": {
+        "minItems": 1,
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "note": {
+        "description": "Why these findings hold",
+        "type": "string",
+        "maxLength": 500
+      },
+      "target": {
+        "description": "Widen a personal finding to tenant-global memory",
+        "type": "string",
+        "enum": [
+          "tenant"
+        ]
+      }
+    },
+    "required": [
+      "runId",
+      "factIds"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -748,6 +853,30 @@
             "ref"
           ]
         }
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "required": [
@@ -922,6 +1051,30 @@
         "description": "IANA",
         "type": "string",
         "maxLength": 64
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "required": [
@@ -985,6 +1138,30 @@
         },
         "required": [
           "source"
+        ]
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
         ]
       }
     },
@@ -1061,6 +1238,30 @@
           "compact",
           "full"
         ]
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "required": [
@@ -1128,6 +1329,29 @@
     "required": [
       "query"
     ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "start_run": {
+    "type": "object",
+    "properties": {
+      "purpose": {
+        "description": "What the run is for",
+        "type": "string",
+        "maxLength": 500
+      },
+      "ttlHours": {
+        "description": "Hours the run lives; default 24, max 168",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 168
+      },
+      "userId": {
+        "description": "The user the run works for",
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
   "submit_memory_work": {
@@ -1236,6 +1460,30 @@
         "description": "Per-user memory scope: tenant-global plus this user's personal facts; omit for tenant-global only",
         "type": "string",
         "maxLength": 200
+      },
+      "run": {
+        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+          },
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
       }
     },
     "required": [

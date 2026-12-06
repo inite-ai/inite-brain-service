@@ -14,6 +14,9 @@ import { EpisodeReadStoreService, EpisodeQuoteRow } from '../episodes/episode-re
 import { RetractFactDto } from './dto/retract.dto';
 import { BrainScope } from '../auth/api-key.types';
 import { pinUserScope, runCondition, userReadFence } from '../auth/user-scope';
+import { actingRunCondition } from '../auth/acting-run';
+import type { RunScopedRow } from '../auth/run-scope';
+import { assertRetractableInRun, retractRequiresAdmin } from './retract-gates';
 import { heldTagsFor } from '../auth/scope-principal';
 import {
   principalScopeTags,
@@ -48,16 +51,8 @@ import {
   type ReconstructedSupportEdge,
 } from './provenance-closure';
 
-/**
- * Predicate-class allowlist that requires `brain:admin` for retract,
- * not just `brain:write`. Retracting a fact in any of these classes
- * cascades — `billing_event` rows reach downstream invoicing audits,
- * `human_declared` rows represent operator-attested ground truth, and
- * anything emitted by `source.kind === 'legal'` is regulator-visible.
- * A leaked write-only key shouldn't be able to delete-by-cascade
- * across those surfaces.
- */
-export const RETRACT_ADMIN_PREDICATES = new Set<string>(['billing_event', 'human_declared']);
+// Re-exported: the document and records doors read the allowlist from here.
+export { RETRACT_ADMIN_PREDICATES } from './retract-gates';
 
 /** The `inferredBy` stamp of an inferred claim, when it is well-formed. */
 function inferredByOf(source: Record<string, unknown>): { inferredBy?: InferredBy } {
@@ -70,16 +65,6 @@ function inferredByOf(source: Record<string, unknown>): { inferredBy?: InferredB
     if (v) inferredBy[key] = v;
   }
   return { inferredBy };
-}
-
-function retractRequiresAdmin(fact: { predicate?: unknown; source?: unknown }): boolean {
-  const predicate = typeof fact.predicate === 'string' ? fact.predicate : '';
-  if (RETRACT_ADMIN_PREDICATES.has(predicate)) return true;
-  const source = fact.source as { kind?: unknown } | undefined;
-  if (source && typeof source.kind === 'string' && source.kind === 'legal') {
-    return true;
-  }
-  return false;
 }
 
 export interface RetractResult {
@@ -343,7 +328,7 @@ export interface ListCompetingResult {
  * Superset of PolicyFilterableRow so the registry row-policy gate can
  * filter it; datetime fields feed `new Date(...)`, hence string | Date.
  */
-interface RetractExistingRow extends PolicyFilterableRow {
+interface RetractExistingRow extends PolicyFilterableRow, RunScopedRow {
   status?: unknown;
   retractedAt?: string | Date;
   validFrom?: string | Date;
@@ -601,6 +586,7 @@ export class FactsService {
       maxFacts: closureMaxFacts(),
       maxEpisodes: closureMaxEpisodes(),
     };
+    const runRead = actingRunCondition();
     const closure = await walkProvenanceClosure<FactReadRow>({
       root,
       caps,
@@ -612,8 +598,8 @@ export class FactsService {
           `SELECT id, predicate, object, confidence, validFrom, validUntil,
                   recordedAt, retractedAt, status, source, userId, scope,
                   derivedVersion, trustSnapshot, corroboration, derivedFrom
-             FROM knowledge_fact WHERE id INSIDE $ids AND ${runCondition().clause}`,
-          { ids: ids.map((id) => new StringRecordId(id)) },
+             FROM knowledge_fact WHERE id INSIDE $ids AND ${runRead.clause}`,
+          { ids: ids.map((id) => new StringRecordId(id)), ...runRead.params },
         );
         return rows ?? [];
       },
@@ -759,13 +745,15 @@ export class FactsService {
    */
   private async loadVisibleFact(db: Surreal, opts: FactReadOptions): Promise<FactReadRow> {
     const ref = this.normalizeFactId(opts.factId);
+    // A run's own facts read by id inside the run (#1043); durable only outside.
+    const runRead = actingRunCondition();
     const [rows] = await db.query<[FactReadRow[]]>(
       `SELECT id, predicate, object, confidence, validFrom, validUntil,
               recordedAt, retractedAt, status, source, userId, scope,
               derivedVersion, trustSnapshot, corroboration, derivedFrom,
               groundingStatus
-         FROM type::record('knowledge_fact', $rid) WHERE ${runCondition().clause} LIMIT 1`,
-      { rid: ref.id },
+         FROM type::record('knowledge_fact', $rid) WHERE ${runRead.clause} LIMIT 1`,
+      { rid: ref.id, ...runRead.params },
     );
     const notFound = () => new NotFoundException(`Fact ${opts.factId} not found`);
     const fact = rows?.[0];
@@ -800,13 +788,14 @@ export class FactsService {
       const existing = await queryFirst<RetractExistingRow>(
         db,
         `SELECT id, status, retractedAt, validFrom, predicate, source,
-                userId
+                userId, runId, runAgent
            FROM type::record('knowledge_fact', $rid) LIMIT 1`,
         { rid: ref.id },
       );
       if (!existing) {
         throw new NotFoundException(`Fact ${factId} not found`);
       }
+      assertRetractableInRun(existing, factId);
 
       // Release blocker (audit 2026-08-21 P0): retract used to mutate
       // with no ownership fence at all — a user-bound brain:write token
@@ -1043,12 +1032,14 @@ export class FactsService {
 
       const clauses = [`entityId = type::record('knowledge_entity', $rid)`, `status = 'competing'`];
       const params: Record<string, unknown> = { rid: ref.id };
+      const runRead = actingRunCondition();
+      Object.assign(params, runRead.params);
       if (scopeUserId !== undefined) {
-        clauses.push(`(userId IS NONE OR userId = $scopeUserId)`, runCondition().clause);
+        clauses.push(`(userId IS NONE OR userId = $scopeUserId)`, runRead.clause);
         params.scopeUserId = scopeUserId;
       } else {
         // User scope (0055): competing adjudication is tenant-global v1.
-        clauses.push(`userId IS NONE`, runCondition().clause);
+        clauses.push(`userId IS NONE`, runRead.clause);
       }
       if (opts.predicate) {
         clauses.push(`predicate = $predicate`);

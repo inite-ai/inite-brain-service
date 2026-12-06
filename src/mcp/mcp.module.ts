@@ -26,6 +26,7 @@ import { DreamsModule } from '../dreams/dreams.module';
 import { BeliefsModule } from '../beliefs/beliefs.module';
 import { ScenesModule } from '../scenes/scenes.module';
 import { MCP_TOOL_DEPS } from './tool-deps';
+import { RunsModule } from '../runs/runs.module';
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { MCP_TOOL_DEPS } from './tool-deps';
     StatsModule,
     BeliefsModule,
     ScenesModule,
+    RunsModule,
   ],
   controllers: [McpController],
   providers: [

@@ -107,11 +107,13 @@ export async function stampExpectation(args: {
   if (!p.expectedUntil && result?.outcome !== 'CORROBORATED') return;
   try {
     const [, rows] = await db.query<[unknown, Array<{ id: unknown } & SameValueRow>]>(
-      `LET $t = (SELECT entityId, predicate, predicateAlias, object, userId FROM ONLY $id);
+      `LET $t = (SELECT entityId, predicate, predicateAlias, object, userId, runId, runAgent
+                  FROM ONLY $id);
        SELECT id, validFrom, expectedUntil FROM knowledge_fact
         WHERE entityId = $t.entityId AND object = $t.object
           AND (predicateAlias ?? predicate) = ($t.predicateAlias ?? $t.predicate)
           AND userId = $t.userId
+          AND runId = $t.runId AND runAgent = $t.runAgent
           AND status IN ['active', 'competing'] AND retractedAt IS NONE
           AND validUntil IS NONE;`,
       { id: new StringRecordId(target) },

@@ -5,6 +5,7 @@ import { asStructuredContent } from './structured';
 import { MENTION_TEXT_MAX } from '../ingest/dto/ingest-mention.dto';
 import type { ConversationIngestService } from '../ingest/conversation-ingest.service';
 import type { MetricsService } from '../metrics/metrics.service';
+import { RUN_ARG } from './run-context';
 
 /** The most turns one call carries (#1055): a hook's flush, not an archive import. */
 export const REMEMBER_CONVERSATION_MAX_TURNS = 50;
@@ -42,6 +43,7 @@ const REMEMBER_CONVERSATION_INPUT = {
     .optional()
     .describe('Known entities; role speaker/addressee'),
   timezone: z.string().max(64).optional().describe('IANA'),
+  run: RUN_ARG,
 };
 
 /**

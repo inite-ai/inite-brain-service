@@ -5,6 +5,7 @@ import { PolicyAction } from '../policy/action-registry';
 import { SearchService } from './search.service';
 import { SearchDto } from './dto/search.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
+import { RunCapable } from '../runs/run-capable.decorator';
 
 @Controller('v1/search')
 @UseGuards(ApiKeyGuard)
@@ -20,6 +21,7 @@ export class SearchController {
   @Post()
   @RequireScopes('brain:read')
   @PolicyAction('search_knowledge')
+  @RunCapable('read')
   async run(@Req() req: AuthenticatedRequest, @Body() body: SearchDto) {
     return this.search.search(req.brainAuth.companyId, body, req.brainAuth.scopes);
   }

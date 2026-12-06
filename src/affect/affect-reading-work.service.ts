@@ -25,6 +25,7 @@ import {
   affectReadingUser,
   parseAffectReading,
 } from './affect-reading';
+import { runFence } from '../auth/run-scope';
 
 interface EpisodeRow {
   id: unknown;
@@ -100,7 +101,7 @@ export class AffectReadingWorkService {
       rows: await queryRows<EpisodeRow>(
         db,
         `SELECT id, conversationId, speaker, text, occurredAt, scope FROM episode
-          WHERE id INSIDE $ids AND userId = $u`,
+          WHERE id INSIDE $ids AND userId = $u ${runFence().clause}`,
         { ids, u: userId },
       ),
       read: await queryRows<unknown>(

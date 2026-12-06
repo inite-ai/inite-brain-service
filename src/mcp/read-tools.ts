@@ -36,6 +36,7 @@ import {
   ANSWER_MORE,
 } from './answer-views';
 import { diffOf } from './diff-view';
+import { RUN_ARG } from './run-context';
 
 /**
  * Collaborators the read surface needs. Mirrors the constructor seam of
@@ -166,6 +167,7 @@ function registerSearchTools({ server, companyId, scopes, deps }: RegisterReadTo
           .describe(
             'focus (default): only what the query is about, as facts or the source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys',
           ),
+        run: RUN_ARG,
       },
     },
     async (args) => {
@@ -334,6 +336,7 @@ function registerSynthesizeTool({
           .describe(
             "Per-user memory scope: tenant-global plus this user's personal facts; omit for tenant-global only",
           ),
+        run: RUN_ARG,
       },
     },
     async (args, extra) => {

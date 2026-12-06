@@ -17,6 +17,7 @@ import { policyFor } from '../ai/predicate-policy';
 import type { FactSource } from '../ingest/dto/ingest-fact.dto';
 import { BrainScope } from '../auth/api-key.types';
 import { scopeFenceSql } from '../auth/scope-visibility';
+import { runOutsideRun } from '../auth/acting-run';
 import { actingCircleTags } from '../auth/circle-scope';
 import { getPolicyContext, getRequestContext } from '../common/request-context';
 import { makeRowPolicyFilter, type PredicatePolicyLookup } from '../policy/row-filter';
@@ -388,7 +389,9 @@ export class ArtifactsService {
     // for that circle or group), and every row passes the registry row
     // filter: a tenant-authored predicate's requiresScope and the ABAC
     // verdict, not only the static seed policy.
-    const tags = scopeFenceSql(undefined, 'artifactScopeTag');
+    // Durable facts only (#1043): a dossier is a tenant-wide cache, so one
+    // compiled for a reader acting in a run must not bake in its scratch.
+    const tags = runOutsideRun(() => scopeFenceSql(undefined, 'artifactScopeTag'));
     const rows = await queryRows<ActiveFactRow>(
       db,
       `SELECT id, predicate, object, confidence, validFrom, validUntil,

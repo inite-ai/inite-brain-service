@@ -107,6 +107,30 @@ per-credential bucket with the mention route's limit and window; past it
 the rest of the batch comes back as `deferred`. The answer is counts only:
 `{ accepted, duplicates, deferred }`.
 
+Runs (#1043; `start_run`, `end_run`, `promote_finding` add with
+`brain:write`, `list_run_findings` with `brain:read`; listed in `full`, not in
+`core`): working memory for one orchestrated job. The orchestrator calls
+`start_run({ purpose?, ttlHours?, userId? })` (TTL default 24 h, max 168) and
+hands the `runId` and a slot name to each subagent. A subagent passes
+`run: { id, agent: '<its slot>', layer: 'private' | 'run' }` to
+`record_fact`, `retract_fact`, `remember_conversation`, `search_knowledge`,
+`synthesize` and `get_entity_profile`: `private` (the default with an agent)
+is that slot's own scratch, `run` is shared with every agent of the run.
+Reads in the run see durable memory, the run's shared rows and the slot's own
+notes; nobody outside the run sees any of it, whatever their key. The
+connection can name the run instead (`?run=&agent=` on the MCP URL, or the
+`Brain-Run` / `Brain-Agent` headers); a call's `run` may then only name the
+same run. Siblings that share one credential are isolated cooperatively:
+the slot is what the call says it is. `list_run_findings({ runId, layer?,
+agent?, promoted? })` collects what the run found; `promote_finding({ runId,
+factIds, note?, target?: 'tenant' })` copies findings into durable memory,
+where they settle like any write and stay grounded by the promoting agent;
+`end_run({ runId })` stops writes and leaves the run readable for an hour.
+Only the credential that started the run closes, lists or promotes it.
+What was not promoted is deleted when the run expires. Inside a run, a
+retract reaches only the run's own facts, the extracted relations of a turn
+are not kept, and turns are extracted at once rather than in the background.
+
 Admin (adds with `brain:admin`): `forget_entity` — GDPR hard-delete with a
 synchronous cascade and tombstones.
 
