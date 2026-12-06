@@ -200,5 +200,6 @@
   "0201_user_retention.surql": "e4a012dd3ed318fd7182e57e247d385cba3ef6918ee96237070f32c4d9783d29",
   "0202_hot_path_indexes.surql": "5cc8aa20783154e75ce7d1382fde6ebd8924550ea34f77546c27acd66d95bec4",
   "0203_agent_run.surql": "24e303e247154a5a8f0672ae8f0cc9b7af2c30e7193ae9d5ccb83f01d23f46b8",
-  "0204_settle_fact_run_local.surql": "e33559ea084c2514160396348ca0a70a262deeb2b9aaf8e5e7b0f263b22eb3bf"
+  "0204_settle_fact_run_local.surql": "e33559ea084c2514160396348ca0a70a262deeb2b9aaf8e5e7b0f263b22eb3bf",
+  "0205_agent_experience.surql": "daa2cb5aca18bd0f0b13bb7f3e0effdd33a855e51e748cbcd4b6150ff38e9fd2"
 }

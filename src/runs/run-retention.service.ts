@@ -37,6 +37,11 @@ const RUN_ROW_SELECTS: ReadonlyArray<{ table: string; sql: string }> = [
   {
     table: 'knowledge_entity',
     sql: `SELECT VALUE id FROM knowledge_entity WHERE runId = $runId LIMIT $k`,
+  }, // Experiences a client agent recorded while acting in the run (0205,
+  // #1059): scratch of the run like its notes; never distilled.
+  {
+    table: 'agent_experience',
+    sql: `SELECT VALUE id FROM agent_experience WHERE runId = $runId LIMIT $k`,
   },
 ];
 

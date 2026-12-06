@@ -71,7 +71,7 @@ const DEFERRED_RETRY_EVERY_MS = 60_000;
 const DEFERRED_RETRY_MAX_ATTEMPTS = 60;
 
 /**
- * Corpus census and self-repair for the thirteen vector columns.
+ * Corpus census and self-repair for every vector column (VECTOR_COLUMNS).
  *
  * WHY. Every vector column is `option<array<float>>` — the store accepts a
  * vector of any width — and the embedder that serves a deployment is chosen
