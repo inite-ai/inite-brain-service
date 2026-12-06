@@ -15,6 +15,7 @@ import { envFlagNotDisabled } from '../common/env-validation';
 import { FactsService } from './facts.service';
 import { RetractFactDto } from './dto/retract.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
+import { RunCapable } from '../runs/run-capable.decorator';
 
 @Controller('v1/facts')
 @UseGuards(ApiKeyGuard)
@@ -81,6 +82,7 @@ export class FactsController {
   @Post(':id/retract')
   @RequireScopes('brain:write')
   @PolicyAction('retract_fact')
+  @RunCapable('write')
   async retract(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,

@@ -6,6 +6,7 @@ import { envFlagNotDisabled } from '../common/env-validation';
 import { detectLanguage } from '../ai/locale/language-detector';
 import { redactPiiWithReport } from './ingest-utils';
 import { scopeForUser } from '../auth/scope-tags';
+import { actingRun, runScopeForWrite } from '../auth/acting-run';
 import { sanitizeIngestText } from '../common/text-sanitizer';
 import { markConversationDirty, type SceneDirtyDb } from '../common/scene-dirty';
 import { sceneScheduledMaintenanceEnabled, sceneSegmentationEnabled } from '../common/scene-flags';
@@ -83,6 +84,9 @@ export class EpisodeStoreService {
       // detector's best-case input, not the short-object failure mode.
       // Revisit if an episode read path ever grows a lang filter.
       const lang = detectLanguage(rawText).language;
+      // #1043: a turn said while acting in a run is that run's (or the
+      // slot's) working memory, fenced like every run row.
+      const run = runScopeForWrite();
       const row = {
         kind: 'turn',
         conversationId: dto.contextRef.conversationId,
@@ -98,6 +102,8 @@ export class EpisodeStoreService {
         // G6 step 1: mirror it as a scope tag (0093) so the scope fence
         // and the userId fence stay in lockstep going forward.
         scope: scopeForUser(dto.userId),
+        ...(run ? { runId: run.runId } : {}),
+        ...(run?.runAgent !== undefined ? { runAgent: run.runAgent } : {}),
         lang: lang === 'und' ? undefined : lang,
         source: {
           vertical: dto.contextRef.vertical,
@@ -228,8 +234,26 @@ export class EpisodeStoreService {
    * the same episode row either way.
    */
   turnKey(dto: Pick<IngestMentionDto, 'contextRef' | 'emittedAt' | 'text'>): string {
+    return runTurnKey(this.baseTurnKey(dto));
+  }
+
+  private baseTurnKey(dto: Pick<IngestMentionDto, 'contextRef' | 'emittedAt' | 'text'>): string {
     if (dto.contextRef.messageId) return dto.contextRef.messageId;
     if (dto.contextRef.eventId) return dto.contextRef.eventId;
     return createHash('sha256').update(`${dto.emittedAt}${dto.text}`).digest('hex').slice(0, 24);
   }
+}
+
+/**
+ * A run's turn is keyed inside its run and slot (#1043). The turn's unique
+ * key is (owner, conversation, messageId): unprefixed, a run turn and a
+ * durable turn with the same client ids would be ONE row, so a later
+ * durable turn could be deduplicated onto scratch that retention deletes,
+ * or a run turn onto a durable row outside the run.
+ */
+function runTurnKey(key: string): string {
+  const run = actingRun();
+  if (!run) return key;
+  const slot = run.layer === 'private' && run.agent ? `${run.agent}:` : '';
+  return `run:${run.runId}:${slot}${key}`;
 }

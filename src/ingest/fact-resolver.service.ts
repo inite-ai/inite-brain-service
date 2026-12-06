@@ -5,6 +5,8 @@ import { StringRecordId, Surreal } from 'surrealdb';
 import { queryRows, retryOnUniqueViolation } from '../db/surreal.service';
 import { retryOnReadConflict } from '../db/surreal-retry';
 import { scopeForUser } from '../auth/scope-tags';
+import { runScopeForWrite } from '../auth/acting-run';
+import { stampFactRun } from './run-stamp';
 import { MetricsService } from '../metrics/metrics.service';
 import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import {
@@ -1058,6 +1060,7 @@ export class FactResolverService {
     db: Surreal,
     prepared: Parameters<FactResolverService['resolveFactCall']>[1][],
   ): Promise<ResolveOutcome[]> {
+    const run = runScopeForWrite();
     const facts = prepared.map((c) => {
       const f: Record<string, unknown> = {
         eid: idTailOf(c.entityId),
@@ -1085,6 +1088,11 @@ export class FactResolverService {
       // 0172/0177: resolution is local to the write's circle and team groups.
       const groups = writeGroupTags();
       if (groups.length > 0) f.circles = groups;
+      // 0204: resolution is local to the write's run and slot (#1043).
+      if (run) {
+        f.run_id = run.runId;
+        if (run.runAgent !== undefined) f.run_agent = run.runAgent;
+      }
       return f;
     });
     const cfg = {
@@ -1095,6 +1103,11 @@ export class FactResolverService {
       facts,
       cfg,
     });
+    await stampFactRun(
+      db,
+      run,
+      out.map((o) => o?.factId),
+    );
     await this.stampFactScope(
       db,
       prepared.map((c, k) => ({ userId: c.userId, factId: out[k]?.factId })),
@@ -1280,6 +1293,7 @@ export class FactResolverService {
     // Keyed on the CANONICAL predicate (0082) so two coinages of one
     // canon serialize onto the same slot — their candidate sets are the
     // same rows now that resolution keys on `predicateAlias ?? predicate`.
+    const run = runScopeForWrite();
     const lockKey = `${p.companyId}\x00${p.entityId}\x00${p.predicateAlias ?? p.predicate}`;
     const r = await this.resolveLock.run(lockKey, () =>
       retryOnUniqueViolation(async () => {
@@ -1290,7 +1304,7 @@ export class FactResolverService {
             $confidence, $valid_from, $valid_until, $source,
             $source_trust, $semantics, $similarity_threshold, $slot_similarity,
             $lang, $script, $entropy, $user_id, $derived_version,
-            $predicate_alias, $circles
+            $predicate_alias, $circles, $run_id, $run_agent
          )`,
           {
             eid: idTailOf(p.entityId),
@@ -1314,11 +1328,15 @@ export class FactResolverService {
             entropy: p.entropy,
             user_id: p.userId,
             derived_version: p.derivedVersion,
+            // 0204: local to the write's run and slot (#1043); NONE outside one.
+            run_id: run?.runId,
+            run_agent: run?.runAgent,
           },
         );
         return row;
       }),
     );
+    await stampFactRun(db, run, [r?.factId]);
     // G6 step 1: mirror the userId scope onto the new row's scope column.
     // Outside the retry closure so a stamp hiccup never re-runs the
     // resolver (which would double-create the fact).

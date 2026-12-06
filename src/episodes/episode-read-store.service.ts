@@ -4,6 +4,7 @@ import { SurrealService } from '../db/surreal.service';
 import { scopeFenceSql } from '../auth/scope-visibility';
 import { GENERAL_INDEXER_ID } from '../indexers/candidate.types';
 import { idTailOf } from '../common/record-ref';
+import { runFence } from '../auth/run-scope';
 
 /**
  * Read port over the L0 episode substrate (raw-substrate driver v1,
@@ -124,7 +125,7 @@ export class EpisodeReadStoreService {
   async conversationCounts(db: EpisodeDb): Promise<Array<{ conversationId: string; n: number }>> {
     const [rows] = await db.query<[Array<{ conversationId?: string; n: number }>]>(
       `SELECT conversationId, count() AS n FROM episode
-        WHERE conversationId IS NOT NONE
+        WHERE conversationId IS NOT NONE ${runFence().clause}
         GROUP BY conversationId`,
     );
     return (rows ?? [])
@@ -140,11 +141,15 @@ export class EpisodeReadStoreService {
    * fences here would silently drop those turns from derivation. The
    * PII/user-fenced whole-session read for the synthesis read path is
    * `conversationTurns()` below (G2 L3 escalation lane).
+   *
+   * Durable turns only (#1043): derivation (windows, segments, scenes)
+   * never reads a run's scratch, or it would launder it into durable rows.
    */
   async conversationTurnsRaw(db: EpisodeDb, conversationId: string): Promise<EpisodeTurnRow[]> {
     const [rows] = await db.query<[EpisodeTurnRow[]]>(
       `SELECT id, speaker, text, occurredAt, piiClass, userId, scope FROM episode
-        WHERE conversationId = $conv ORDER BY occurredAt ASC LIMIT ${CONVERSATION_TURNS_CAP}`,
+        WHERE conversationId = $conv ${runFence().clause}
+        ORDER BY occurredAt ASC LIMIT ${CONVERSATION_TURNS_CAP}`,
       { conv: conversationId },
     );
     return rows ?? [];
@@ -457,7 +462,7 @@ export class EpisodeReadStoreService {
       >(
         `SELECT id, conversationId, messageId, speaker, occurredAt, recordedAt
            FROM episode
-          WHERE recordedAt > <datetime> $since
+          WHERE recordedAt > <datetime> $since ${runFence().clause}
           ORDER BY recordedAt ASC
           LIMIT $k`,
         { since: opts.sinceIso, k: opts.limit },

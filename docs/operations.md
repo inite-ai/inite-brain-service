@@ -1511,15 +1511,14 @@ forgotten=N failed=N remaining=N`.
 
 ## Run scope (0203, #1043)
 
-Per-run memory for orchestrated subagents is shipping in two releases
-(expand, then use). This release ships the fence only: nothing writes a run
-yet, and nothing changes for any caller.
+Per-run memory for orchestrated subagents shipped in two releases (expand,
+then use): the fence first, then the run tools and writers.
 
 - **Columns.** `runId` and `runAgent` (both optional, indexed) on
   `knowledge_fact`, `knowledge_entity`, `knowledge_edge`, `episode` and
-  `episode_segment`; `promotedAt` on `knowledge_fact`; a new `agent_run`
-  table whose `expiresAt` is asserted to be at most 7 days after
-  `createdAt`. Every existing row has `runId = NONE`.
+  `episode_segment`; `promotedAt` on `knowledge_fact`; the `agent_run`
+  table, whose `expiresAt` is asserted to be at most 7 days after
+  `createdAt`. Rows written outside a run have `runId = NONE`.
 - **The fence.** `src/auth/run-scope.ts`. A read that is not acting in a run
   sees `runId IS NONE` only, whatever the caller's authority (tenant-wide
   keys included, unlike trust circles). It is composed into `scopeFenceSql`,
@@ -1527,15 +1526,48 @@ yet, and nothing changes for any caller.
   seam that appends the scope-tag fence carry it; the in-memory checks (fact
   and entity by id, live stream, episode lane, answer-cache dependencies)
   apply `visibleUnderRun`. Background passes (dreams, compaction,
-  communities, aggregates, edge and fact resolution) skip run rows.
-  `test/fence-literal-gate.unit-spec.ts` refuses a hand-written
-  `runId IS NONE` outside `src/auth/` and the where-builder.
-- **Settlement.** `fn::settle_fact` (0204) only meets priors of the same run
-  and slot, so a run's note can never close, compete with or corroborate a
-  durable fact. With every row `runId = NONE` it picks the same pool as 0177.
+  communities, aggregates, edge and fact resolution, windows, segments,
+  scenes, affect) never read run rows. `test/fence-literal-gate.unit-spec.ts`
+  refuses a hand-written `runId IS NONE` outside `src/auth/` and the
+  where-builder.
+- **Acting in a run** (`src/auth/acting-run.ts`). A run is in force for a
+  request that names it (`Brain-Run` / `Brain-Agent`, `?run=&agent=`; the
+  run-context interceptor) or for one MCP call (its `run` argument; the run
+  gate in `src/mcp/run-context.ts`), and only after `agent_run` says it is
+  the caller's (same acting client or key; a user-bound token's own user; a
+  circle key's own circle) and not expired. The fences then also show the
+  run's shared rows and the slot's own; `pinUserScope` reads and writes as
+  the run's user.
+- **Writers.** `runScopeForWrite()` stamps the run on facts (after
+  `fn::settle_fact`, whose pool is run-local since 0204; a failed stamp
+  deletes the rows and fails the write) and on turns (keyed inside the run so
+  a run turn never deduplicates onto a durable one). Entities stay
+  tenant-wide (identity is not scope, as for users) and a run writes no
+  edges. A mention in a run is extracted inline, never through the
+  document pipeline. A name stated in a run never renames an entity.
+- **Promotion** (`src/runs/run-promotion.service.ts`): a copy through the
+  normal resolver outside the run, recorded `mcp_agent:<client>`, with
+  `meta.promotedFrom` / `promotedFromRun` / `promotedBy`; it keeps the
+  fact's user and the credential's circle. The run fact is marked
+  `promotedAt`. Pointers into the run's own turns are not carried, so
+  `promotedFrom` dangles once the run is deleted; the copy stays grounded
+  by its recorder.
+- **Quotas.** 200 open runs per tenant; 5,000 facts plus turns per run.
+- **The job** `run_retention`: an hourly cron (minute 17, UTC) enqueues one
+  job per tenant; the handler deletes, for each run past `expiresAt`, every
+  fact not promoted and every turn, segment, edge and entity of the run
+  (`SELECT VALUE id … LIMIT 500` → `DELETE $ids`, the 3.2.4 planner trap),
+  then the `agent_run` row. 20,000 rows per job at most; more waiting
+  enqueues a continuation. `end_run` sets `expiresAt` to one hour from
+  then. Scratch keeps no tombstone; the user tombstone (0200) still blocks
+  writes into any run.
+- **Caches.** A synthesize call in a run neither serves nor admits the
+  answer cache; entity summaries are keyed by run and slot; dossiers
+  (artifacts) compile from durable facts only.
 - **Forget is run-blind.** User and entity forget see rows in every run.
-- **Rollback.** A rollback from the release that adds run tools re-pins this
-  one, which still hides run rows, so scratch never reads as tenant memory.
+- **Rollback.** A rollback from the release with the run tools re-pins the
+  fence-only release, which still hides run rows, so scratch never reads as
+  tenant memory.
 
 ## Data migrations (0197)
 

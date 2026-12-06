@@ -14,6 +14,9 @@
   "affect_reading": [
     "affect"
   ],
+  "agent_run": [
+    "runs"
+  ],
   "api_key": [
     "auth"
   ],

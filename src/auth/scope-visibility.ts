@@ -20,7 +20,7 @@ import { getRequestContext } from '../common/request-context';
 import { heldTagsFor } from './scope-principal';
 import { actingCircleTags, circleTagsOf } from './circle-scope';
 import { parseTag, userTag } from './scope-tags';
-import { runFence } from './run-scope';
+import { actingRunFence } from './acting-run';
 
 /**
  * A principal that holds tenant-wide authority (an M2M credential with
@@ -119,7 +119,8 @@ export function principalScopeTags(): PrincipalScope {
  *   1. the scope-tag fence (`tagFenceSql`), inert when the flag is off;
  *   2. the run fence (#1043, src/auth/run-scope.ts), always on, for
  *      tenant-wide principals too: a read acting in no run sees only
- *      `runId IS NONE`. Release N has no way to act in a run yet.
+ *      `runId IS NONE`; one acting in run R as slot A also sees R's
+ *      shared rows and A's own (the run in force, auth/acting-run.ts).
  *
  * Never rewrites the userId filter; it is only ever appended, and it
  * always starts with `AND `. `userReadFence` and the search where-builder
@@ -133,7 +134,7 @@ export function scopeFenceSql(
   param = 'principalScopeTag',
 ): { clause: string; params: Record<string, unknown> } {
   const tags = tagFenceSql(userId, param);
-  const run = runFence();
+  const run = actingRunFence();
   return {
     clause: `${tags.clause} ${run.clause}`.trim(),
     params: { ...tags.params, ...run.params },

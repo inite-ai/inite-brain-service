@@ -22,6 +22,7 @@ import {
   ReadFocusDeps,
   ReadGistDeps,
   ReadSignalDeps,
+  RunDeps,
   WorkspaceDeps,
   WriteCaptureDeps,
   WriteFamilyDeps,
@@ -47,6 +48,8 @@ export interface McpServiceStubs {
   documents?: unknown;
   feedback?: unknown;
   conversation?: unknown;
+  runs?: unknown;
+  runPromotion?: unknown;
   policyGate?: unknown;
   packToolsReader?: unknown;
   packToolProxy?: unknown;
@@ -83,7 +86,11 @@ export function mcpServiceWith(s: McpServiceStubs = {}): McpService {
     new WriteCaptureDeps(
       req(s.ingest),
       req(s.documents),
-      new WriteRecordDeps(req(s.feedback), req(s.conversation)),
+      new WriteRecordDeps(
+        req(s.feedback),
+        req(s.conversation),
+        new RunDeps(req(s.runs), req(s.runPromotion)),
+      ),
     ),
     new HarnessWorkDeps(opt(s.extractionWork), opt(s.factResolution), opt(s.predicateWork)),
     opt(s.dreamsWork),

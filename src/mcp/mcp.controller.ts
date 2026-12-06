@@ -22,6 +22,7 @@ import { POLICY_ACTION_EXEMPT } from '../policy/policy-gate.service';
 import { McpService } from './mcp.service';
 import { profileParam, resolveToolProfile } from './tool-profiles';
 import { AuthenticatedRequest } from '../auth/api-key.types';
+import { RunCapable } from '../runs/run-capable.decorator';
 
 @Controller('mcp')
 export class McpController {
@@ -85,6 +86,7 @@ export class McpController {
   @UseGuards(McpOptionalAuthGuard)
   @RequireScopes('brain:read')
   @PolicyAction(POLICY_ACTION_EXEMPT)
+  @RunCapable('per_call')
   async handleForCredentialTenant(
     @Req() req: AuthenticatedRequest & Request & { mcpAnonymous?: boolean },
     @Res() res: Response,
@@ -129,6 +131,7 @@ export class McpController {
   @UseGuards(ApiKeyGuard)
   @RequireScopes('brain:read')
   @PolicyAction(POLICY_ACTION_EXEMPT)
+  @RunCapable('per_call')
   async handle(
     @Req() req: AuthenticatedRequest & Request,
     @Res() res: Response,

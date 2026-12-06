@@ -133,7 +133,11 @@ describe('MCP tool profiles over HTTP', () => {
     // remember_conversation (#1055, the MCP capture door, listed in full
     // and not in core) costs ~430 more: ~9 260, so the ceiling moved by
     // one tool's worth. Core is unchanged.
-    expect(full).toBeLessThan(9_500);
+    // Per-run memory (#1043, listed in full and not in core): four run
+    // tools (~540) and a bare `run` argument on six tools (~40 each,
+    // ~240), published without their regexes: ~10 070, so the ceiling
+    // moved by that much. Core is unchanged.
+    expect(full).toBeLessThan(10_300);
     expect(core).toBeLessThan(2_600);
   });
 

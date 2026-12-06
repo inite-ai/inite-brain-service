@@ -28,6 +28,7 @@ import { EntitiesModule } from './entities/entities.module';
 import { TenantsModule } from './tenants/tenants.module';
 import { ArtifactsModule } from './artifacts/artifacts.module';
 import { McpModule } from './mcp/mcp.module';
+import { RunsModule } from './runs/runs.module';
 import { CompactionModule } from './compaction/compaction.module';
 import { DreamsModule } from './dreams/dreams.module';
 import { MetricsModule } from './metrics/metrics.module';
@@ -112,6 +113,9 @@ import { DataMigrationRunnerModule } from './jobs/data-migration-runner.module';
     FeedbackModule,
     KeysModule,
     McpModule,
+    // Before IdempotencyModule: a connection's run is on the request
+    // context before anything below pins the request's user (#1043).
+    RunsModule,
     CompactionModule,
     DreamsModule,
     MetricsModule,
