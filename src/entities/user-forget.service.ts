@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
 import { retryingQueries } from '../db/surreal-retry';
+import { runsOwnedBy } from '../auth/run-scope';
 import { EvidenceStoreService } from '../evidence/evidence-store.service';
 import {
   deleteDocumentIdentityRows,
@@ -577,9 +578,10 @@ export class UserForgetService {
    * `userId       ON agent_run`.
    */
   private async deleteUserRuns(db: QueryHandle, userId: string): Promise<void> {
+    const owned = runsOwnedBy(userId);
     const [runIds] = await db.query<[unknown[]]>(
-      `SELECT VALUE id FROM agent_run WHERE userId = $u`,
-      { u: userId },
+      `SELECT VALUE id FROM agent_run WHERE ${owned.clause}`,
+      owned.params,
     );
     if (Array.isArray(runIds) && runIds.length > 0) {
       await db.query(`DELETE $ids`, { ids: runIds });

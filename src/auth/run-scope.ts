@@ -76,3 +76,13 @@ export function visibleUnderRun(row: RunScopedRow, acting?: ActingRun): boolean 
   const runAgent = row.runAgent ?? null;
   return runAgent === null || runAgent === (acting.agent ?? null);
 }
+
+/**
+ * The runs a user owns, for user forget (rule 4): every agent_run row
+ * started under that user. Lives here, beside the run fence, so the
+ * forget cascade carries no hand-written userId literal (fence-literal
+ * gate).
+ */
+export function runsOwnedBy(userId: string): { clause: string; params: Record<string, unknown> } {
+  return { clause: 'userId = $runOwner', params: { runOwner: userId } };
+}
