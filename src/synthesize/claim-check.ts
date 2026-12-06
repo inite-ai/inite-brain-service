@@ -30,7 +30,7 @@
  */
 import type { NliLabel } from '../ai/nli-entailment';
 import { numberClash } from '../ai/extractor-internals/value-entailment';
-import { parseFactHandle, type Citation } from './fact-index';
+import { parseFactHandle, toValidityDate, type Citation } from './fact-index';
 
 /** One sentence of an answer, with the handles it cites. */
 interface AnswerSentence {
@@ -151,15 +151,50 @@ function claimStands(label: NliLabel | undefined): boolean {
 }
 
 /** The stored fact a citation names, as the check reads it. */
-export type CitedFact = Pick<Citation, 'canonicalName' | 'predicate' | 'object'>;
+export type CitedFact = Pick<Citation, 'canonicalName' | 'predicate' | 'object'> &
+  Partial<Pick<Citation, 'validFrom'>>;
 
 /**
  * A cited fact as one NLI premise: the line the generator was shown
- * (fact-index.ts, `name — predicate: object`) with the predicate's
- * underscores read as the words they join.
+ * (fact-index.ts, `name — predicate: object (as of YYYY-MM-DD)`) with the
+ * predicate's underscores read as the words they join. The date is part of
+ * it because the generator was shown it: without it, a correct sentence
+ * that repeats the fact's date ("on 2026-12-04", "On December 4, 2026")
+ * failed the number check on digits the premise lacked, and the nightly
+ * quality eval served "I don't have that in my memory." for questions whose
+ * answering fact had been retrieved (#1061 measured it).
  */
 function claimPremise(fact: CitedFact): string {
-  return `${fact.canonicalName} — ${fact.predicate.replace(/_/gu, ' ')}: ${fact.object}`;
+  const date = toValidityDate(fact.validFrom);
+  const asOf = date ? ` (as of ${date})` : '';
+  return `${fact.canonicalName} — ${fact.predicate.replace(/_/gu, ' ')}: ${fact.object}${asOf}`;
+}
+
+/** The `(as of YYYY-MM-DD)` suffix claimPremise appends. */
+const AS_OF = / \(as of (\d{4})-(\d{2})-(\d{2})\)/gu;
+
+/**
+ * The number check against what the generator was shown, without letting
+ * the date suffix change what the check is about. `numberClash` only judges
+ * a premise that states numbers of its own; the date must not make a
+ * digit-free fact ("Maya — lives in: Porto") start judging every number a
+ * sentence carries. So the check runs on the premise without its dates,
+ * and the sentence's numbers that are parts of a cited fact's date
+ * (year, month, day, with or without the leading zero) are taken out first:
+ * a sentence repeating the date the generator saw is the fact's own, not a
+ * misread figure. A number that only coincides with a date part is waved
+ * through by this; the NLI label still judges it.
+ */
+function datedNumberClash(premise: string, hypothesis: string): boolean {
+  const parts = new Set<string>();
+  for (const [, y = '', mo = '', d = ''] of premise.matchAll(AS_OF)) {
+    for (const p of [y, mo, String(Number(mo)), d, String(Number(d))]) parts.add(p);
+  }
+  const core = premise.replace(AS_OF, '');
+  const rest = parts.size
+    ? hypothesis.replace(/\d+/gu, (n) => (parts.has(n) ? ' ' : n))
+    : hypothesis;
+  return numberClash(core, rest);
 }
 
 /** The three-way NLI labels of hypotheses under one premise; undefined when no model can answer. */
@@ -206,7 +241,7 @@ export async function checkClaims(
       group.map((p) => p.hypothesis),
     );
     for (const [i, pair] of group.entries()) {
-      if (!claimStands(labels[i]) || numberClash(premise, pair.hypothesis)) {
+      if (!claimStands(labels[i]) || datedNumberClash(premise, pair.hypothesis)) {
         unsupported.add(pair.sentence);
       }
     }

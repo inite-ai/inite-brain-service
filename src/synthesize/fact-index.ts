@@ -371,7 +371,7 @@ function formatMentionDate(mentionedAt?: string, validFrom?: string): string {
   return ` (mentioned ${mention})`;
 }
 
-function toValidityDate(value?: string): string | undefined {
+export function toValidityDate(value?: string): string | undefined {
   if (!value) return undefined;
   const t = Date.parse(value);
   if (Number.isNaN(t)) return undefined;

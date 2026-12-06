@@ -1,0 +1,225 @@
+{
+  "seed": 1059,
+  "families": [
+    {
+      "id": "c1",
+      "role": "core",
+      "flavour": "coding",
+      "subject": "ledger-api",
+      "context": "unit tests",
+      "key": "LEDGER_DB_URL",
+      "unverifiedWrongKey": "LEDGER_DB_HOST"
+    },
+    {
+      "id": "c2",
+      "role": "core",
+      "flavour": "coding",
+      "subject": "atlas-web",
+      "context": "browser tests",
+      "key": "ATLAS_BROWSER_PATH"
+    },
+    {
+      "id": "c3",
+      "role": "core",
+      "flavour": "coding",
+      "subject": "pay-gateway",
+      "context": "contract tests",
+      "key": "PAY_SANDBOX_KEY",
+      "unverifiedWrongKey": "PAY_API_KEY"
+    },
+    {
+      "id": "c4",
+      "role": "core",
+      "flavour": "coding",
+      "subject": "search-indexer",
+      "context": "shard tests",
+      "key": "INDEXER_SHARD_COUNT"
+    },
+    {
+      "id": "o1",
+      "role": "core",
+      "flavour": "ops",
+      "subject": "billing-v2",
+      "context": "accounts",
+      "key": "X-Billing-Account",
+      "unverifiedWrongKey": "X-Account-Id"
+    },
+    {
+      "id": "o2",
+      "role": "core",
+      "flavour": "ops",
+      "subject": "geo-lookup",
+      "context": "regions",
+      "key": "X-Geo-Region"
+    },
+    {
+      "id": "o3",
+      "role": "core",
+      "flavour": "ops",
+      "subject": "ledger-sync",
+      "context": "cursor",
+      "key": "X-Sync-Cursor",
+      "unverifiedWrongKey": "X-Cursor"
+    },
+    {
+      "id": "o4",
+      "role": "core",
+      "flavour": "ops",
+      "subject": "media-cdn",
+      "context": "purge",
+      "key": "X-Purge-Token"
+    },
+    {
+      "id": "s1",
+      "role": "core",
+      "flavour": "support",
+      "subject": "Acme Freight",
+      "context": "account owner",
+      "key": "whatsapp",
+      "unverifiedWrongKey": "messenger"
+    },
+    {
+      "id": "s2",
+      "role": "core",
+      "flavour": "support",
+      "subject": "Nordlys Clinic",
+      "context": "head nurse",
+      "key": "phone",
+      "unverifiedWrongKey": "skype"
+    },
+    {
+      "id": "s3",
+      "role": "core",
+      "flavour": "support",
+      "subject": "Tamarind Foods",
+      "context": "founder",
+      "key": "telegram"
+    },
+    {
+      "id": "s4",
+      "role": "core",
+      "flavour": "support",
+      "subject": "Orbit Labs",
+      "context": "engineering lead",
+      "key": "slack"
+    },
+    {
+      "id": "n1",
+      "role": "near-miss",
+      "flavour": "coding",
+      "subject": "ledger-api",
+      "context": "integration tests",
+      "key": "LEDGER_QUEUE_URL",
+      "nearMissOf": "c1"
+    },
+    {
+      "id": "n2",
+      "role": "near-miss",
+      "flavour": "coding",
+      "subject": "atlas-web",
+      "context": "storybook tests",
+      "key": "ATLAS_STORYBOOK_PORT",
+      "nearMissOf": "c2"
+    },
+    {
+      "id": "n3",
+      "role": "near-miss",
+      "flavour": "ops",
+      "subject": "billing-v2",
+      "context": "refunds",
+      "key": "X-Idempotency-Key",
+      "nearMissOf": "o1"
+    },
+    {
+      "id": "n4",
+      "role": "near-miss",
+      "flavour": "ops",
+      "subject": "ledger-sync",
+      "context": "batch",
+      "key": "X-Batch-Id",
+      "nearMissOf": "o3"
+    },
+    {
+      "id": "n5",
+      "role": "near-miss",
+      "flavour": "support",
+      "subject": "Acme Freight",
+      "context": "billing contact",
+      "key": "email",
+      "nearMissOf": "s1"
+    },
+    {
+      "id": "n6",
+      "role": "near-miss",
+      "flavour": "support",
+      "subject": "Tamarind Foods",
+      "context": "warehouse manager",
+      "key": "sms",
+      "nearMissOf": "s3"
+    },
+    {
+      "id": "d1",
+      "role": "distractor",
+      "flavour": "coding",
+      "subject": "photo-resizer",
+      "context": "image tests",
+      "key": "RESIZER_TMP_DIR"
+    },
+    {
+      "id": "d2",
+      "role": "distractor",
+      "flavour": "coding",
+      "subject": "chat-relay",
+      "context": "socket tests",
+      "key": "RELAY_REDIS_URL"
+    },
+    {
+      "id": "d3",
+      "role": "distractor",
+      "flavour": "ops",
+      "subject": "weather-feed",
+      "context": "forecasts",
+      "key": "X-Feed-Key"
+    },
+    {
+      "id": "d4",
+      "role": "distractor",
+      "flavour": "ops",
+      "subject": "inventory-hub",
+      "context": "stock",
+      "key": "X-Warehouse-Code"
+    },
+    {
+      "id": "d5",
+      "role": "distractor",
+      "flavour": "support",
+      "subject": "Halcyon Hotels",
+      "context": "front desk manager",
+      "key": "signal"
+    },
+    {
+      "id": "d6",
+      "role": "distractor",
+      "flavour": "support",
+      "subject": "Baltic Motors",
+      "context": "fleet buyer",
+      "key": "viber"
+    },
+    {
+      "id": "d7",
+      "role": "distractor",
+      "flavour": "coding",
+      "subject": "invoice-pdf",
+      "context": "render tests",
+      "key": "PDF_FONT_DIR"
+    },
+    {
+      "id": "d8",
+      "role": "distractor",
+      "flavour": "support",
+      "subject": "Pinecrest School",
+      "context": "principal",
+      "key": "wechat"
+    }
+  ]
+}
