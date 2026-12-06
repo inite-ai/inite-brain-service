@@ -129,6 +129,8 @@ export class HttpBrainClient {
         ),
     };
     this.entities = {
+      profile: (entityId: string) =>
+        this.call<EvalEntityProfile>('GET', `/v1/entities/${encodeURIComponent(entityId)}`),
       forget: (entityId: string, body: unknown) =>
         this.call<{ [k: string]: unknown }>(
           'POST',
@@ -218,6 +220,14 @@ interface FactsSurface {
   retract(factId: string, body: unknown): Promise<{ [k: string]: unknown }>;
 }
 
+/** The slice of GET /v1/entities/:id the extraction read-back needs. */
+export interface EvalEntityProfile {
+  externalRefs?: Record<string, string>;
+  facts?: { predicate: string }[];
+  [k: string]: unknown;
+}
+
 interface EntitiesSurface {
+  profile(entityId: string): Promise<EvalEntityProfile>;
   forget(entityId: string, body: unknown): Promise<{ [k: string]: unknown }>;
 }
