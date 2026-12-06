@@ -69,9 +69,9 @@ noted as `… did not help`.
   makes it a stronger baseline on purpose.
 - **strategies:** k ≤ 2 (`STRATEGY_RETRIEVAL_MAX_K`) and floor 0.4
   (`STRATEGY_SIMILARITY_FLOOR`'s default; here it applies to the lexical
-  cosine, not an embedding). Only `active` items are served. An item is a
-  candidate until nSupport ≥ 2 and is deprecated once
-  harmful − helpful ≥ 2. Only verified experiences are distilled. Distill
+  cosine, not an embedding). Only `active` items are served. When an item
+  becomes active is the activation rule (amended 2026-12-06, below). An
+  item is deprecated once harmful − helpful ≥ 2. Only verified experiences are distilled. Distill
   runs after every observed record (`distillEvery = 1`). That is the
   freshest strategies can be, so a loss to raw-rag cannot be blamed on a
   slow nightly pass.
@@ -86,8 +86,10 @@ noted as `… did not help`.
 - **Scripted solver** (`scriptedChoice` in solvers.ts):
   1. It reads the keys of the task's slot from the served advice, in
      served order.
-  2. It never uses a key that any served line negates ("not …",
-     "… did not help", an `[AVOID]` line).
+  2. It never uses a key that a served line naming the task's subject
+     negates ("not …", "… did not help", an `[AVOID]` line). A negation
+     in a line about another subject bans nothing (amended 2026-12-06,
+     below).
   3. It uses the first key from a line that names the task's subject.
   4. Otherwise it uses the first key at all, as a guess.
   5. Otherwise it applies nothing and fails.
@@ -109,6 +111,35 @@ noted as `… did not help`.
 - **Headline:** seed 1059. A scripted run also prints the gains on
   seeds 1–5 (other stream orders) so a verdict that holds on one order
   only is visible.
+
+### Amendment 2026-12-06 (fixed before the second measurement)
+
+The first measurement (seed 1059, scripted) gave strategies 30/82 and
+raw-rag 31/82 (p = 1.00), with a wrong-lesson rate of 11.0% against 58.5%
+and 19 tokens per task against 164. Two rules change, both written
+here before the second run; nothing is tuned after it.
+
+1. **Activation rule** (`activation` in `strategy-adapter.ts`, env
+   `EXP_ACTIVATION`). Battery configuration for the design choice #1059
+   has to make, not an engine flag:
+   - `verified-one` (new default): an item distilled from one
+     **verified** outcome (success or failure, `verifiedBy` ≠ `none`) is
+     active at once. An item backed only by unverified reports still
+     needs nSupport ≥ 2. Unverified records are still never distilled,
+     so in this battery that branch keeps poison out twice over.
+   - `support-two` (the spec as filed): every item waits for nSupport ≥ 2.
+     Kept for comparison. In the first run it cost every family's second
+     task and every distractor's only repeat.
+
+   k ≤ 2, the 0.4 floor and harmful-counter deprecation are unchanged.
+
+2. **Scripted solver, negation scope.** An
+   `[AVOID]` line or a "not …" / "… did not help" note bans a key only
+   when that line names the task's own subject. Before, a negation in any
+   served line banned the key for every task. A lesson about one repo then
+   suppressed the same key on another, which is not what a reader does
+   with a note about a different subject. The rule applies to all arms
+   alike.
 
 ## Solvers
 
@@ -195,6 +226,7 @@ same stream then measures the real distiller.
     `scripts/ci/battery-summary.mjs` reads.
 
 Env: `EXP_SOLVER` (`scripted` | `harness` | `llm`), `EXP_SEED`,
+`EXP_ACTIVATION` (`verified-one` default | `support-two`),
 `EXP_RUN_ID`, `EXP_REPORT_DIR` (default `var/experience`),
 `EXP_HARNESS_DIR`, `EXP_ROBUSTNESS_SEEDS` (default `1,2,3,4,5`).
 

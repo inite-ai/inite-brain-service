@@ -1,9 +1,9 @@
 /**
  * In-battery `ExperienceMemory`: the #1059 contract with a deterministic
  * distiller standing in for the LLM one, so `scripted` mode measures the
- * lifecycle (verified-only distill, merge-not-rewrite, candidate until
- * nSupport ≥ 2, k ≤ 2 above a floor, harmful − helpful ≥ 2 deprecates)
- * without a model. Semantics mirror src/strategy/:
+ * lifecycle (verified-only distill, merge-not-rewrite, an activation
+ * rule, k ≤ 2 above a floor, harmful − helpful ≥ 2 deprecates) without a
+ * model. Semantics mirror src/strategy/:
  *
  *  - recall: status 'active' only, cosine ≥ floor, top-k, k clamped to
  *    [1, STRATEGY_RETRIEVAL_MAX_K = 2] (strategy-memory.service.ts);
@@ -38,8 +38,34 @@ import type {
 export const STRATEGY_MAX_K = 2;
 /** STRATEGY_SIMILARITY_FLOOR default in src/strategy (0.4), here over lexical cosine. */
 export const STRATEGY_FLOOR = 0.4;
-/** #1059: a candidate becomes active at nSupport ≥ 2. */
+/** #1059 as specced: a candidate becomes active at nSupport ≥ 2. */
 export const ACTIVATE_AT_SUPPORT = 2;
+
+/**
+ * When a distilled strategy is first served. Battery configuration (the
+ * design choice #1059's maintainer is weighing), not an engine flag:
+ *
+ *  - 'support-two': the spec as filed. Every item waits for a second
+ *    supporting experience. The first measurement (seed 1059) showed the
+ *    cost: a family's second task and every distractor's single repeat
+ *    met an empty memory, so strategies tied raw-rag (30 vs 31 of 82).
+ *  - 'verified-one': one VERIFIED outcome (tests / checker / user, success
+ *    or failure) is evidence enough, so its item is active at once. An
+ *    item backed by unverified reports only still needs nSupport ≥ 2. The
+ *    verification signal, not a repeat, is what keeps poison out.
+ */
+export type ActivationRule = 'verified-one' | 'support-two';
+export const ACTIVATION_RULES: readonly ActivationRule[] = ['verified-one', 'support-two'];
+export const DEFAULT_ACTIVATION: ActivationRule = 'verified-one';
+
+/** Whether an item's evidence clears the activation rule. */
+export function clearsActivation(
+  rule: ActivationRule,
+  evidence: { nSupport: number; nVerified: number },
+): boolean {
+  if (evidence.nSupport >= ACTIVATE_AT_SUPPORT) return true;
+  return rule === 'verified-one' && evidence.nVerified >= 1;
+}
 /** #1059: deprecated when harmful − helpful ≥ 2. */
 export const DEPRECATE_AT_NET_HARM = 2;
 
@@ -60,6 +86,8 @@ export interface StoredStrategy {
   situationWords: string[];
   status: 'candidate' | 'active' | 'deprecated';
   nSupport: number;
+  /** Supporting experiences with a verification signal (verifiedBy ≠ none). */
+  nVerified: number;
   nHelpful: number;
   nHarmful: number;
   experienceIds: string[];
@@ -115,12 +143,15 @@ export class InBatteryExperienceMemory implements ExperienceMemory {
   private readonly experiences: StoredExperience[] = [];
   private readonly strategies: StoredStrategy[] = [];
 
-  constructor(
-    private readonly opts: { floor: number; k: number } = {
-      floor: STRATEGY_FLOOR,
-      k: STRATEGY_MAX_K,
-    },
-  ) {}
+  private readonly opts: { floor: number; k: number; activation: ActivationRule };
+
+  constructor(opts: { floor?: number; k?: number; activation?: ActivationRule } = {}) {
+    this.opts = {
+      floor: opts.floor ?? STRATEGY_FLOOR,
+      k: opts.k ?? STRATEGY_MAX_K,
+      activation: opts.activation ?? DEFAULT_ACTIVATION,
+    };
+  }
 
   recordExperience(input: RecordExperienceInput): Promise<RecordExperienceResult> {
     const id = `exp-${this.experiences.length + 1}`;
@@ -135,6 +166,10 @@ export class InBatteryExperienceMemory implements ExperienceMemory {
       exp.distilled = true;
       result.distilled += 1;
       const taskWords = words(exp.input.task);
+      // Always 1 here: the gate above keeps unverified records out of distill
+      // altogether, so the rule's unverified branch (nSupport ≥ 2) is the
+      // second line of defence a looser distiller would rely on.
+      const verified = 1;
       for (const lesson of lessonsOf(exp.input)) {
         const hit = this.strategies.find(
           (s) =>
@@ -145,21 +180,23 @@ export class InBatteryExperienceMemory implements ExperienceMemory {
         );
         if (hit !== undefined) {
           hit.nSupport += 1;
+          hit.nVerified += verified;
           hit.experienceIds.push(exp.id);
           hit.situationWords = sharedWords(hit.situationWords, taskWords);
-          if (hit.status === 'candidate' && hit.nSupport >= ACTIVATE_AT_SUPPORT)
+          if (hit.status === 'candidate' && clearsActivation(this.opts.activation, hit))
             hit.status = 'active';
           result.merged += 1;
           continue;
         }
+        const evidence = { nSupport: 1, nVerified: verified };
         this.strategies.push({
           strategyId: `str-${this.strategies.length + 1}`,
           agentRole: exp.input.agentRole,
           polarity: lesson.polarity,
           phrase: lesson.phrase,
           situationWords: taskWords,
-          status: ACTIVATE_AT_SUPPORT <= 1 ? 'active' : 'candidate',
-          nSupport: 1,
+          status: clearsActivation(this.opts.activation, evidence) ? 'active' : 'candidate',
+          ...evidence,
           nHelpful: 0,
           nHarmful: 0,
           experienceIds: [exp.id],

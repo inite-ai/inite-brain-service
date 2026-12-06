@@ -25,8 +25,10 @@ export interface ScriptedChoice {
 /**
  * The scripted reader's rule, fixed before measuring:
  *  1. read every key of the task's slot out of the served advice, in
- *     served order; a key any line negates ("not …", "… did not help",
- *     an [AVOID] line) is never used;
+ *     served order; a key that a line naming the task's subject negates
+ *     ("not …", "… did not help", an [AVOID] line) is never used. A
+ *     negation about another subject bans nothing (README § Amendment
+ *     2026-12-06): a note that X failed for repo A says nothing about B;
  *  2. use the first key from a line that names the task's subject;
  *  3. otherwise use the first key at all (a guess an agent would try);
  *  4. otherwise it has nothing to apply and the task fails.
@@ -35,7 +37,9 @@ export interface ScriptedChoice {
  */
 export function scriptedChoice(task: TaskView, advice: AdviceLine[]): ScriptedChoice {
   const reads = advice.map((line) => readKeys(line.text, task.slot));
-  const banned = new Set(reads.flatMap((r) => r.banned));
+  const banned = new Set(
+    reads.flatMap((r, i) => (mentionsAll(advice[i]?.text ?? '', task.subject) ? r.banned : [])),
+  );
   let fallback: ScriptedChoice | null = null;
   for (const [i, line] of advice.entries()) {
     const usable = (reads[i]?.advised ?? []).filter((k) => !banned.has(k));
