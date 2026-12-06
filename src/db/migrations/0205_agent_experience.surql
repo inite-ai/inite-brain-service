@@ -110,9 +110,10 @@ DEFINE FIELD IF NOT EXISTS nHelpful ON strategy_memory TYPE option<int>
 DEFINE FIELD IF NOT EXISTS nHarmful ON strategy_memory TYPE option<int>
     ASSERT $value = NONE OR $value >= 0;
 
--- recall_strategies (N+1): a user's strategies. Single-field on purpose
--- (the 0120 rule): a compound (userId, agentRole, status) index put the
--- inward lane's `companyId = … AND userId IS NONE … AND status INSIDE …`
--- read into the planner class that matches zero rows (seen in this PR's
--- e2e on 3.3.5). agentRole and status filter the user's O(10^1) rows.
-DEFINE INDEX IF NOT EXISTS strategy_user_idx ON strategy_memory FIELDS userId;
+-- NO new strategy_memory index, on purpose. Both a compound
+-- (userId, agentRole, status) and a single-field userId index made the
+-- inward lane's read (`companyId = … AND userId IS NONE … AND status
+-- INSIDE …`, ORDER BY the cosine) match zero rows on 3.3.5 in this PR's
+-- e2e: the planner class 0120 documents. The table keeps exactly the
+-- indexes its readers had before; recall (N+1) reads one user's O(10^1)
+-- rows and brings its own measured index if it needs one.

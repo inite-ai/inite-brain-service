@@ -15,7 +15,11 @@ import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
 import { SurrealService } from '../src/db/surreal.service';
 import { StrategyMemoryService } from '../src/strategy/strategy-memory.service';
-import { clientStrategyFence, experienceReadFence } from '../src/auth/experience-scope';
+import {
+  clientStrategyFence,
+  experienceReadFence,
+  inwardStrategyFence,
+} from '../src/auth/experience-scope';
 
 const ENV_KEYS = ['STRATEGY_MEMORY_ENABLED', 'STRATEGY_RETRIEVAL_ENABLED'] as const;
 
@@ -127,6 +131,15 @@ describe('experience memory schema, fences and forget (release N of #1059)', () 
         tail: adminTail(),
       }),
     ).rejects.toThrow();
+  });
+
+  it('the inward fence alone keeps the admin row and no client row', async () => {
+    const fence = inwardStrategyFence();
+    const ids = await query<unknown[]>(
+      `SELECT VALUE id FROM strategy_memory WHERE companyId = $c AND ${fence.clause}`,
+      { c: f.companyId, ...fence.params },
+    );
+    expect(ids.map(String)).toEqual([adminId]);
   });
 
   it('the inward lane serves the admin row and never a client row', async () => {
