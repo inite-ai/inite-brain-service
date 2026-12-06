@@ -93,13 +93,13 @@ DEFINE FIELD IF NOT EXISTS share ON agent_experience TYPE string DEFAULT 'privat
 DEFINE FIELD IF NOT EXISTS createdAt ON agent_experience TYPE datetime DEFAULT time::now();
 DEFINE FIELD IF NOT EXISTS distilledAt ON agent_experience TYPE option<datetime>;
 
--- A user's experiences of one role, newest first (recall's raw-RAG
--- fallback, the distill pass's per-(user, role) grouping, forget).
-DEFINE INDEX IF NOT EXISTS agent_experience_user_role_idx ON agent_experience
-    FIELDS userId, agentRole, createdAt;
--- One run's experiences, optionally one slot's (run fence, run retention).
-DEFINE INDEX IF NOT EXISTS agent_experience_run_idx ON agent_experience
-    FIELDS runId, runAgent;
+-- Single-field indexes only: 0120's rule — a compound index puts its
+-- fields into the 3.2.4 planner class where a WHERE can silently match
+-- zero rows. userId serves recall's raw-RAG fallback, the distill pass's
+-- per-user grouping and forget; runId serves the run fence and run
+-- retention (agentRole / runAgent narrow in the residual filter).
+DEFINE INDEX IF NOT EXISTS agent_experience_user_idx ON agent_experience FIELDS userId;
+DEFINE INDEX IF NOT EXISTS agent_experience_run_idx ON agent_experience FIELDS runId;
 
 DEFINE FIELD IF NOT EXISTS userId ON strategy_memory TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS agentRole ON strategy_memory TYPE option<string>;
