@@ -16,6 +16,7 @@ import {
 import { makeRowPolicyFilter } from '../policy/row-filter';
 import { pinUserScope } from '../auth/user-scope';
 import { cosineSimilaritySql } from '../common/vector-math';
+import { runFence } from '../auth/run-scope';
 
 export type { PredictResolveArgs, PredictResolveResult } from './predictor-internals';
 
@@ -151,6 +152,7 @@ export class IngestPredictionService {
              AND retractedAt IS NONE
              AND status IN ['active', 'competing']
              AND ${args.userId ? '(userId IS NONE OR userId = $userId)' : 'userId IS NONE'}
+             ${runFence().clause}
            ORDER BY recordedAt DESC
            LIMIT ${PRIOR_SCAN_CAP}`,
         {

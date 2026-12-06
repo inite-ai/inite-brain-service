@@ -13,6 +13,7 @@ import { labelPropagationFromEdges } from './label-propagation';
 import { policyFor } from '../ai/predicate-policy';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
+import { runFence } from '../auth/run-scope';
 
 /**
  * CommunityBuilderService — clusters the tenant's entity graph into
@@ -221,6 +222,7 @@ export class CommunityBuilderService {
         `SELECT count() AS c, time::max(createdAt) AS maxAt
            FROM knowledge_edge
           WHERE invalidatedAt IS NONE AND userId IS NONE AND (scope ?? []) = []
+            ${runFence().clause}
           GROUP ALL`,
       );
       const row = ((rows as Array<{ c: number; maxAt: unknown }>) ?? [])[0];
@@ -287,7 +289,8 @@ export class CommunityBuilderService {
     type Raw = { in: unknown; out: unknown; weight?: number; createdAt?: unknown };
     const [rows] = await db.query<[Raw[]]>(
       `SELECT in, out, weight, createdAt FROM knowledge_edge
-         WHERE invalidatedAt IS NONE AND userId IS NONE AND (scope ?? []) = []`,
+         WHERE invalidatedAt IS NONE AND userId IS NONE AND (scope ?? []) = []
+           ${runFence().clause}`,
     );
     return ((rows as Raw[]) ?? []).map((r) => ({
       from: String(r.in),
@@ -424,7 +427,8 @@ export class CommunityBuilderService {
     // Member display names — label off the first, summary lists the rest.
     const [nameRows] = await db.query<[Array<{ id: unknown; canonicalName: string }>]>(
       `SELECT id, canonicalName FROM knowledge_entity
-         WHERE id INSIDE $ids AND userId IS NONE AND (scope ?? []) = []`,
+         WHERE id INSIDE $ids AND userId IS NONE AND (scope ?? []) = []
+           ${runFence().clause}`,
       { ids: ridSample },
     );
     const names = (nameRows as Array<{ id: unknown; canonicalName: string }>) ?? [];
@@ -445,6 +449,7 @@ export class CommunityBuilderService {
            AND status = 'active'
            AND retractedAt IS NONE
            AND userId IS NONE AND (scope ?? []) = []
+           ${runFence().clause}
            ${fence.clause}
          ORDER BY confidence DESC, validFrom ASC, predicate ASC, object ASC
          LIMIT 60`,

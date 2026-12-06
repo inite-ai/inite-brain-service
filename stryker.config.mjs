@@ -8,6 +8,7 @@ const mutate = [
   'src/auth/scope-visibility.ts',
   'src/auth/user-scope.ts',
   'src/auth/tenant-scope.ts',
+  'src/auth/run-scope.ts',
   'src/search/internals/where-builder.ts',
 ];
 

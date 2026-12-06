@@ -7,6 +7,7 @@ import { nameKey, nameKeyInitials, nameKeyWords } from '../common/name-key';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { recordKey } from '../db/record-key';
 import { nearestEntityNames, type EntityNameQuery, type EntityNameRow } from './entity-name-knn';
+import { runFence } from '../auth/run-scope';
 
 /**
  * The string-side candidate generation for entity resolution: which
@@ -65,7 +66,7 @@ export interface NameScanQuery {
  */
 export function fence(excludeId: string | undefined): string {
   return (
-    'AND userId IS NONE AND mergedInto IS NONE' +
+    `AND userId IS NONE ${runFence().clause} AND mergedInto IS NONE` +
     (excludeId ? " AND id != type::record('knowledge_entity', $excludeKey)" : '')
   );
 }

@@ -17,9 +17,11 @@
 import { StringRecordId, type Surreal } from 'surrealdb';
 import { isoString } from '../common/surreal-date';
 import { RESOLUTION_CANDIDATES, type ResolvableFact } from './fact-resolution';
+import { runFence } from '../auth/run-scope';
 
 /** Open on both axes: still holds in the world, and memory still believes it. */
-const EDGE_OPEN = 'validUntil IS NONE AND invalidatedAt IS NONE';
+// A run's edges (#1043) are scratch: the resolution pass never judges them.
+const EDGE_OPEN = `validUntil IS NONE AND invalidatedAt IS NONE ${runFence().clause}`;
 
 export function isEdgeId(id: string): boolean {
   return id.startsWith('knowledge_edge:');

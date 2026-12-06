@@ -43,6 +43,7 @@ import {
   reloadEdges,
   type OpenEdgeRow,
 } from './edge-resolution';
+import { runFence } from '../auth/run-scope';
 
 /** An open fact as the pass reads it. */
 interface OpenFactRow {
@@ -197,7 +198,9 @@ export class FactResolutionService {
     opts: { userId: string | undefined; anyScope: boolean; max?: number | undefined },
   ): Promise<ResolutionItem[]> {
     const want = Math.max(1, Math.min(opts.max ?? RESOLUTION_FACTS_PER_BATCH, 64));
-    const scope = opts.anyScope ? '' : opts.userId ? 'AND userId = $u' : 'AND userId IS NONE';
+    // Any scope or not, a run's scratch (#1043) is never judged by the pass.
+    const userScope = opts.anyScope ? '' : opts.userId ? 'AND userId = $u' : 'AND userId IS NONE';
+    const scope = `${userScope} ${runFence().clause}`;
     const items: ResolutionItem[] = [];
     // Facts already in this batch, as an item or a candidate: judging one
     // fact twice, or a fact another item's verdict may change, only
@@ -317,6 +320,7 @@ export class FactResolutionService {
               vector::similarity::cosine(embedding, $v) AS sim
          FROM knowledge_fact
         WHERE entityId = $e AND id != $id AND ${OPEN} AND ${userGate}
+          ${runFence().clause}
           AND derivedVersion IS NONE
           AND array::sort((scope ?? []).filter(|$t| string::starts_with($t, 'circle:') OR string::starts_with($t, 'team:'))) = $circles
           AND embedding != NONE AND array::len(embedding) = array::len($v)

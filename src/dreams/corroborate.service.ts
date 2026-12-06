@@ -17,6 +17,7 @@ import { PREDICATE_POLICIES } from '../ai/predicate-policy';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { derivedVersionFence } from '../episodes/read-pin.service';
 import { serverModelsRefused } from '../common/model-source';
+import { runFence } from '../auth/run-scope';
 
 /**
  * DreamsCorroborateService — fuzzy cross-source corroboration.
@@ -407,6 +408,7 @@ export class DreamsCorroborateService {
        WHERE entityId = $entity AND (predicateAlias ?? predicate) = $predicate
          AND status = 'active' AND retractedAt IS NONE AND embedding != NONE
          AND ${group.scope ? 'userId = $scopeUserId' : 'userId IS NONE'}
+         ${runFence().clause}
          ${fence.clause}
        ORDER BY recordedAt ASC`,
       {

@@ -91,7 +91,9 @@ describe('trust circles — reads', () => {
 
   it("the fence hides another circle's row from an agent asking about the same person", () => {
     const fence = inCircle('assistant', () => scopeFenceSql('ana'));
-    expect(fence.clause).toBe('AND (scope = [] OR scope ALLINSIDE $principalScopeTag)');
+    expect(fence.clause).toBe(
+      'AND (scope = [] OR scope ALLINSIDE $principalScopeTag) AND runId IS NONE',
+    );
     expect(fence.params.principalScopeTag).toEqual(['user:ana', 'circle:assistant']);
     // what the clause means, row by row
     const held = fence.params.principalScopeTag as string[];
@@ -104,7 +106,8 @@ describe('trust circles — reads', () => {
   it('applies with SCOPE_TAGS_ENABLED off: privacy does not hang on an operator flag', () => {
     expect(inCircle(undefined, () => scopeFenceActive())).toBe(false);
     expect(inCircle('coach', () => scopeFenceActive())).toBe(true);
-    expect(inCircle(undefined, () => scopeFenceSql('ana').clause)).toBe('');
+    // No tag clause outside a circle; only the always-on run fence (#1043).
+    expect(inCircle(undefined, () => scopeFenceSql('ana').clause)).toBe('AND runId IS NONE');
     expect(inCircle('coach', () => scopeFenceSql('ana').clause)).not.toBe('');
   });
 

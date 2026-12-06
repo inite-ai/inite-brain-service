@@ -23,6 +23,7 @@ import { isPronounReference } from '../common/coreference';
 import { entityTypeFields, normalizeEntityType } from '../common/entity-types';
 import type { ParticipantHint } from './participants';
 import { recordIdOf } from '../db/record-key';
+import { runFence } from '../auth/run-scope';
 
 /**
  * Leading English articles the extractor inconsistently keeps on coined
@@ -442,7 +443,7 @@ export class EntityUpsertService {
       `SELECT id, canonicalName FROM knowledge_entity
        WHERE (canonicalNameLc = $name
           OR aliases CONTAINS $rawName)
-          AND userId IS NONE
+          AND userId IS NONE ${runFence().clause}
        LIMIT 3`,
       { name: target, rawName: e.name },
     );
@@ -470,7 +471,7 @@ export class EntityUpsertService {
           db,
           `SELECT id FROM knowledge_entity
            WHERE canonicalNameLc IN $variants
-             AND userId IS NONE
+             AND userId IS NONE ${runFence().clause}
            LIMIT 2`,
           { variants },
         );
@@ -503,7 +504,7 @@ export class EntityUpsertService {
         db,
         `SELECT id, canonicalName FROM knowledge_entity
          WHERE nameKeys CONTAINS $key
-           AND userId IS NONE
+           AND userId IS NONE ${runFence().clause}
          LIMIT 2`,
         { key },
       );
@@ -950,7 +951,7 @@ export class EntityUpsertService {
       db,
       `SELECT id FROM knowledge_entity
         WHERE (canonicalNameLc = $sym OR aliases CONTAINS $symRaw)
-          AND userId IS NONE
+          AND userId IS NONE ${runFence().clause}
           AND mergedInto IS NONE
         LIMIT 2`,
       { sym: symbol.toLowerCase(), symRaw: symbol },
@@ -984,7 +985,7 @@ export class EntityUpsertService {
         db,
         `SELECT id, canonicalName FROM knowledge_entity
           WHERE string::contains(canonicalNameLc, $needle)
-            AND userId IS NONE
+            AND userId IS NONE ${runFence().clause}
             AND mergedInto IS NONE
           LIMIT $k`,
         { needle, k: 16 },

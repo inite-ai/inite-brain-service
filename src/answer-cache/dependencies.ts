@@ -5,6 +5,7 @@
  * Pure module — no DI, no IO; the service owns the queries.
  */
 import { isRecordId, toMs } from './record-id';
+import { visibleUnderRun, type RunScopedRow } from '../auth/run-scope';
 import {
   beliefLaneVisible,
   beliefStamp,
@@ -66,7 +67,7 @@ export const DEPENDENCY_KINDS: readonly CachedDependencyKind[] = [
 ];
 
 /** A dependency row as the per-kind SELECT returns it (see dependencySelect). */
-export interface DependencyRow {
+export interface DependencyRow extends RunScopedRow {
   id: unknown;
   userId?: string | null;
   revision?: number | string | null;
@@ -190,7 +191,7 @@ export function dependencySelect(kind: CachedDependencyKind): string {
       return `SELECT id, revision, status, supersededBy, validUntil, userId, subject
                 FROM semantic_belief WHERE id INSIDE $belief`;
     case 'episode':
-      return `SELECT id, userId, piiClass FROM episode WHERE id INSIDE $episode`;
+      return `SELECT id, userId, piiClass, runId, runAgent FROM episode WHERE id INSIDE $episode`;
     case 'fragment':
       // The fragment row is immutable; its parent asset's quarantine
       // state is the lifecycle (a rejected asset must not keep serving
@@ -205,7 +206,7 @@ export function dependencySelect(kind: CachedDependencyKind): string {
                      piiClass, segmenterVersion
                 FROM memory_episode WHERE id INSIDE $scene`;
     case 'edge':
-      return `SELECT id, invalidatedAt, userId, kind, in,
+      return `SELECT id, invalidatedAt, userId, runId, runAgent, kind, in,
                      in.canonicalName AS fromName, out.canonicalName AS toName
                 FROM knowledge_edge WHERE id INSIDE $edge`;
   }
@@ -262,8 +263,8 @@ export function dependencyVisible(
       return sceneVisible(row, caller, world);
     case 'edge':
       // The edge fence (search/internals/edge-fence.ts): tenant-global,
-      // or the caller's own.
-      return row.userId == null || row.userId === caller.userId;
+      // or the caller's own, and never a run's (#1043).
+      return (row.userId == null || row.userId === caller.userId) && visibleUnderRun(row);
   }
 }
 

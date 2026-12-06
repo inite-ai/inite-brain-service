@@ -8,6 +8,7 @@ import { EntityCandidateService, judgeSimilarity } from '../ingest/entity-candid
 import type { EntityNameRow } from '../ingest/entity-name-knn';
 import { alreadyJudged, loadPairMemo, pairSignature, recordPairVerdict } from './pair-memo';
 import { recordKey } from '../db/record-key';
+import { runFence } from '../auth/run-scope';
 
 /**
  * DreamsDedupService — find near-duplicate ENTITIES inside a tenant
@@ -208,6 +209,7 @@ export class DreamsDedupService {
          FROM knowledge_entity
        WHERE (embedding != NONE OR nameKeys != NONE)
          AND userId IS NONE
+         ${runFence().clause}
          AND mergedInto IS NONE
        ORDER BY recordedAt DESC
        LIMIT $maxSeeds`,

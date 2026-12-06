@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SurrealService } from '../db/surreal.service';
 import { DEMO_ORG_ID, DEMO_ORG_NAME } from '../demo/demo-tenant';
+import { runFence } from '../auth/run-scope';
 
 /**
  * DemoWorkspaceService — the DB reads behind the public demo workspace
@@ -70,6 +71,7 @@ export class DemoWorkspaceService {
       sources: [],
     };
     try {
+      const run = runFence().clause;
       return await this.surreal.withCompany(DEMO_ORG_ID, async (db) => {
         const [entities, facts, edges] = await db.query<
           [
@@ -88,15 +90,15 @@ export class DemoWorkspaceService {
           ]
         >(
           `SELECT id, type, canonicalName FROM knowledge_entity
-             WHERE mergedInto IS NONE AND userId IS NONE LIMIT 500;
+             WHERE mergedInto IS NONE AND userId IS NONE ${run} LIMIT 500;
            SELECT id, entityId, predicate, object, validFrom, validUntil, status,
                   source.evidence AS evidence
              FROM knowledge_fact
-             WHERE retractedAt IS NONE AND userId IS NONE
+             WHERE retractedAt IS NONE AND userId IS NONE ${run}
                AND status INSIDE ['active', 'superseded']
              ORDER BY validFrom ASC LIMIT 2000;
            SELECT in, out, kind FROM knowledge_edge
-             WHERE invalidatedAt IS NONE AND userId IS NONE LIMIT 2000;`,
+             WHERE invalidatedAt IS NONE AND userId IS NONE ${run} LIMIT 2000;`,
         );
         return shapeGraph(empty, {
           entities: entities ?? [],

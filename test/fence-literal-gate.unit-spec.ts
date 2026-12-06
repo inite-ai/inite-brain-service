@@ -14,9 +14,16 @@
  * is tightened in the same PR. Follow-up: move the allowlisted call sites
  * onto `userReadFence` and extend Stryker over them.
  *
+ * The run fence (#1043, src/auth/run-scope.ts) is held to the same rule:
+ * `runId IS NONE` is counted like its userId twin, so a read that fences
+ * runs does it through `runFence` / `runCondition` (or a composer that
+ * calls them), never by hand. No file is allowlisted for it. `runId = $…`
+ * is not counted: job_run and dream_emit have a `runId` of their own (the
+ * background queue's id), and their lookups are not fences.
+ *
  * What counts: string and template literals (never comments), where
- * `userId IS NONE` appears, or `userId = $…` / `userId == $…` sits in a
- * WHERE (the nearest WHERE before it is nearer than the nearest SET /
+ * `userId IS NONE` or `runId IS NONE` appears, or `userId = $…` /
+ * `userId == $…` sits in a WHERE (the nearest WHERE before it is nearer than the nearest SET /
  * CONTENT / MERGE, or neither precedes it in that literal). A `SET userId =
  * $userId` on a write is a stamp, not a fence, and is not counted.
  */
@@ -39,7 +46,7 @@ const FENCE_HOMES = [/^src\/auth\//, /^src\/search\/internals\/where-builder\.ts
 /** The config catalogue's descriptions quote fences in prose; no SurrealQL runs from it. */
 const PROSE_ONLY = [/^src\/admin\/config-catalog/];
 
-const IS_NONE_RE = /\buserId\s+IS\s+NONE\b/g;
+const IS_NONE_RE = /\b(?:userId|runId)\s+IS\s+NONE\b/g;
 const EQ_PARAM_RE = /\buserId\s*==?\s*\$/g;
 const CLAUSE_RE = /\b(WHERE|SET|CONTENT|MERGE)\b/g;
 
@@ -77,7 +84,7 @@ function currentFences(): { counts: CountGolden; sites: Map<string, number[]> } 
 }
 
 describe(SPEC, () => {
-  it('no new hand-written userId fence outside src/auth/ and the where-builder', () => {
+  it('no new hand-written userId or runId fence outside src/auth/ and the where-builder', () => {
     const { counts, sites } = currentFences();
     const golden = readGolden<CountGolden>(GOLDEN, counts);
     const diff = diffCounts(counts, golden);
@@ -93,6 +100,7 @@ describe(SPEC, () => {
       fix:
         'Build the per-user fence with the helper instead of writing it: ' +
         '`const { clause, params } = userReadFence(userId)` from src/auth/user-scope.ts ' +
+        '(for runs alone: `runFence()` / `runCondition()` from src/auth/run-scope.ts) ' +
         '(tenant-global only when no user is pinned, tenant-global + that user otherwise, with the scope-tag fence riding along), ' +
         'or the where-builder (src/search/internals/where-builder.ts) on the search path. ' +
         'Both are mutation-tested; a hand-written copy is not.',
@@ -106,5 +114,12 @@ describe(SPEC, () => {
     expect(fencePredicates('CREATE x SET name = $n, userId = $userId')).toBe(0);
     expect(fencePredicates('UPDATE x SET userId = $u WHERE userId = $old')).toBe(1);
     expect(fencePredicates('SELECT * FROM x WHERE ownerUserId = $u')).toBe(0);
+  });
+
+  it('the detector counts a hand-written run fence (#1043), not a job_run lookup', () => {
+    expect(fencePredicates('SELECT * FROM x WHERE runId IS NONE')).toBe(1);
+    expect(fencePredicates('AND userId IS NONE AND runId IS NONE')).toBe(2);
+    expect(fencePredicates('CREATE x SET runId = $runId, runAgent = $a')).toBe(0);
+    expect(fencePredicates('SELECT * FROM job_run WHERE runId = $runId')).toBe(0);
   });
 });

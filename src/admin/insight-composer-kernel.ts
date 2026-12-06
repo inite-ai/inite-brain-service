@@ -8,6 +8,7 @@ import { scopeForUser, withSourceScope } from '../auth/scope-tags';
 import { privacyComposerUserScopeEnabled } from '../common/privacy-flags';
 import { emptyBatchOutcome, foldBatchOutcome, type BatchOutcome } from '../common/batch-outcome';
 import { policyFor } from '../ai/predicate-policy';
+import { runFence } from '../auth/run-scope';
 
 /**
  * The shared skeleton of the write-time insight composers (aggregates,
@@ -154,6 +155,7 @@ export async function runInsightComposer<P>(
     const [tops] = await db.query<[Array<{ entityId: unknown; n: number }>]>(
       `SELECT entityId, count() AS n FROM knowledge_fact
         WHERE status = 'active'
+          ${runFence().clause}
           ${spec.sourceExclusionSql}
           ${versionClause}
           ${entityClause}
@@ -213,6 +215,7 @@ async function composeEntity<P>(
     `SELECT id, predicate, object, validFrom, userId, scope, source.episodeIds AS episodeIds
        FROM knowledge_fact
       WHERE entityId = $eid AND status = 'active'
+        ${runFence().clause}
         ${spec.sourceExclusionSql}
         ${versionClause}
       ORDER BY validFrom ASC LIMIT 400`,

@@ -323,7 +323,7 @@ export class EntitiesService {
     return this.surreal.withScopedCompany(companyId, scopes, async (db) => {
       const entity = await queryFirst<EntityProfileRow>(
         db,
-        `SELECT ${ENTITY_PROFILE_FIELDS}, userId, scope
+        `SELECT ${ENTITY_PROFILE_FIELDS}, userId, scope, runId, runAgent
          FROM type::record('knowledge_entity', $rid) LIMIT 1`,
         { rid: ref.id },
       );
@@ -414,9 +414,16 @@ export class EntitiesService {
     const key = `${safe(vertical)}__${safe(id)}`;
     const reader = userReadFence(userId).userId;
     const entityId = await this.surreal.withScopedCompany(companyId, scopes, async (db) => {
-      const rows = await queryRows<{ entity?: unknown; userId?: unknown; scope?: unknown }>(
+      const rows = await queryRows<{
+        entity?: unknown;
+        userId?: unknown;
+        scope?: unknown;
+        runId?: string | null;
+        runAgent?: string | null;
+      }>(
         db,
-        `SELECT entity, entity.userId AS userId, entity.scope AS scope
+        `SELECT entity, entity.userId AS userId, entity.scope AS scope,
+                entity.runId AS runId, entity.runAgent AS runAgent
            FROM entity_external_ref WHERE key = $key LIMIT 1`,
         { key },
       );
@@ -694,10 +701,20 @@ export class EntitiesService {
       // timeline keeps only this entity's changes from a shared scene).
       // Not another user's personal entity's name, though.
       const [names] = await db.query<
-        [Array<{ canonicalName?: string; userId?: unknown; scope?: unknown }>]
-      >(`SELECT canonicalName, userId, scope FROM type::record('knowledge_entity', $rid)`, {
-        rid: ref.id,
-      });
+        [
+          Array<{
+            canonicalName?: string;
+            userId?: unknown;
+            scope?: unknown;
+            runId?: string | null;
+            runAgent?: string | null;
+          }>,
+        ]
+      >(
+        `SELECT canonicalName, userId, scope, runId, runAgent
+           FROM type::record('knowledge_entity', $rid)`,
+        { rid: ref.id },
+      );
       const named = names?.[0];
       const canonicalName =
         named && entityRowVisible(named, scopeUserId) ? named.canonicalName : undefined;

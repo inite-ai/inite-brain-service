@@ -17,6 +17,7 @@ import { derivedVersionFence } from '../episodes/read-pin.service';
 import { alreadyJudged, loadPairMemo, pairSignature, recordPairVerdict } from './pair-memo';
 import { isoDay, isoString } from '../common/surreal-date';
 import { serverModelsRefused } from '../common/model-source';
+import { runFence } from '../auth/run-scope';
 
 /**
  * DreamsResolverService — auto-resolve competing fact pairs that
@@ -396,6 +397,7 @@ export class DreamsResolverService {
          AND status = 'active'
          AND retractedAt IS NONE
          AND ${scope}
+         ${runFence().clause}
          ${fence.clause}
        ORDER BY recordedAt DESC
        LIMIT 6`,
