@@ -1,6 +1,6 @@
 import { Injectable, Logger, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Worker } from 'node:worker_threads';
+import { spawnModelProcess, type InferenceWorker } from './model-process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { LRUCache } from '../common/lru-cache';
@@ -83,7 +83,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   private readonly cache = new LRUCache<string, LocalEntity[]>(CACHE_SIZE);
 
   // Worker runtime (EXTRACTOR_LOCAL_NER_WORKER=1, the default)
-  private worker: Worker | null = null;
+  private worker: InferenceWorker | null = null;
   private workerReady = false;
   private nextReqId = 1;
   private readonly pending = new Map<
@@ -132,7 +132,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
   }
 
   /**
-   * Terminate the inference worker thread. A worker_threads.Worker keeps the
+   * Kill the model process (spawnModelProcess). A live one keeps the
    * event loop alive until terminated. Idempotent.
    */
   async onApplicationShutdown(): Promise<void> {
@@ -220,7 +220,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
 
   private async warmupWorker(): Promise<void> {
     // Re-warmup after an extract-RPC timeout must not orphan the previous
-    // worker: an un-terminated worker_threads.Worker keeps its message
+    // worker: an unkilled model process keeps its message
     // listener (and the loaded model) alive for the process lifetime — one
     // leaked worker per timeout incident. Tear the old one down before
     // spawning its replacement.
@@ -231,7 +231,7 @@ export class LocalNerService implements OnModuleInit, OnApplicationShutdown {
       await stale.terminate().catch(() => undefined);
     }
     const workerPath = this.resolveWorkerPath();
-    const w = new Worker(workerPath);
+    const w = spawnModelProcess(workerPath);
     this.worker = w;
     // Every listener checks it still speaks for the CURRENT worker:
     // terminate() and a re-warmup both null/replace `this.worker` before

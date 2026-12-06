@@ -4,6 +4,29 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.4](https://github.com/inite-ai/inite-brain-service/compare/v2.15.3...v2.15.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **evidence:** speech recognition loads Whisper again after a deadline killed the decode ([#1052](https://github.com/inite-ai/inite-brain-service/issues/1052)) ([165c186](https://github.com/inite-ai/inite-brain-service/commit/165c186da1b3645c032306326eefb61379a07216))
+
+## [2.15.3](https://github.com/inite-ai/inite-brain-service/compare/v2.15.2...v2.15.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **models:** a model unloaded for idling loads again, each in a process of its own ([#1049](https://github.com/inite-ai/inite-brain-service/issues/1049)) ([ce8a1fc](https://github.com/inite-ai/inite-brain-service/commit/ce8a1fcfa946e669bdebad4d44b4bcc058a9cc2f))
+
+## [2.15.2](https://github.com/inite-ai/inite-brain-service/compare/v2.15.1...v2.15.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** cross-spawn 7.0.x -&gt; 7.1.2 (GHSA-ghv9-86vm-4v8m) ([bc87072](https://github.com/inite-ai/inite-brain-service/commit/bc87072f8cfdc61de53e9dcbf2d3d5d3847306cf))
+* **ingest:** a REST fact write names its credential as the recorder, so answers can cite it ([#1041](https://github.com/inite-ai/inite-brain-service/issues/1041)) ([c7e6dcc](https://github.com/inite-ai/inite-brain-service/commit/c7e6dcc382ef525b955ea0f32df9eb832ab6aeef))
+* **plugin:** session capture keeps when each thing was said, redacts secrets, and never holds the session ([#1044](https://github.com/inite-ai/inite-brain-service/issues/1044)) ([9adce87](https://github.com/inite-ai/inite-brain-service/commit/9adce87a2a76a845834153634781bb5ab337b148))
+
 ## [2.15.1](https://github.com/inite-ai/inite-brain-service/compare/v2.15.0...v2.15.1) (2026-11-30)
 
 

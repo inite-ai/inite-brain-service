@@ -7,7 +7,7 @@
  *     (no immediate replacement-worker churn)
  *   - application shutdown terminates the worker thread
  *
- * worker_threads.Worker is hand-rolled-mocked (house style, see
+ * spawnModelProcess (the model process) is hand-rolled-mocked (house style, see
  * worker-loop.unit-spec.ts) — no model download, no real thread.
  */
 import { ConfigService } from '@nestjs/config';
@@ -48,8 +48,8 @@ class MockWorker {
 const mockWorkers: MockWorker[] = [];
 let mockOnPost: ((w: MockWorker, msg: RpcMessage) => void) | null = null;
 
-jest.mock('node:worker_threads', () => ({
-  Worker: jest.fn(() => {
+jest.mock('../src/ai/model-process', () => ({
+  spawnModelProcess: jest.fn(() => {
     const w = new MockWorker();
     mockWorkers.push(w);
     return w;

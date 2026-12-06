@@ -8,7 +8,7 @@ import type { ModelKind, ModelStatus } from './model-service.protocol';
  * adapters own only "which service method answers this kind".
  *
  * Each wraps the SAME service the api/worker processes would otherwise
- * run in-process, with its own worker_thread, warmup, retry and degrade
+ * run in-process, with its own model process, warmup, retry and degrade
  * logic unchanged — the host is that code in one process, not a copy.
  */
 export interface HostedModel {
@@ -33,9 +33,10 @@ export interface HostedModel {
    */
   loadBlocked(): boolean;
   /**
-   * Terminate the model's worker_thread and drop its references, so the
-   * ORT arena (which never shrinks while the session lives) goes back to
-   * the OS. The model is cold afterwards, and only an explicit `load()`
+   * Kill the model's process and drop its references, so the ORT arena
+   * (which never shrinks while the session lives) goes back to the OS. A
+   * process, not a worker_thread: onnxruntime-node 1.14 cannot be loaded
+   * again in a process whose loading thread has ended (model-process.ts). The model is cold afterwards, and only an explicit `load()`
    * brings it back — the service's own readiness re-arm stays quiet.
    */
   unload(): Promise<void>;
