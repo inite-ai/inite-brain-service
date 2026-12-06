@@ -6,15 +6,27 @@ keeps one entity per real thing and two for two things. Mechanical and free: the
 real ladder and the real fact write path against a real SurrealDB, no paid model.
 
 ```bash
-SURREALDB_URL=ws://127.0.0.1:8000 pnpm eval:entity-resolution            # all three modes
-SURREALDB_URL=… pnpm eval:entity-resolution --judge=off --json          # one mode, JSON
+SURREALDB_URL=ws://127.0.0.1:8000 SURREALDB_USERNAME=root SURREALDB_PASSWORD=root \
+  pnpm eval:entity-resolution                                            # all three modes
+SURREALDB_URL=… SURREALDB_USERNAME=… SURREALDB_PASSWORD=… \
+  pnpm eval:entity-resolution --judge=off --json                         # one mode, JSON
+```
+
+The runner boots the app, which reads `SURREALDB_USERNAME` / `SURREALDB_PASSWORD` (and
+`SURREALDB_NAMESPACE`, default `brain`) like the server does: without them it cannot sign
+in. A throwaway database is enough:
+
+```bash
+docker run -d --name er-surreal -p 127.0.0.1:8413:8000 \
+  surrealdb/surrealdb:v3.3.5 start --user root --pass root memory
 ```
 
 Each run uses a fresh tenant and drops it afterwards.
 
 ## Data
 
-`dataset.json` is a labelled stream of 56 mentions in 25 gold clusters (EN, RU, PT;
+`dataset.json` is a labelled stream of 67 mentions in 31 gold clusters (56 in 25 before
+2026-12-06) (EN, RU, PT;
 people, organisations, a code module), ingested in order. Every mention carries its
 gold `cluster` and a `category` saying how it relates to the earlier mentions of its
 cluster; its facts are written to whatever entity it lands on, so later mentions are
@@ -30,6 +42,29 @@ judged against them.
   `same-name-different` (two John Smiths, two Maria Gonzalezes, two Elena Rossis with
   contradicting facts) and `near-name` (Petrov/Petrova siblings, Ivan Petrov/Sidorov,
   Acme Corp/Labs, Helix Studio/Pharma, Alexander/Alexandra Volkov).
+
+Identity cases (`m57`–`m67`, § 2026-12-06): three mention fields reach rules the plain
+stream cannot. `ref` founds a mention on a caller's reference through the typed path, so
+the entity is born named by its reference id, as a chat speaker or a CRM record is (rung
+`ref`). `extracted` facts are written through the extraction write path at the
+extractor's confidence, with no typed-record marker. `shown` lists the earlier mentions
+whose entities were in the extractor's memory context; those carrying the mention's name
+are passed to the ladder as `declined`, as `parseEntities` derives it.
+
+- `inferred-name`: a speaker named by its reference id gets `name: Christina Hyde` at
+  0.7 (inferred: the user asked for help with her resume), then `Christina Hyde` is
+  mentioned with an employer and a role. A different person: she must not land on the
+  speaker.
+- `stated-name` (controls, gold links): a speaker given `name: Marcus Bell` at 0.95
+  (explicit), and a CRM record given `name: Priya Nair` by a typed record; a later
+  mention of the name with an agreeing city joins it.
+- `declined-namesake`: `Rachel` the classmate exists; a new `Rachel` (yoga instructor,
+  facts sharing no attribute with her) arrives with the classmate declined. A different
+  person: a new entity.
+- `declined-agrees` (control, gold link): declined, but its city agrees with the
+  classmate's. It joins her.
+- `undeclined-namesake` (control, gold link): `Rachel` with an unrelated preference and
+  nothing declined: the existing judge-less behaviour, reuse.
 
 ## Modes
 
@@ -75,6 +110,51 @@ second pass is not blind (the first pass's gold had been seen), so it shows the 
 address the misses, not an unbiased accuracy.
 
 ## Measured
+
+### 2026-12-06 — identity cases for #1068 (rules fixed before measuring)
+
+#1068 made two identity rules: an inferred `name` (confidence ≤ 0.8, the extraction
+contract's band) no longer renames a reference-named entity, and a same-named known
+entity the extractor declined is reused only on positive evidence (a judge's `same`, or
+facts that agree). The battery reached neither: no `name` facts, no entity named by its
+reference, every fact typed at 0.9, no `declined`. Cases `m57`–`m67` above add them.
+
+Rules, written before the runs:
+
+- Judge `off` (harness / keyless), where both rules decide alone; one SurrealDB v3.3.5,
+  fresh tenant per run; the same runner and dataset on both refs: `origin/main` with
+  #1068, and the commit before it.
+- Passing: zero false merges in `inferred-name` and `declined-namesake`; the four
+  controls (`stated-name` ×2, `declined-agrees`, `undeclined-namesake`) joined.
+- Expected: before #1068 `m58` lands on the speaker and `m66` on the classmate (two
+  false merges, auto-merge precision below 100%), the controls joined; after, no false
+  merge and the controls still joined.
+- No regression: the `m01`–`m56` rung log identical on both refs and to the 2026-11-02
+  judge-off row (15 / 0 / 16 links, no false merge).
+
+Measured (judge `off`, SurrealDB v3.3.5 in memory; before = `src/` at `62dcdcfd`, the parent of #1068 (the only `src/` difference), after =
+`origin/main` `5404506b`; 67 mentions):
+
+|                                   | before #1068          | **after #1068**              |
+| --------------------------------- | --------------------- | ---------------------------- |
+| false merges, `inferred-name`     | 1 (`m58`)             | **0**                        |
+| false merges, `declined-namesake` | 1 (`m66`)             | **0**                        |
+| false merges, all other           | 0                     | 0                            |
+| controls joined (4)               | 4                     | 4                            |
+| auto-merge precision              | 90.9% (20/22)         | **100% (20/20)**             |
+| pairwise P / R / F1               | 83.3% / 48.1% / 61.0% | **100%** / 48.1% / **64.9%** |
+| B³ F1                             | 82.8%                 | **84.4%**                    |
+| links: ladder / judge / missed    | 20 / 0 / 16           | 20 / 0 / 16                  |
+
+Before, `m58` (`Christina Hyde`, data analyst) landed on the speaker via `exact`: the
+inferred name had renamed it, and nothing in her facts contradicted the speaker's city;
+`m59` followed. `m66` (`Rachel`, yoga instructor) landed on the classmate via `exact`:
+no attribute on both sides, so the judge-less slot check reused her. After, both are new
+entities, and the four controls join as before (`m61`, `m63`, `m67`, `m65`, all
+`exact`). The `m01`–`m56` rung log is identical line for line on both refs, with the
+same 16 misses as the 2026-11-02 judge-off row (its 15 ladder links plus the 5 new
+links here). Oracle and deferred were not run: there the judge keeps both pairs apart on
+either ref, so they do not measure these rules.
 
 ### 2026-11-02 — the nightly dedup blocks on names too
 
