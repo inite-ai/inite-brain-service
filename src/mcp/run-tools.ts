@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { BadRequestException } from '@nestjs/common';
 import { z } from 'zod';
 import { getRequestContext } from '../common/request-context';
 import {
@@ -6,7 +7,7 @@ import {
   RUN_LAYERS,
   RUN_TTL_MAX_HOURS,
   RunAgentSchema,
-  RunIdSchema,
+  StartRunRequestSchema,
 } from '../contracts/runs/runs.schema';
 import type { RunPromotionService } from '../runs/run-promotion.service';
 import type { RunCaller, RunStoreService } from '../runs/run-store.service';
@@ -17,35 +18,34 @@ export interface RunToolDeps {
   promotion: RunPromotionService;
 }
 
+// Bare shapes on purpose: every run-aware tool and these four sit in the
+// full tools/list, so the regexes and limits are checked server-side
+// (RunRefSchema, the service) instead of being published (#1043).
 const START_RUN_INPUT = {
-  purpose: z.string().max(500).optional().describe('What the run is for'),
-  ttlHours: z
-    .number()
-    .int()
-    .min(1)
-    .max(RUN_TTL_MAX_HOURS)
-    .optional()
-    .describe('Hours the run lives; default 24, max 168'),
-  userId: z.string().min(1).max(200).optional().describe('The user the run works for'),
+  purpose: z.string().optional(),
+  ttlHours: z.number().int().min(1).max(RUN_TTL_MAX_HOURS).optional().describe('Default 24'),
+  userId: z.string().optional(),
 };
 
 const PROMOTE_INPUT = {
-  runId: RunIdSchema,
-  factIds: z.array(z.string().min(1).max(200)).min(1).max(PROMOTE_MAX_FACTS),
-  note: z.string().max(500).optional().describe('Why these findings hold'),
-  target: z
-    .enum(['tenant'])
-    .optional()
-    .describe('Widen a personal finding to tenant-global memory'),
+  runId: z.string(),
+  factIds: z.array(z.string()).min(1).max(PROMOTE_MAX_FACTS),
+  note: z.string().max(500).optional(),
+  target: z.enum(['tenant']).optional().describe('Widen to tenant-global'),
 };
 
 const FINDINGS_INPUT = {
-  runId: RunIdSchema,
+  runId: z.string(),
   layer: z.enum(RUN_LAYERS).optional(),
-  agent: RunAgentSchema.optional(),
+  agent: z.string().optional(),
   promoted: z.boolean().optional(),
   limit: z.number().int().min(1).max(500).optional(),
 };
+
+function slot(agent: string): string {
+  if (!RunAgentSchema.safeParse(agent).success) throw new BadRequestException('agent: a slot name');
+  return agent;
+}
 
 function reply(out: unknown) {
   return {
@@ -96,17 +96,14 @@ export function registerRunWriteTools({
     {
       title: 'Start a run',
       description:
-        'Opens a run: working memory for one orchestrated job. Returns its runId; a subagent passes run {id, agent: its slot, layer: private|run} to the run-aware tools. Run memory is invisible outside the run until promoted.',
+        'Opens a run: working memory for one job, invisible outside it until promoted. Subagents pass run {id, agent, layer} to run-aware tools.',
       inputSchema: START_RUN_INPUT,
     },
-    async (args) =>
-      reply(
-        await deps.runs.start(companyId, caller(), {
-          ...(args.purpose !== undefined ? { purpose: args.purpose } : {}),
-          ...(args.ttlHours !== undefined ? { ttlHours: args.ttlHours } : {}),
-          ...(args.userId !== undefined ? { userId: args.userId } : {}),
-        }),
-      ),
+    async (args) => {
+      const input = StartRunRequestSchema.safeParse(args);
+      if (!input.success) throw new BadRequestException('purpose ≤ 500, userId ≤ 200 chars');
+      return reply(await deps.runs.start(companyId, caller(), input.data));
+    },
   );
 
   server.registerTool(
@@ -114,8 +111,8 @@ export function registerRunWriteTools({
     {
       title: 'End a run',
       description:
-        'Closes a run: it takes no new writes and stays readable to itself for one more hour; then everything not promoted is deleted. Idempotent.',
-      inputSchema: { runId: RunIdSchema },
+        'Closes a run: no new writes, readable one more hour, then all not promoted is deleted.',
+      inputSchema: { runId: z.string() },
       annotations: { idempotentHint: true },
     },
     async (args) => reply(await deps.runs.close(companyId, caller(), args.runId)),
@@ -126,7 +123,7 @@ export function registerRunWriteTools({
     {
       title: 'Promote run findings',
       description:
-        "Copies run facts into durable memory, where they settle against what memory holds (may supersede or compete). The copy keeps the fact's user; the run fact is marked promoted. Run owner only.",
+        "Copies run facts into durable memory, settled like any write; keeps the fact's user. Run owner only.",
       inputSchema: PROMOTE_INPUT,
     },
     async (args) =>
@@ -162,8 +159,7 @@ export function registerRunReadTools({
     'list_run_findings',
     {
       title: 'List run findings',
-      description:
-        "Lists a run's facts, newest first, across every slot: layer (private|run), agent, promoted. Run owner only.",
+      description: "A run's facts, newest first, every slot. Run owner only.",
       inputSchema: FINDINGS_INPUT,
     },
     async (args) => {
@@ -171,7 +167,7 @@ export function registerRunReadTools({
         runId: args.runId,
         query: {
           ...(args.layer !== undefined ? { layer: args.layer } : {}),
-          ...(args.agent !== undefined ? { agent: args.agent } : {}),
+          ...(args.agent !== undefined ? { agent: slot(args.agent) } : {}),
           ...(args.promoted !== undefined ? { promoted: args.promoted } : {}),
           ...(args.limit !== undefined ? { limit: args.limit } : {}),
         },

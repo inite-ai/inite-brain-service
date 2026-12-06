@@ -3,7 +3,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ZodRawShape } from 'zod';
 import { runInRun } from '../auth/acting-run';
 import { getRequestContext } from '../common/request-context';
-import { RunRefSchema, type RunRef } from '../contracts/runs/runs.schema';
+import { z } from 'zod';
+import { RUN_LAYERS, RunRefSchema, type RunRef } from '../contracts/runs/runs.schema';
 import { ACTIONS } from '../policy/action-registry';
 import { mergeRunRefs } from '../runs/run-ref';
 import type { RunCaller, RunStoreService } from '../runs/run-store.service';
@@ -12,11 +13,17 @@ import { META_TOOLS } from './tool-profiles';
 /**
  * The per-call run argument of a run-aware tool (#1043). Per call, not
  * per connection, because Claude Code subagents share their parent's MCP
- * connection: only the call can say which slot is speaking.
+ * connection: only the call can say which slot is speaking. Published
+ * bare (it rides on six tools of the full tools/list); the id and slot
+ * are checked against RunRefSchema when the call arrives.
  */
-export const RUN_ARG = RunRefSchema.optional().describe(
-  'Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)',
-);
+export const RUN_ARG = z
+  .object({
+    id: z.string(),
+    agent: z.string().optional(),
+    layer: z.enum(RUN_LAYERS).optional(),
+  })
+  .optional();
 
 /** A tool acts in a run when it takes `run` (the scoped tools) or `runId` (the run tools). */
 function runAware(shape: ZodRawShape | undefined): boolean {

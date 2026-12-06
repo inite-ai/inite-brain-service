@@ -74,8 +74,7 @@
     "type": "object",
     "properties": {
       "runId": {
-        "type": "string",
-        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+        "type": "string"
       }
     },
     "required": [
@@ -204,16 +203,13 @@
         ]
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
@@ -526,8 +522,7 @@
     "type": "object",
     "properties": {
       "runId": {
-        "type": "string",
-        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+        "type": "string"
       },
       "layer": {
         "type": "string",
@@ -537,8 +532,7 @@
         ]
       },
       "agent": {
-        "type": "string",
-        "pattern": "^[A-Za-z0-9._-]{1,64}$"
+        "type": "string"
       },
       "promoted": {
         "type": "boolean"
@@ -629,26 +623,22 @@
     "type": "object",
     "properties": {
       "runId": {
-        "type": "string",
-        "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+        "type": "string"
       },
       "factIds": {
         "minItems": 1,
         "maxItems": 50,
         "type": "array",
         "items": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "type": "string"
         }
       },
       "note": {
-        "description": "Why these findings hold",
         "type": "string",
         "maxLength": 500
       },
       "target": {
-        "description": "Widen a personal finding to tenant-global memory",
+        "description": "Widen to tenant-global",
         "type": "string",
         "enum": [
           "tenant"
@@ -855,16 +845,13 @@
         }
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
@@ -1053,16 +1040,13 @@
         "maxLength": 64
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
@@ -1141,16 +1125,13 @@
         ]
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
@@ -1240,16 +1221,13 @@
         ]
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
@@ -1335,21 +1313,16 @@
     "type": "object",
     "properties": {
       "purpose": {
-        "description": "What the run is for",
-        "type": "string",
-        "maxLength": 500
+        "type": "string"
       },
       "ttlHours": {
-        "description": "Hours the run lives; default 24, max 168",
+        "description": "Default 24",
         "type": "integer",
         "minimum": 1,
         "maximum": 168
       },
       "userId": {
-        "description": "The user the run works for",
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 200
+        "type": "string"
       }
     },
     "$schema": "http://json-schema.org/draft-07/schema#"
@@ -1462,16 +1435,13 @@
         "maxLength": 200
       },
       "run": {
-        "description": "Act in a run: its id, the slot (agent) and the layer: private (default with an agent) or run (shared)",
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^run_[A-Za-z0-9_-]{16,64}$"
+            "type": "string"
           },
           "agent": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+            "type": "string"
           },
           "layer": {
             "type": "string",
