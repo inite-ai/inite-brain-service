@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.4](https://github.com/inite-ai/inite-brain-service/compare/v2.15.3...v2.15.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **evidence:** speech recognition loads Whisper again after a deadline killed the decode ([#1052](https://github.com/inite-ai/inite-brain-service/issues/1052)) ([165c186](https://github.com/inite-ai/inite-brain-service/commit/165c186da1b3645c032306326eefb61379a07216))
+
 ## [2.15.3](https://github.com/inite-ai/inite-brain-service/compare/v2.15.2...v2.15.3) (2026-12-04)
 
 
