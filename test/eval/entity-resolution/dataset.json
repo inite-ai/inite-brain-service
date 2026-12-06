@@ -1,5 +1,5 @@
 {
-  "_doc": "Labelled mention stream for the entity-resolution battery. Mentions are ingested in order into one tenant; `cluster` is the gold identity, `category` says how the mention relates to the earlier mentions of its cluster (`first` founds it). Negative categories mark a founding mention built to be confused with another cluster. `canonical` is what the extractor hands over as the base form, when it does. Facts are `predicate: object` lines, written to the entity after it is resolved, so later mentions are judged against them.",
+  "_doc": "Labelled mention stream for the entity-resolution battery. Mentions are ingested in order into one tenant; `cluster` is the gold identity, `category` says how the mention relates to the earlier mentions of its cluster (`first` founds it). Negative categories mark a founding mention built to be confused with another cluster. `canonical` is what the extractor hands over as the base form, when it does. Facts are `predicate: object` lines, written to the entity after it is resolved, so later mentions are judged against them. Identity cases (2026-12-06, README): `ref` founds a mention on a caller's reference (vertical, id) through the typed path, so the entity is born named by its reference id, as a speaker or CRM record is; `extracted` lists facts written through the extraction write path (no typed-record marker) at the extractor's confidence, where 0.8 is the contract's line between inferred and explicit; `shown` lists earlier mentions whose entities were in the extractor's memory context, and the ones carrying this mention's name, which it did not pin, are passed as `declined`, as parseEntities does.",
   "cardinality": {
     "_doc": "The extractor's per-fact reading on the memory-context contract (\"one\" = the subject holds one value at a time, \"many\" = several). On the real write path predicate canonicalization registers a coinage with it before entity resolution runs; the runner does the same.",
     "role": "one",
@@ -12,7 +12,9 @@
     "defined_in": "one",
     "owns": "many",
     "prefers": "many",
-    "sibling_of": "many"
+    "sibling_of": "many",
+    "studies": "many",
+    "name": "one"
   },
   "mentions": [
     {
@@ -620,6 +622,152 @@
       "facts": [
         "role: marathon coach",
         "lives_in: Naples"
+      ]
+    },
+    {
+      "id": "m57",
+      "cluster": "speaker-a",
+      "category": "first",
+      "name": "lme-user-7f3a",
+      "type": "person",
+      "ref": {
+        "vertical": "chat",
+        "id": "lme-user-7f3a"
+      },
+      "facts": [
+        "lives_in: Denver"
+      ],
+      "extracted": [
+        {
+          "fact": "name: Christina Hyde",
+          "confidence": 0.7
+        }
+      ]
+    },
+    {
+      "id": "m58",
+      "cluster": "christina-hyde",
+      "category": "inferred-name",
+      "name": "Christina Hyde",
+      "type": "person",
+      "facts": [
+        "works_at: Brightline Analytics",
+        "role: data analyst"
+      ]
+    },
+    {
+      "id": "m59",
+      "cluster": "christina-hyde",
+      "category": "exact",
+      "name": "Christina Hyde",
+      "type": "person",
+      "facts": [
+        "prefers: remote roles"
+      ]
+    },
+    {
+      "id": "m60",
+      "cluster": "speaker-b",
+      "category": "first",
+      "name": "lme-user-91c0",
+      "type": "person",
+      "ref": {
+        "vertical": "chat",
+        "id": "lme-user-91c0"
+      },
+      "facts": [
+        "lives_in: Porto"
+      ],
+      "extracted": [
+        {
+          "fact": "name: Marcus Bell",
+          "confidence": 0.95
+        }
+      ]
+    },
+    {
+      "id": "m61",
+      "cluster": "speaker-b",
+      "category": "stated-name",
+      "name": "Marcus Bell",
+      "type": "person",
+      "facts": [
+        "lives_in: Porto"
+      ]
+    },
+    {
+      "id": "m62",
+      "cluster": "speaker-c",
+      "category": "first",
+      "name": "crm-cust-42",
+      "type": "person",
+      "ref": {
+        "vertical": "crm",
+        "id": "crm-cust-42"
+      },
+      "facts": [
+        "lives_in: Recife",
+        "name: Priya Nair"
+      ]
+    },
+    {
+      "id": "m63",
+      "cluster": "speaker-c",
+      "category": "stated-name",
+      "name": "Priya Nair",
+      "type": "person",
+      "facts": [
+        "based_in: Recife"
+      ]
+    },
+    {
+      "id": "m64",
+      "cluster": "rachel-classmate",
+      "category": "first",
+      "name": "Rachel",
+      "type": "person",
+      "facts": [
+        "lives_in: Austin",
+        "studies: Arabic"
+      ]
+    },
+    {
+      "id": "m65",
+      "cluster": "rachel-classmate",
+      "category": "undeclined-namesake",
+      "name": "Rachel",
+      "type": "person",
+      "facts": [
+        "prefers: mint tea"
+      ]
+    },
+    {
+      "id": "m66",
+      "cluster": "rachel-yoga",
+      "category": "declined-namesake",
+      "name": "Rachel",
+      "type": "person",
+      "shown": [
+        "m64"
+      ],
+      "facts": [
+        "role: yoga instructor",
+        "works_at: Lotus Studio"
+      ]
+    },
+    {
+      "id": "m67",
+      "cluster": "rachel-classmate",
+      "category": "declined-agrees",
+      "name": "Rachel",
+      "type": "person",
+      "shown": [
+        "m64",
+        "m66"
+      ],
+      "facts": [
+        "lives_in: Austin",
+        "prefers: Arabic poetry"
       ]
     }
   ]

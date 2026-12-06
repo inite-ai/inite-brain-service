@@ -23,6 +23,16 @@
  *             linked to another is scored on the linked identity, rung
  *             `dream`.
  *
+ * Three fields reach the identity rules the plain stream cannot (README §
+ * 2026-12-06): `ref` founds a mention on a caller's reference through the
+ * typed path, so its entity is born named by its reference id (a speaker, a
+ * CRM record); `extracted` facts go through the extraction write path —
+ * FactResolverService.resolve without the typed-record marker, at the
+ * extractor's confidence, as mention-persist writes them; `shown` names the
+ * earlier mentions whose entities the extractor's memory context held, and
+ * those carrying the mention's name are passed as `declined`, the way
+ * parseEntities derives it (declinedEntityIds: same transliterated key).
+ *
  * Embeddings are the e2e StubEmbedder (deterministic, meaningless as
  * similarity), so the embedding scan finds nothing real; the transliterated
  * key scan, which is string-based, runs as in production.
@@ -50,6 +60,8 @@ import { DreamsDedupService } from '../../../src/dreams/dedup.service';
 import { TenantRegistryService } from '../../../src/auth/tenant-registry.service';
 import { EntityUpsertService } from '../../../src/ingest/entity-upsert.service';
 import { FactIngestService } from '../../../src/ingest/fact-ingest.service';
+import { FactResolverService } from '../../../src/ingest/fact-resolver.service';
+import { nameKey } from '../../../src/common/name-key';
 import { PredicateRegistryService } from '../../../src/ai/predicate-registry.service';
 import type { FactCardinality } from '../../../src/ai/extractor-internals/types';
 import { StubEmbedder, StubExtractor, StubLocalCrossEncoder } from '../../test-doubles';
@@ -63,6 +75,33 @@ interface DatasetMention {
   canonical?: string;
   type: string;
   facts: string[];
+  /** Founded on a caller's reference: the typed path, named by its id. */
+  ref?: { vertical: string; id: string };
+  /** Facts the extractor wrote, at its confidence (no typed-record marker). */
+  extracted?: Array<{ fact: string; confidence: number }>;
+  /** Earlier mentions whose entities the extractor's memory context held. */
+  shown?: string[];
+}
+
+/**
+ * The known entities the extractor was shown under this mention's name and
+ * did not pin it to — declinedEntityIds (memory-context.ts) over the
+ * entities the `shown` mentions landed on.
+ */
+function declinedFor(
+  m: DatasetMention,
+  byId: Map<string, DatasetMention>,
+  landed: Map<string, string>,
+): string[] {
+  const key = nameKey(m.canonical ?? m.name);
+  const ids = (m.shown ?? [])
+    .filter((id) => {
+      const s = byId.get(id);
+      return s !== undefined && nameKey(s.canonical ?? s.name) === key;
+    })
+    .map((id) => landed.get(id))
+    .filter((id): id is string => id !== undefined);
+  return [...new Set(ids)];
 }
 
 type JudgeMode = 'off' | 'oracle' | 'deferred';
@@ -189,29 +228,47 @@ async function runMode(
     const upsert = app.get(EntityUpsertService);
     const facts = app.get(FactIngestService);
     const registry = app.get(PredicateRegistryService);
+    const resolver = app.get(FactResolverService);
+    const byId = new Map(mentions.map((m) => [m.id, m]));
+    const landed = new Map<string, string>();
     const assignments: Assignment[] = [];
     for (const m of mentions) {
       if (judge) judge.current = m.cluster;
       // The real write path canonicalizes each coinage with the extractor's
       // cardinality reading BEFORE entity resolution runs; so does the battery.
-      for (const line of m.facts) {
+      const canon = new Map<string, string>();
+      for (const line of [...m.facts, ...(m.extracted ?? []).map((x) => x.fact)]) {
         const predicate = line.slice(0, line.indexOf(':')).trim();
-        await registry.canonicalize(companyId, predicate, {
+        const decision = await registry.canonicalize(companyId, predicate, {
           text: line,
           cardinality: cardinality[predicate],
         });
+        canon.set(predicate, decision.canonicalId);
       }
       let rung = 'unknown';
+      const declined = declinedFor(m, byId, landed);
+      const ref = m.ref;
+      if (ref) rung = 'ref';
       const entityId = await surreal.withCompany(companyId, (db) =>
-        upsert.resolveOrCreateNamedEntity({
-          db,
-          e: { name: m.name, type: m.type, ...(m.canonical ? { canonical: m.canonical } : {}) },
-          hint: undefined,
-          _contextRef: { vertical: 'eval' },
-          incomingFacts: m.facts,
-          onStep: (step) => (rung = step),
-        }),
+        ref
+          ? upsert.resolveOrCreateEntity(db, { entityRef: ref } as Parameters<
+              EntityUpsertService['resolveOrCreateEntity']
+            >[1])
+          : upsert.resolveOrCreateNamedEntity({
+              db,
+              e: {
+                name: m.name,
+                type: m.type,
+                ...(m.canonical ? { canonical: m.canonical } : {}),
+                ...(declined.length > 0 ? { declined } : {}),
+              },
+              hint: undefined,
+              _contextRef: { vertical: 'eval' },
+              incomingFacts: m.facts,
+              onStep: (step) => (rung = step),
+            }),
       );
+      landed.set(m.id, entityId);
       assignments.push({ mentionId: m.id, entityId, rung });
       process.stderr.write(
         `[er] ${mode} ${assignments.length}/${mentions.length} ${m.id} ${rung}\n`,
@@ -230,6 +287,26 @@ async function runMode(
           confidence: 0.9,
           source: { vertical: 'eval', messageId: m.id },
         } as Parameters<FactIngestService['ingestFact']>[1]);
+      }
+      for (const x of m.extracted ?? []) {
+        const at = x.fact.indexOf(':');
+        const predicate = x.fact.slice(0, at).trim();
+        const alias = canon.get(predicate);
+        // The mention path (mention-persist.service.ts): the extractor's
+        // confidence, and no `recordOutcomeMetric` — that marker is the
+        // typed direct path's, which states whatever it records.
+        await surreal.withCompany(companyId, (db) =>
+          resolver.resolve(db, {
+            companyId,
+            entityId,
+            predicate,
+            predicateAlias: alias !== predicate ? alias : undefined,
+            object: x.fact.slice(at + 1).trim(),
+            confidence: x.confidence,
+            validFrom: new Date(),
+            source: { vertical: 'eval', messageId: m.id },
+          }),
+        );
       }
     }
     if (mode === 'deferred' && judge) {
