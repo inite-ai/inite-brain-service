@@ -36,6 +36,8 @@ const INTROSPECTED_SCOPES: ReadonlySet<BrainScope> = new Set([
   'brain:admin',
   'brain:read_pii',
   'brain:erase',
+  'brain:forget',
+  'brain:retention',
   'brain:tenants',
   'registry:publish',
   'registry:curate',
