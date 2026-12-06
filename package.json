@@ -42,6 +42,7 @@
     "eval:diff": "ts-node -r tsconfig-paths/register scripts/eval-baseline-diff.ts",
     "eval:memory-fitness": "ts-node -T test/eval/memory-fitness/runner.ts",
     "eval:state-transitions": "ts-node -T test/eval/state-transitions/runner.ts",
+    "eval:experience": "ts-node -T test/eval/experience/runner.ts",
     "eval:truth-discovery": "ts-node -T test/eval/truth-discovery/runner.ts",
     "eval:value-grounding": "ts-node -T test/eval/value-grounding/runner.ts",
     "eval:claim-check": "ts-node -T test/eval/claim-check/runner.ts",

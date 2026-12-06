@@ -176,6 +176,14 @@ spend is the stand's own normal serving cost.
   (ECE), source-accuracy RMSE against the win/loss tally it replaced, and
   a change-over-time control. The prior is tuned on seeds the reported
   numbers never see. No stand, no model.
+- **`pnpm eval:experience`** (`test/eval/experience/`, #1059): does
+  memory of past task outcomes make an agent better at later tasks? 82
+  tasks in 26 families with hidden keys (core, same-surface near-misses,
+  distractors, plus unverified poison reports), three arms (stateless,
+  raw-RAG over the records, distilled strategies k ≤ 2), scored on
+  success, recall@served, wrong-lesson rate and tokens served, with an
+  exact McNemar test between arms. No stand, no model: the solver is
+  scripted (default) or a harness subagent.
 - **`eval:domain-packs`** — a pack-conformance battery in the same
   family, landing in a separate in-flight PR.
 - **`pnpm eval:evidence`** (`test/eval/evidence/`) — 29 checks over the
