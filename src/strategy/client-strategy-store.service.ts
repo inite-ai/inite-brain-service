@@ -208,7 +208,7 @@ export class ClientStrategyStoreService {
     return args.ids.map((id) => byId.get(strategyRecordId(id)));
   }
 
-  /** A new strategy: a candidate, active at once when two experiences back it. */
+  /** A new strategy: active once CLIENT_ACTIVATION_SUPPORT experiences back it (verified-one: at once). */
   async create(companyId: string, s: NewClientStrategy): Promise<string> {
     const nSupport = s.supportIds.length;
     const row: Record<string, unknown> = {
@@ -240,7 +240,7 @@ export class ClientStrategyStoreService {
    * The merge arm: the item teaches what this strategy already says. Its
    * text stays; its evidence grows by the new supporting experiences (a
    * union, so an experience never counts twice), and a candidate that now
-   * has two supporters becomes active. Primary-key addressed.
+   * reaches the activation support becomes active. Primary-key addressed.
    */
   async merge(
     companyId: string,

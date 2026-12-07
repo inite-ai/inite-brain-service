@@ -1598,8 +1598,9 @@ the REST routes and the distill pass.
   own site in the spend ledger, charged to the tenant's daily budget). An
   item names the records that back it; it merges into an existing strategy
   of the same owner, role and polarity (support is the union of
-  experience ids; the text is never rewritten) or becomes a new candidate,
-  active from two supporters. Every experience of a cluster is stamped
+  experience ids; the text is never rewritten) or becomes a new strategy,
+  active at once (verified-one: every distilled experience is verified; the
+  battery's `support-two` trailed raw-rag by 2–11pp). Every experience of a cluster is stamped
   `distilledAt`. There is no flag: a tenant whose agents record no verified
   experience has nothing to distill.
 - **Harness.** A tenant whose reading belongs to its agent (harness mode or
@@ -1611,7 +1612,7 @@ the REST routes and the distill pass.
 - **Forget.** User forget deletes the user's experiences and client
   strategies. A tenant-shared strategy citing their experiences is deleted
   when its text was written from any of them (`textExperienceIds`: every
-  experience the model was shown) or when fewer than two supporters remain;
+  experience the model was shown) or when no supporter remains;
   otherwise their ids are dropped and `nSupport` recounted.
 - **Rollback.** The previous release never reads `client_strategy`; its
   forget does not erase the table, so roll forward or delete a forgotten

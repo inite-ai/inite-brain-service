@@ -145,8 +145,8 @@ inside a run (`run: { id, agent }`) stays in the run and is never distilled.
 Each night, on the dreams cadence, verified experiences are grouped per
 user, agent role and similar task, and each group yields at most two short
 do/avoid strategies. A strategy that repeats an existing one merges into it
-(its evidence grows, its text is kept). A strategy is served once two
-experiences back it. `recall_strategies({ task, agentRole?, k? })` returns
+(its evidence grows, its text is kept). A strategy distilled from a verified
+experience is served at once. `recall_strategies({ task, agentRole?, k? })` returns
 at most two active strategies close enough to the task (the same similarity
 floor as Brain's own strategy lane, `STRATEGY_SIMILARITY_FLOOR`), with an
 `advisory` line and each strategy's `note` (`[DO] title: content`,

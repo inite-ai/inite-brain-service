@@ -605,7 +605,7 @@ export class UserForgetService {
    * own client_strategy rows go. Every tenant-shared strategy that cites
    * one of the user's experiences is recomputed without them
    * (planSharedStrategyForget): retired (deleted) when its text was written
-   * from any of their experiences or fewer than two supporters remain,
+   * from any of their experiences or no supporter remains,
    * otherwise their ids are dropped and nSupport recounted. Nothing of the
    * forgotten user survives in a strategy. Ids first, then by id: the 3.2.4
    * planner rule this cascade keeps everywhere. Returns the rows deleted.

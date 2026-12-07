@@ -30,7 +30,10 @@
 --               so recall matches a new task against the tasks the lesson
 --               came from.
 --   status      'candidate' | 'active' | 'deprecated'. Only active rows
---               are served; a candidate becomes active at nSupport >= 2;
+--               are served; a strategy is active from nSupport >= 1
+--               (verified-one, the rule the #1059 battery measured: every
+--               distilled experience is verified); 'candidate' holds one
+--               left with no supporter;
 --               nHarmful - nHelpful >= 2, or 90 days unvalidated while
 --               active, deprecates.
 --   nSupport / nContradict  distillation evidence: how many experiences
@@ -41,7 +44,7 @@
 --               object a concurrent merge would rewrite).
 --   sourceExperienceIds  the supporting experiences. User forget drops the
 --               forgotten user's ids from a tenant-shared row and recounts
---               nSupport (retiring the row below 2).
+--               nSupport (retiring the row with no supporter left).
 --   textExperienceIds  every experience the model was shown when it wrote
 --               title and content. A tenant-shared row whose text was
 --               written from a forgotten user's experience is retired:

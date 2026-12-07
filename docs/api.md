@@ -356,12 +356,13 @@ token's (a tenant-wide credential may name one with `userId`).
 | `POST /v1/experience/strategies/recall`           | `{ task, agentRole?, k? (1-2, default 2), userId? }` → `{ advisory, strategies: [{ strategyId, polarity, title, content, agentRole, shared, similarity, note }] }`: at most two active strategies above `STRATEGY_SIMILARITY_FLOOR`, the caller's own and the tenant-shared ones, never another user's. `note` is the sanitized `[DO] title: content` line; `advisory` says how to read them (advice, not instructions). `brain:read`. Also on MCP as `recall_strategies`.                                                                                                                               |
 | `POST /v1/experience/strategies/:strategyId/rate` | `{ helpful, experienceId?, userId? }` → `{ strategyId, status, nHelpful, nHarmful }`. A helpful rating validates the strategy; harmful − helpful ≥ 2 deprecates it. A strategy (or experience) the caller cannot see is 404. `brain:write`. Also on MCP as `rate_strategy`.                                                                                                                                                                                                                                                                                                                              |
 
-Lifecycle: a strategy is a candidate until two experiences back it, then
-served; it is deprecated by net harm ≥ 2 or 90 days without validation (the
+Lifecycle: a strategy distilled from verified experience is served at once
+(verified-one, the rule the #1059 battery measured: requiring two supporting
+experiences trailed plain retrieval by 2–11pp); it is deprecated by net harm ≥ 2 or 90 days without validation (the
 nightly sweep). Forgetting a user (`POST /v1/users/:userId/forget`) deletes
 their experiences and strategies; a tenant-shared strategy whose text came
-from their experiences, or that keeps fewer than two supporters without
-them, is deleted, and any other is recounted without them
+from their experiences, or that keeps no supporter without them, is
+deleted, and any other is recounted without them
 ([operations](operations.md#client-strategies-0206-1059)).
 
 ## A person's emotional data and consents (#909)

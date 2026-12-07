@@ -13,8 +13,17 @@ import { cosineSimilarity } from '../common/vector-math';
 export type ClientPolarity = 'do' | 'avoid';
 export type ClientStrategyStatus = 'candidate' | 'active' | 'deprecated';
 
-/** A candidate is served once this many experiences back it (#1059). */
-export const CLIENT_ACTIVATION_SUPPORT = 2;
+/**
+ * A strategy is served once this many experiences back it (#1059):
+ * `verified-one`, the rule the experience battery measured. Only verified
+ * experiences are distilled, so a strategy is active on creation. The
+ * spec's original `support-two` made every family's second task and every
+ * repeat meet an empty memory and trailed raw-rag by 2–11pp on success
+ * (test/eval/experience/strategy-adapter.ts, results in #1059). The
+ * `candidate` status stays in the schema for a strategy left with no
+ * supporter; the forget recompute uses the same threshold.
+ */
+export const CLIENT_ACTIVATION_SUPPORT = 1;
 /** Deprecated when harmful − helpful reaches this (#1059, the battery's rule). */
 export const CLIENT_DEPRECATE_NET_HARM = 2;
 /** An active strategy nobody validated for this long is deprecated by the sweep. */
@@ -312,7 +321,7 @@ export interface ForgetPlan {
  * recomputed from the evidence that remains. Retired when its text was
  * written from any of the user's experiences (nothing of theirs may
  * survive in a strategy), or when the remaining support is below the
- * activation threshold; otherwise the user's ids are dropped and nSupport
+ * activation threshold (no supporter left); otherwise the user's ids are dropped and nSupport
  * is recounted.
  */
 export function planSharedStrategyForget(

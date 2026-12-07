@@ -219,9 +219,9 @@ describe('the experiences the distill pass reads', () => {
 // ── lifecycle ────────────────────────────────────────────────────────
 
 describe('lifecycle', () => {
-  it('a candidate is served from two supporting experiences', () => {
+  it('verified-one: a strategy is served from one supporting (verified) experience', () => {
     expect(activationStatus(0)).toBe('candidate');
-    expect(activationStatus(1)).toBe('candidate');
+    expect(activationStatus(1)).toBe('active');
     expect(activationStatus(2)).toBe('active');
     expect(activationStatus(5)).toBe('active');
   });
@@ -454,18 +454,23 @@ describe('planSharedStrategyForget', () => {
     expect(plan).toEqual({ retire: ['s1'], recount: [] });
   });
 
-  it('recounts a strategy the user only supported, and retires one left below two', () => {
+  it('recounts a strategy the user only supported, and retires one left with no supporter', () => {
     const plan = planSharedStrategyForget(
       [
         row('kept', ['b1', 'c1', 'a1', 'a2'], ['b1', 'c1']),
-        row('thin', ['b1', 'a1'], ['b1']),
+        row('single', ['b1', 'a1'], ['b1']),
+        // Written from b1, which has since gone; only the user's support is left.
+        row('empty', ['a1', 'a2'], ['b0']),
         row('untouched', ['b1', 'c1'], ['b1', 'c1']),
       ],
       ['a1', 'a2'],
     );
     expect(plan).toEqual({
-      retire: ['thin'],
-      recount: [{ id: 'kept', sourceExperienceIds: ['b1', 'c1'], nSupport: 2 }],
+      retire: ['empty'],
+      recount: [
+        { id: 'kept', sourceExperienceIds: ['b1', 'c1'], nSupport: 2 },
+        { id: 'single', sourceExperienceIds: ['b1'], nSupport: 1 },
+      ],
     });
   });
 });

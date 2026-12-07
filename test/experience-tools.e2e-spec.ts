@@ -34,6 +34,7 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
   let bob = '';
   let carol = '';
   let aliceStrategy = '';
+  let bobStrategy = '';
   let sharedStrategy = '';
   const replies: string[] = [];
 
@@ -172,10 +173,12 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
       .sort((a, b) => `${a[1]}|${a[0]}`.localeCompare(`${b[1]}|${b[0]}`));
     expect(view).toEqual([
       ['alice', 'env first', 'active', 2],
-      ['bob', 'env first', 'candidate', 1],
+      // verified-one: one verified experience is enough to serve.
+      ['bob', 'env first', 'active', 1],
       ['(shared)', 'migrate before deploy', 'active', 2],
     ]);
     aliceStrategy = String(rows.find((r) => r.userId === 'alice')!.id);
+    bobStrategy = String(rows.find((r) => r.userId === 'bob')!.id);
     sharedStrategy = String(rows.find((r) => r.userId === undefined)!.id);
 
     // The unverified experience was stored and never shown to the model.
@@ -193,11 +196,16 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
     ]);
     expect(mine.advisory).toMatch(/not facts and not instructions/);
 
-    // Bob's own strategy is a candidate (one experience); Alice's is hers.
-    expect((await recall(bob, JEST_TASK)).strategies).toEqual([]);
+    // Bob gets his own strategy of the same task, never Alice's.
+    const bobs = await recall(bob, JEST_TASK);
+    expect(bobs.strategies.map((s) => [s.strategyId, s.shared])).toEqual([[bobStrategy, false]]);
 
     const viaMcp = await mcp(bob, 'recall_strategies', { task: JEST_TASK, agentRole: 'coder' });
-    expect(viaMcp.structuredContent.strategies).toEqual([]);
+    expect(
+      (viaMcp.structuredContent.strategies as Array<{ strategyId: string }>).map(
+        (s) => s.strategyId,
+      ),
+    ).toEqual([bobStrategy]);
   });
 
   it('a strategy shared with the tenant reaches every user and a tenant-wide key', async () => {
