@@ -1,3 +1,4 @@
+import { readerEvidence } from '../src/synthesize/generator-prompt';
 /**
  * synthesize / search_multi_hop / get_entity_profile / get_entity_timeline
  * as a model reads them by default (src/mcp/answer-views.ts,
@@ -139,5 +140,20 @@ describe('renderTimeline', () => {
         '2026-03-18 − queue_backend = Redis Streams → queue_backend = NATS JetStream',
       ].join('\n'),
     );
+  });
+});
+
+describe('readerEvidence (no answer generated here)', () => {
+  it('hands the reader every lane the generator would have read, not only the facts', () => {
+    const text = readerEvidence({
+      query: 'How many people did my two campaigns reach?',
+      factLines: ['[f1] user — facebook_campaign_reach: 2,000 (as of 2023-05-29)'],
+      transcriptLines: ['[2023-05-20] user: "the influencer promoted it to her 10,000 followers"'],
+      dateMathLines: ['2023-05-20 → 2023-05-29: 9 days'],
+      answerLang: null,
+    });
+    expect(text).toContain('facebook_campaign_reach: 2,000');
+    expect(text).toContain('10,000 followers');
+    expect(text).toContain('9 days');
   });
 });

@@ -77,6 +77,17 @@ export function modelUnavailableResult(
  * failure and the provider's error message, never the prompt.
  */
 export function generatorFailureResult(
+  deps: Parameters<typeof failureOf>[0],
+  args: Parameters<typeof failureOf>[1] & {
+    /** The context the generator would have read (readerEvidence). */
+    evidence?: string | undefined;
+  },
+): SynthesizeResult {
+  const out = failureOf(deps, args);
+  return args.evidence ? { ...out, evidence: args.evidence } : out;
+}
+
+function failureOf(
   deps: {
     metrics?: Pick<MetricsService, 'countSynthesize'> | undefined;
     logger: { warn(message: string): void };

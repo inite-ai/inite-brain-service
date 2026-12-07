@@ -20,6 +20,7 @@ import { withUsageLedger } from '../src/ai/llm-usage-ledger';
 import { classifyProviderFailure } from '../src/ai/provider-failure';
 import { serverModelsStatus } from '../src/ai/provider-health';
 import { generatorFailureResult } from '../src/synthesize/model-unavailable';
+import { SynthesizeResponseSchema } from '../src/contracts/synthesize/synthesize.schema';
 import { TenantRegistryService } from '../src/auth/tenant-registry.service';
 import type { SurrealService } from '../src/db/surreal.service';
 import { ModelSourceResponseSchema } from '../src/contracts/admin/model-source.schema';
@@ -175,6 +176,26 @@ describe('model source per tenant', () => {
       expect(out.notice?.message).toContain('Your plan does not include server-side models');
       expect(ServerModelsNoticeSchema.parse(out.notice)).toEqual(out.notice);
       expect(countSynthesize).toHaveBeenCalledWith('model_unavailable');
+    });
+
+    it('a reply with no generated answer carries the context the generator would have read', () => {
+      const out = generatorFailureResult(
+        { metrics: { countSynthesize: jest.fn() }, logger: { warn: jest.fn() } },
+        {
+          err: new PlatformModelsNotIncluded(),
+          guardrails: 'lenient',
+          results: [],
+          evidence: 'Retrieved facts:\n[f1] Ana — owns: a bike',
+        },
+      );
+      expect(out.answer).toBeNull();
+      expect(out.evidence).toBe('Retrieved facts:\n[f1] Ana — owns: a bike');
+      expect(SynthesizeResponseSchema.parse(out).evidence).toBe(out.evidence);
+      const without = generatorFailureResult(
+        { metrics: { countSynthesize: jest.fn() }, logger: { warn: jest.fn() } },
+        { err: new PlatformModelsNotIncluded(), guardrails: 'lenient', results: [] },
+      );
+      expect(without).not.toHaveProperty('evidence');
     });
 
     it('status carries the source and its reason', () => {

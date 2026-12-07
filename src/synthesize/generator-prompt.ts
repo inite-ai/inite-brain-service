@@ -237,6 +237,21 @@ export function buildGeneratorUserMessage({
 }
 
 /**
+ * What a reader outside the server answers from when no answer is
+ * generated here (harness mode, a spent budget, a provider refusal):
+ * exactly the context the generator would have read — the fact lines and
+ * every lane the collector assembled (transcript excerpts, insights,
+ * beliefs, scenes, the date table) with their reading rules. The focus
+ * view it replaced kept the facts above the largest relevance drop and
+ * none of the lanes: on LongMemEval-S (12 harness tenants, official
+ * judge) the reader scored 8/12 from it, and 11/12 from the facts the
+ * search already held, shown in full.
+ */
+export function readerEvidence(req: Parameters<typeof buildGeneratorUserMessage>[0]): string {
+  return buildGeneratorUserMessage(req);
+}
+
+/**
  * 0166: how to read a temporary state's expectation. Added only when a
  * fact line carries one (fact-index formatExpectation), so every other
  * prompt stays byte-identical. The comparison against the query's date

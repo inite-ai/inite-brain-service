@@ -11216,6 +11216,9 @@
             },
             "type": "array"
           },
+          "evidence": {
+            "type": "string"
+          },
           "evidenceCitations": {
             "items": {
               "$ref": "#/components/schemas/EvidenceCitation"
