@@ -88,8 +88,26 @@ describe('hooks', () => {
   >;
   const only = (event: string) => hooks[event]?.[0]?.hooks[0];
 
-  it('covers recall on the way in, capture after each turn and on both ways out', () => {
-    expect(Object.keys(hooks).sort()).toEqual(['PreCompact', 'SessionEnd', 'SessionStart', 'Stop']);
+  it('covers recall on the way in, capture after each turn and on both ways out, and experience when a turn or a subagent stops', () => {
+    expect(Object.keys(hooks).sort()).toEqual([
+      'PreCompact',
+      'SessionEnd',
+      'SessionStart',
+      'Stop',
+      'SubagentStop',
+    ]);
+  });
+
+  it('records experience in the background, never holding a turn or a subagent', () => {
+    const experience = [
+      ...(hooks.Stop?.[0]?.hooks ?? []),
+      ...(hooks.SubagentStop?.[0]?.hooks ?? []),
+    ].filter((h) => / experience(-subagent)?$/.test(h.command));
+    expect(experience.map((h) => h.command.split(' ').pop())).toEqual([
+      'experience',
+      'experience-subagent',
+    ]);
+    expect(experience.every((h) => h.async === true)).toBe(true);
   });
 
   it('recalls again after a compaction, which drops what the first start injected', () => {

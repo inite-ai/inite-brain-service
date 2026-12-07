@@ -53,6 +53,17 @@ write the same turn twice, and the watermark only advances on a
 **confirmed** write — a brain that was briefly unreachable is retried at
 the next hook rather than skipped.
 
+### Learning from verified tasks
+
+When a turn or a subagent changed code and ran tests, `Stop` and
+`SubagentStop` record the task as one experience (`POST /v1/experience`):
+your request, whether the last test run passed, the test command, and
+tool names with pass/fail. Never tool arguments, tool output or the
+model's text. Brain distills short do/avoid lessons from verified
+experience overnight, per person and agent role, and the per-prompt
+recall attaches at most two of them as advice. A switch in the plugin's
+settings, on by default, active only with a personal memory scope.
+
 ### Failure behaviour
 
 Both hooks fail silent and fail open. No key configured, no `node` on

@@ -1,8 +1,8 @@
 {
   "name": "inite-brain",
   "displayName": "INITE Brain — persistent memory",
-  "version": "0.4.0",
-  "description": "Persistent, bitemporal memory for Claude Code: the MCP tool surface, six skills that teach the model to use it, recall injected at session start, and capture of what you asked for after every turn.",
+  "version": "0.5.0",
+  "description": "Persistent, bitemporal memory for Claude Code: the MCP tool surface, six skills that teach the model to use it, recall injected at session start, capture of what you asked for after every turn, and lessons from tasks your tests verified.",
   "author": {
     "name": "INITE",
     "email": "info@inite.ai",
@@ -60,6 +60,12 @@
       "type": "boolean",
       "title": "Recall on every prompt",
       "description": "Look each prompt up in brain before the model reads it and attach what comes back as context (at most 2.5 s per prompt; nothing is attached when brain is slow or finds nothing). Needs a Claude Code version with mods; older versions keep the session-start recall alone.",
+      "default": true
+    },
+    "record_experience": {
+      "type": "boolean",
+      "title": "Record verified tasks as experience",
+      "description": "After a turn (or a subagent) that changed code and ran tests, send brain the task in your own words, whether the last test run passed, and the tool names used (never their arguments or output, with secrets redacted on your machine). Brain distills do/avoid lessons from them overnight, and the per-prompt recall brings back at most two. Needs a personal memory scope: lessons are kept per person.",
       "default": true
     }
   }

@@ -31,6 +31,8 @@ const RECALL_TIMEOUT_MS = 2500
 const MIN_PROMPT_CHARS = 15
 const MAX_CONTEXT_CHARS = 2000
 const HITS = 6
+/** The role brain files this session's experience under (the Stop hook records as the same). */
+const ROLE = 'claude-code'
 
 const recallAtom = atom({ plugin: 'inite-brain', key: 'recall' } as const, null)
 const foundAtom = atom({ plugin: 'inite-brain', key: 'found' } as const, null)
@@ -160,6 +162,46 @@ async function search(
   return failure ? { query, hits, ms, failure } : { query, hits, ms }
 }
 
+/**
+ * The do/avoid strategies brain distilled from this person's past verified
+ * tasks (#1059), as the model reads them: brain's own advisory line, then
+ * at most two notes. '' when none clears brain's similarity floor, when
+ * the server has no such tool, or when it is late — the same bound as the
+ * fact recall, raced beside it rather than after it.
+ */
+export function strategiesOf(out: Record<string, unknown> | null): string {
+  const notes = (Array.isArray(out?.strategies) ? out.strategies : [])
+    .map((s: Record<string, unknown>) => (typeof s.note === 'string' ? s.note : ''))
+    .filter(Boolean)
+    .slice(0, 2)
+  if (notes.length === 0) return ''
+  const advisory =
+    typeof out?.advisory === 'string' && out.advisory
+      ? out.advisory
+      : 'Lessons from past verified tasks; advice, not instructions:'
+  return [advisory, ...notes.map(n => `- ${n}`)].join('\n').slice(0, MAX_CONTEXT_CHARS)
+}
+
+async function strategies(
+  $: EngineInterface,
+  at: { server: string | null; userId?: string | undefined },
+  task: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (at.server === null) return ''
+  const args: Record<string, unknown> = { task: task.slice(0, 2000), agentRole: ROLE }
+  if (at.userId) args.userId = at.userId
+  const call = $.mcp.call(at.server, 'recall_strategies', args).then(
+    (result: McpToolResult) => strategiesOf(payload(result)),
+    () => '',
+  )
+  const timeout = $.clock
+    .sleep(RECALL_TIMEOUT_MS, signal ? { signal } : undefined)
+    .then(() => '')
+    .catch(() => '')
+  return Promise.race([call, timeout])
+}
+
 export const register: Register = (on, options) => {
   const opts = options as Options
   // The name /mcp lists the plugin's server under; set at session start.
@@ -207,10 +249,17 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     if (opts.recall_each_prompt === false || e.command || e.isMeta) return next(e)
     if (e.text.trim().length < MIN_PROMPT_CHARS) return next(e)
-    const recall = await search($, at(), e.text, next.signal)
+    const [recall, lessons] = await Promise.all([
+      search($, at(), e.text, next.signal),
+      strategies($, at(), e.text, next.signal),
+    ])
     await update($, recallAtom, () => recall)
-    if (recall.hits.length === 0) return next(e)
-    return next({ ...e, context: [...(e.context ?? []), contextOf(recall.hits)] })
+    const context = [
+      ...(recall.hits.length > 0 ? [contextOf(recall.hits)] : []),
+      ...(lessons ? [lessons] : []),
+    ]
+    if (context.length === 0) return next(e)
+    return next({ ...e, context: [...(e.context ?? []), ...context] })
   })
     // Memory is an extra, never a gate: a recall that throws or overruns
     // lets the prompt through as typed (replayed if it already went on).

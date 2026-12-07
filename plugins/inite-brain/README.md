@@ -45,6 +45,27 @@ All six are prompted at enable time and changeable later with
 - **Capture sessions into memory** — on by default
 - **Recall on every prompt** — on by default; at most 2.5 s per prompt,
   and nothing is attached when brain is slow or finds nothing
+- **Record verified tasks as experience** — on by default, and active only
+  with a **Personal memory scope** (lessons are kept per person)
+
+## Learning from verified tasks
+
+When a turn, or a subagent, changed code (Edit, Write) and ran tests, the
+`Stop` / `SubagentStop` hooks record that task as one experience
+(`POST /v1/experience`): the task in your own words, whether the **last**
+test run passed, the test command as the verification reference, and the
+names of the tools used with pass/fail per call. Never a tool's arguments
+or output, never the model's text, secrets redacted first. A turn with no
+test run, no edit, or a test command that never ran (refused, interrupted)
+records nothing: brain distills only verified experience.
+
+Overnight, brain distills short *do* / *avoid* lessons from these, per
+person and per agent role (`claude-code` for the main session, the
+subagent's type for a subagent). On every prompt the mod asks
+`recall_strategies` beside the fact recall and attaches at most two
+lessons under brain's advisory line: advice from past tasks, not
+instructions. Nothing is attached when no lesson clears brain's
+similarity floor.
 
 ## What the hooks actually send
 
@@ -93,15 +114,17 @@ Everything the plugin sends goes to one place: the brain at your **Brain base UR
 |---|---|---|
 | `SessionStart` (recall) | The repository's `.git/config`, to name the project; the last recall it kept for this brain, user and project (`inite-brain-hooks/recall-<hash>.json` in the plugin's data dir, owner-only) | `POST /v1/search` with the project name; `GET /v1/users/<id>/profile` when a personal scope is set (from the background refresh once a recall is kept) |
 | `Stop`, `PreCompact`, `SessionEnd` (capture) | The session transcript Claude Code passes it; a per-session watermark and lock in the plugin's data dir | `POST /v1/ingest/mention` per message, **your** messages only (never the model's replies, never tool output), secrets redacted first |
+| `Stop`, `SubagentStop` (experience) | The session's (or the subagent's) transcript; a per-transcript watermark and lock in the plugin's data dir | `POST /v1/experience` per task a test run settled: your request, the outcome, the test command, tool names with pass/fail; only with a personal scope |
 
 **The mod** (`hooks/live.tsx`) runs no commands and makes no network requests of its own: every call goes through the plugin's `brain` MCP connection (`$.mcp.call`).
 
 - **At session start** it calls the `workspace_status` tool, to show the workspace name and size in the status line, and registers the `/brain` command.
 - **On every prompt** (`prompt.submit`), unless *Recall on every prompt* is off, it calls the `search_knowledge` tool with the prompt's text (and the *Personal memory scope* only over a connection that is not signed in as a person). Short prompts (under 15 characters) and slash commands are skipped. Whatever comes back is attached beside the prompt as context the model reads. The prompt itself is never changed. A recall that errors or takes longer than 2.5 s is dropped, and the prompt goes on as typed.
+- **On the same prompt** it also calls `recall_strategies` with the prompt's text and the role `claude-code`, in parallel and under the same 2.5 s bound, and attaches at most two lessons when any come back.
 - **`/brain [question]`** (`command.run`) calls `search_knowledge` with the question and shows the results in a pane. No model turn is started.
 - **Drawing** (`ui.render`): a band above the prompt says what was recalled; the pane shows the workspace and results. Neither sends anything.
 
-Turn these off with **Capture sessions into memory**, **Recall at session start** and **Recall on every prompt**. The [privacy policy](https://brain.inite.ai/en/privacy) says what brain does with what it receives.
+Turn these off with **Capture sessions into memory**, **Recall at session start**, **Recall on every prompt** and **Record verified tasks as experience**. The [privacy policy](https://brain.inite.ai/en/privacy) says what brain does with what it receives.
 
 ## Turning pieces off
 

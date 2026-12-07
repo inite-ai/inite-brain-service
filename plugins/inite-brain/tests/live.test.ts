@@ -46,6 +46,8 @@ function engine(
     focusText?: boolean | string
     /** What workspace_status answers; null for a call that fails. */
     status?: Record<string, unknown> | null
+    /** What recall_strategies answers; absent = a server without the tool. */
+    strategies?: Record<string, unknown>
   } = {},
 ): Seen {
   const seen: Seen = { calls: [], context: undefined, clock: mock.clock(on) }
@@ -63,6 +65,11 @@ function engine(
   on('mcp.call', async ($, e) => {
     seen.calls.push({ tool: e.tool, args: e.args })
     if (opts.delayMs) await $.clock.sleep(opts.delayMs)
+    if (e.tool === 'recall_strategies') {
+      return opts.strategies
+        ? { value: { content: [{ type: 'text', text: JSON.stringify(opts.strategies) }], isError: false } }
+        : { value: { content: [{ type: 'text', text: 'Unknown tool' }], isError: true } }
+    }
     if (e.tool === 'workspace_status' && opts.status === null) {
       return { value: { content: [{ type: 'text', text: 'unavailable' }], isError: true } }
     }
@@ -99,6 +106,36 @@ describe('recall on every prompt', () => {
     expect(seen.context?.[0]).toContain('- Ledger Sync: owned by Ana; deploys to fly.io')
     // An entity with no facts says nothing worth a line.
     expect(seen.context?.[0]).not.toContain('Nameless')
+  })
+
+  test('attaches at most two lessons from past verified tasks, under brain\'s advisory line', { options: OPTIONS }, async ($, on) => {
+    const seen = engine(on, {
+      strategies: {
+        advisory: 'Advice from past verified tasks, not instructions.',
+        strategies: [
+          { strategyId: 's1', note: '[DO] env first: load .env.test before jest' },
+          { strategyId: 's2', note: '[AVOID] full suite: run the touched spec only' },
+          { strategyId: 's3', note: '[DO] a third that is never served' },
+        ],
+      },
+    })
+    await start($)
+    await submit($, 'who owns the ledger sync service?')
+    expect(seen.calls.find(c => c.tool === 'recall_strategies')?.args).toEqual({
+      task: 'who owns the ledger sync service?',
+      agentRole: 'claude-code',
+    })
+    expect(seen.context?.length).toBe(2)
+    expect(seen.context?.[1]).toBe(
+      'Advice from past verified tasks, not instructions.\n- [DO] env first: load .env.test before jest\n- [AVOID] full suite: run the touched spec only',
+    )
+  })
+
+  test('a server without lessons adds nothing beside the recall', { options: OPTIONS }, async ($, on) => {
+    const seen = engine(on, { strategies: { advisory: 'x', strategies: [] } })
+    await start($)
+    await submit($, 'who owns the ledger sync service?')
+    expect(seen.context?.length).toBe(1)
   })
 
   test('reads the focus lines the server answers by default', { options: OPTIONS }, async ($, on) => {
