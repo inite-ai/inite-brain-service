@@ -5,7 +5,7 @@
  * search answer 3683 → ~440 compact → 35 on average in focus (the
  * default); one timeline 2784 → ~515.
  */
-import { adaptiveK, compactSearch, compactTimeline, renderFocus } from '../src/mcp/compact-read';
+import { compactSearch, compactTimeline, renderFocus } from '../src/mcp/compact-read';
 import type { SearchHit } from '../src/search/search.types';
 import type { TimelineEvent } from '../src/entities/entities.service';
 
@@ -219,7 +219,6 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
       fact('knowledge_fact:c', 'name', 'Sasha', 0.12),
     ] as never,
   });
-  const exact = { buffer: 0 };
   /** The facts the NLI model found entailed by their turn. */
   const entailed = new Set(['knowledge_fact:moto', 'knowledge_fact:sold']);
   const turn = {
@@ -229,23 +228,46 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
     speaker: 'sasha',
   };
 
-  it('keeps the facts above the largest relevance drop, and says how many it left', () => {
-    const text = renderFocus({
-      out: { results: [sasha] },
-      sources: new Map(),
-      tokens: chars,
-      opts: exact,
-    });
-    expect(text).toContain('owns_motorcycle = no motorcycle anymore');
-    expect(text).toContain('sold = Kawasaki Ninja motorcycle');
-    expect(text).not.toContain('founded_startup');
-    expect(text).toContain('(+3 more: detail "compact")');
+  it('keeps every fact the search returned, most relevant first', () => {
+    // A largest-drop cut kept only the facts worded like the question;
+    // counting, ordering and update questions need the rest (LongMemEval-S
+    // harness run, 2026-12-07).
+    const text = renderFocus({ out: { results: [sasha] }, sources: new Map(), tokens: chars });
+    for (const v of ['no motorcycle anymore', 'Kawasaki Ninja', 'INITE', 'Yandex Music', 'Sasha']) {
+      expect(text).toContain(v);
+    }
+    expect(text.indexOf('no motorcycle anymore')).toBeLessThan(text.indexOf('INITE'));
+    expect(text).not.toContain('more:');
   });
 
-  it('keeps the buffer past the drop by default (Adaptive-k B)', () => {
-    const text = renderFocus({ out: { results: [sasha] }, sources: new Map(), tokens: chars });
-    expect(text).toContain('founded_startup = INITE');
-    expect(text).toContain('(+2 more: detail "compact")');
+  it('lays the evidence out by day, oldest first, the latest value last', () => {
+    const queue = hit({
+      canonicalName: 'ledger-sync',
+      relations: [],
+      facts: [
+        {
+          ...fact('knowledge_fact:n', 'queue', 'NATS JetStream', 0.9),
+          validFrom: '2026-03-18T09:00:00.000Z',
+        },
+        {
+          ...fact('knowledge_fact:r', 'queue', 'Redis Streams', 0.8),
+          validFrom: '2026-03-02T09:00:00.000Z',
+          validUntil: '2026-03-18T09:00:00.000Z',
+          status: 'superseded',
+        },
+      ] as never,
+    });
+    const lines = renderFocus({
+      out: { results: [queue] },
+      sources: new Map(),
+      tokens: chars,
+    }).split('\n');
+    expect(lines).toEqual([
+      '### 2026-03-02',
+      'ledger-sync: queue = Redis Streams (2026-03-02…2026-03-18) [superseded]',
+      '### 2026-03-18',
+      'ledger-sync: queue = NATS JetStream (2026-03-18)',
+    ]);
   });
 
   it('ranks unscored facts below every scored one', () => {
@@ -256,14 +278,8 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
         fact('knowledge_fact:s', 'scored', 'relevant', 0.6),
       ] as never,
     });
-    const text = renderFocus({
-      out: { results: [mixed] },
-      sources: new Map(),
-      tokens: chars,
-      opts: exact,
-    });
-    expect(text).toContain('scored = relevant');
-    expect(text).not.toContain('unscored');
+    const text = renderFocus({ out: { results: [mixed] }, sources: new Map(), tokens: chars });
+    expect(text.indexOf('scored = relevant')).toBeLessThan(text.indexOf('unscored'));
   });
 
   it('quotes the source turn when it entails the facts and is cheaper than them', () => {
@@ -281,7 +297,7 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
       ['knowledge_fact:moto', [turn]],
       ['knowledge_fact:sold', [turn]],
     ]);
-    const text = renderFocus({ out: { results: [sasha] }, sources, tokens: chars, opts: exact });
+    const text = renderFocus({ out: { results: [sasha] }, sources, tokens: chars });
     expect(text).toContain('owns_motorcycle = no motorcycle anymore');
     expect(text).not.toContain('I sold the Ninja');
   });
@@ -299,13 +315,9 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
       ['knowledge_fact:moto', [turn]],
       ['knowledge_fact:sold', [turn]],
     ]);
-    const text = renderFocus({
-      out: { results: [sasha] },
-      sources,
-      tokens: chars,
-      entailed,
-      opts: exact,
-    });
+    // Only the facts read from that turn: the doctrine is per source.
+    const fromTurn = { ...sasha, facts: sasha.facts.slice(0, 2) };
+    const text = renderFocus({ out: { results: [fromTurn] }, sources, tokens: chars, entailed });
     // The evidence lines; links and the "more" line are the memory's own map.
     const evidence = text.split('\n').filter((l) => !l.startsWith('(+') && !l.startsWith('links:'));
     expect(evidence.join('\n').length).toBeLessThanOrEqual(
@@ -383,15 +395,9 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
         { ...fact('knowledge_fact:d', 'payout_cutoff', '16:30 UTC', 0.05), status: 'competing' },
       ] as never,
     });
-    const text = renderFocus({
-      out: { results: [meridian] },
-      sources: new Map(),
-      tokens: chars,
-      opts: exact,
-    });
-    expect(text).toContain('17:00 UTC');
-    expect(text).toContain('16:30 UTC');
-    expect(text).not.toContain('rate_limit');
+    const text = renderFocus({ out: { results: [meridian] }, sources: new Map(), tokens: chars });
+    expect(text).toContain('17:00 UTC (2026-10-05) [competing]');
+    expect(text).toContain('16:30 UTC (2026-10-05) [competing]');
   });
 
   it('hands on what a linked source answered, marked as not memory, with its observation ref', () => {
@@ -451,25 +457,6 @@ describe('renderFocus — the fovea: only what the query is about, in its cheape
   });
 });
 
-describe('adaptiveK (Taguchi et al., EMNLP 2025)', () => {
-  it('cuts at the largest drop, plus the buffer', () => {
-    expect(adaptiveK([0.95, 0.9, 0.2, 0.15, 0.1], 0)).toBe(2);
-    expect(adaptiveK([0.95, 0.9, 0.2, 0.15, 0.1], 1)).toBe(3);
-  });
-
-  it('searches the drop within the top 90% only', () => {
-    // The widest drop sits in the last 10%: it is not a cut point.
-    const s = [0.9, 0.7, 0.65, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.0];
-    expect(adaptiveK(s, 0)).toBe(1);
-  });
-
-  it('one score keeps one; none keeps none; the buffer never exceeds what there is', () => {
-    expect(adaptiveK([0.4], 1)).toBe(1);
-    expect(adaptiveK([], 1)).toBe(0);
-    expect(adaptiveK([0.9, 0.1], 5)).toBe(2);
-  });
-});
-
 describe('focus pool — beliefs ranked with the facts (RAPTOR collapsed tree)', () => {
   const chars = (s: string) => s.length;
   const f = (id: string, predicate: string, object: string, relevance?: number) => ({
@@ -504,7 +491,6 @@ describe('focus pool — beliefs ranked with the facts (RAPTOR collapsed tree)',
       sources: new Map(),
       tokens: chars,
       beliefs: [launch],
-      opts: { buffer: 0 },
     });
     expect(text.split('\n')[0]).toBe(
       'The ledger-sync pilot launch date is 2026-05-06, moved from 2026-04-15. (since 2026-03-18)',
@@ -587,7 +573,7 @@ describe('focus view — facets and series (LME 60036106, eaca4986)', () => {
     },
   });
 
-  it("keeps a facet's best fact below the relevance cut", () => {
+  it("keeps a facet's best fact, scored or not", () => {
     const user = hit({
       canonicalName: 'user',
       relations: [],
@@ -611,11 +597,9 @@ describe('focus view — facets and series (LME 60036106, eaca4986)', () => {
       out: { results: [user] },
       sources: new Map(),
       tokens: chars,
-      opts: { buffer: 0 },
     });
     expect(text).toContain('reached around 2,000 people');
     expect(text).toContain('an influencer with 10,000 followers');
-    expect(text).not.toContain('around 50 people voted');
   });
 
   const songs = hit({
@@ -642,29 +626,11 @@ describe('focus view — facets and series (LME 60036106, eaca4986)', () => {
       out: { results: [songs] },
       sources: new Map(),
       tokens: chars,
-      opts: {
-        buffer: 0,
-        query: 'What was the chord progression for the chorus in the second song?',
-      },
+      opts: { query: 'What was the chord progression for the chorus in the second song?' },
     });
     const sad = text.indexOf('G G G G A G F');
     const romantic = text.indexOf('C D E F G A B A G F E D C');
     expect(sad).toBeGreaterThanOrEqual(0);
     expect(romantic).toBeGreaterThan(sad);
-    expect(text).not.toContain('myths heighten emotion');
-  });
-
-  it('without an ordinal the series is cut like anything else', () => {
-    const text = renderFocus({
-      out: { results: [songs] },
-      sources: new Map(),
-      tokens: chars,
-      opts: {
-        buffer: 0,
-        query: 'What was the chord progression for the chorus of the sad song?',
-      },
-    });
-    expect(text).toContain('G G G G A G F');
-    expect(text).not.toContain('C D E F G A B A G F E D C');
   });
 });

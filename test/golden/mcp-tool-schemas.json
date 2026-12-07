@@ -1380,7 +1380,7 @@
         "maxLength": 200
       },
       "detail": {
-        "description": "focus (default): only what the query is about, as facts or the source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys",
+        "description": "focus (default): the retrieved facts laid out by day, each as the fact or its source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys",
         "type": "string",
         "enum": [
           "focus",

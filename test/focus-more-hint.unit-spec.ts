@@ -26,10 +26,13 @@ describe('the omitted-facts hint', () => {
   });
 
   it("is the caller's own, defaulting to search_knowledge's", () => {
+    // Facts without cross-encoder relevance cannot rank a belief beside
+    // them (rankUnits), so the belief is left out and the hint says how.
     const out = { results: [hit(12)] } as never;
     const chars = (s: string) => s.length;
-    const own = renderFocus({ out, sources: new Map(), tokens: chars, more: ANSWER_MORE });
-    const search = renderFocus({ out, sources: new Map(), tokens: chars });
+    const beliefs = [{ beliefId: 'b1', subject: 's', statement: 'x', relevance: 0.9 }];
+    const own = renderFocus({ out, sources: new Map(), tokens: chars, beliefs, more: ANSWER_MORE });
+    const search = renderFocus({ out, sources: new Map(), tokens: chars, beliefs });
     expect(own).toMatch(/more: detail "full"\)/);
     expect(search).toMatch(/more: detail "compact"\)/);
   });
