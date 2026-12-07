@@ -638,3 +638,184 @@ describe('brain-hook: capture (Stop / PreCompact / SessionEnd)', () => {
     }
   });
 });
+
+describe('brain-hook: experience (Stop / SubagentStop, #1059)', () => {
+  const transcript = (lines: unknown[]): string => {
+    const dir = mkdtempSync(join(tmpdir(), 'brain-hook-'));
+    const path = join(dir, 'transcript.jsonl');
+    writeFileSync(path, lines.map((l) => JSON.stringify(l)).join('\n'));
+    return path;
+  };
+  const human = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  let seq = 0;
+  /** One tool call and its result, as the transcript records them. */
+  const tool = (name: string, input: Record<string, unknown>, result: string, isError = false) => {
+    const id = `toolu_${++seq}`;
+    return [
+      { type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } },
+      {
+        type: 'user',
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: id, content: result, is_error: isError }],
+        },
+      },
+    ];
+  };
+  const env = (url: string, extra: Record<string, string> = {}) => ({
+    CLAUDE_PLUGIN_OPTION_API_KEY: 'brain_test',
+    CLAUDE_PLUGIN_OPTION_BASE_URL: url,
+    CLAUDE_PLUGIN_OPTION_USER_ID: 'u_7',
+    CLAUDE_PLUGIN_DATA: mkdtempSync(join(tmpdir(), 'brain-data-')),
+    ...extra,
+  });
+  const fixed = (): unknown[] => [
+    human('Make the importer skip rows without an id, with a test. api_key=supersecret123'),
+    ...tool('Edit', { file_path: 'src/importer.ts' }, 'ok'),
+    ...tool('Bash', { command: 'pnpm test -- importer' }, 'Exit code 1\nFAIL importer', true),
+    ...tool('Edit', { file_path: 'src/importer.ts' }, 'ok'),
+    ...tool('Bash', { command: 'pnpm test -- importer' }, 'PASS importer'),
+    {
+      type: 'assistant',
+      message: { content: [{ type: 'text', text: 'Done: rows are skipped.' }] },
+    },
+  ];
+
+  it('records a task a test run settled, content-free, under the configured user', async () => {
+    const brain = await stubBrain({ experienceId: 'x1', distillable: true });
+    try {
+      await run(
+        'experience',
+        { session_id: 'ex1', transcript_path: transcript(fixed()) },
+        env(brain.url),
+      );
+      expect(brain.calls.map((c) => c.path)).toEqual(['/v1/experience']);
+      const body = brain.calls[0]?.body as Record<string, unknown>;
+      expect(body).toMatchObject({
+        agentRole: 'claude-code',
+        outcome: 'success',
+        verified: { by: 'tests', ref: 'pnpm test -- importer' },
+        userId: 'u_7',
+      });
+      expect(body.task).toContain('skip rows without an id');
+      expect(body.task).not.toContain('supersecret123');
+      // Tool names and pass/fail only: never a tool's input or output.
+      expect(body.steps).toEqual([
+        { tool: 'Edit', ok: true },
+        { tool: 'Bash', ok: false },
+        { tool: 'Edit', ok: true },
+        { tool: 'Bash', ok: true },
+      ]);
+      expect(JSON.stringify(body)).not.toContain('Done: rows are skipped');
+      expect(JSON.stringify(body)).not.toContain('FAIL importer');
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('the last test run decides: a task left red is a failure', async () => {
+    const brain = await stubBrain({ experienceId: 'x1' });
+    try {
+      await run(
+        'experience',
+        {
+          session_id: 'ex2',
+          transcript_path: transcript([
+            human('Upgrade the parser to the new grammar and keep tests green.'),
+            ...tool('Write', { file_path: 'src/parser.ts' }, 'ok'),
+            ...tool('Bash', { command: 'npx jest parser' }, 'Exit code 1\nFAIL', true),
+          ]),
+        },
+        env(brain.url),
+      );
+      expect(brain.calls[0]?.body).toMatchObject({ outcome: 'failure' });
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('records nothing without a verdict: no tests, no edit, or a refused command', async () => {
+    const brain = await stubBrain({ experienceId: 'x1' });
+    try {
+      await run(
+        'experience',
+        {
+          session_id: 'ex3',
+          transcript_path: transcript([
+            human('Rename the helper to something clearer please.'),
+            ...tool('Edit', { file_path: 'a.ts' }, 'ok'),
+            human('Now just run the whole test suite for me.'),
+            ...tool('Bash', { command: 'pnpm test' }, 'PASS'),
+            human('Fix the flaky retry test and run it again.'),
+            ...tool('Edit', { file_path: 'b.ts' }, 'ok'),
+            ...tool('Bash', { command: 'pnpm test -- retry' }, 'Permission denied by hook', true),
+          ]),
+        },
+        env(brain.url),
+      );
+      expect(brain.calls).toHaveLength(0);
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('records each task once across Stops, and retries a refused write', async () => {
+    const data = mkdtempSync(join(tmpdir(), 'brain-data-'));
+    const path = transcript(fixed());
+    const down = await stubBrain({}, 503);
+    try {
+      await run(
+        'experience',
+        { session_id: 'ex4', transcript_path: path },
+        env(down.url, { CLAUDE_PLUGIN_DATA: data }),
+      );
+      expect(down.calls).toHaveLength(1);
+    } finally {
+      await down.close();
+    }
+    const brain = await stubBrain({ experienceId: 'x1' });
+    try {
+      const payload = { session_id: 'ex4', transcript_path: path };
+      await run('experience', payload, env(brain.url, { CLAUDE_PLUGIN_DATA: data }));
+      await run('experience', payload, env(brain.url, { CLAUDE_PLUGIN_DATA: data }));
+      expect(brain.calls).toHaveLength(1);
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('a subagent records from its own transcript under its own role', async () => {
+    const brain = await stubBrain({ experienceId: 'x1' });
+    try {
+      await run(
+        'experience-subagent',
+        {
+          session_id: 'main',
+          transcript_path: '/nonexistent',
+          agent_id: 'ag1',
+          agent_type: 'test runner',
+          agent_transcript_path: transcript(fixed()),
+        },
+        env(brain.url),
+      );
+      expect(brain.calls[0]?.body).toMatchObject({ agentRole: 'test-runner', outcome: 'success' });
+    } finally {
+      await brain.close();
+    }
+  });
+
+  it('sends nothing without a personal scope, or with the switch off', async () => {
+    const brain = await stubBrain({ experienceId: 'x1' });
+    try {
+      const payload = { session_id: 'ex6', transcript_path: transcript(fixed()) };
+      await run('experience', payload, env(brain.url, { CLAUDE_PLUGIN_OPTION_USER_ID: '' }));
+      await run(
+        'experience',
+        payload,
+        env(brain.url, { CLAUDE_PLUGIN_OPTION_RECORD_EXPERIENCE: 'false' }),
+      );
+      expect(brain.calls).toHaveLength(0);
+    } finally {
+      await brain.close();
+    }
+  });
+});

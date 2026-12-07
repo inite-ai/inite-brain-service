@@ -62,6 +62,7 @@ const config = () => ({
   userId: process.env.CLAUDE_PLUGIN_OPTION_USER_ID || '',
   recallOn: process.env.CLAUDE_PLUGIN_OPTION_RECALL_ON_START !== 'false',
   captureOn: process.env.CLAUDE_PLUGIN_OPTION_CAPTURE_SESSIONS !== 'false',
+  experienceOn: process.env.CLAUDE_PLUGIN_OPTION_RECORD_EXPERIENCE !== 'false',
 });
 
 async function readStdin() {
@@ -594,6 +595,159 @@ function envPayload() {
   }
 }
 
+// ── experience (#1059) ───────────────────────────────────────────────
+
+/**
+ * A test command: the one signal in a transcript that verifies a task
+ * without anyone's say-so. brain distills strategies only from verified
+ * experience, so a task is recorded only when a test run decided it.
+ */
+const TEST_COMMAND =
+  /(?:^|[\s;&|(])(?:jest|vitest|pytest|mocha|rspec|phpunit|tox|(?:go|cargo|dotnet|mvn|gradle|bun|deno|make|swift)\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test(?::[\w:-]+)?|python3?\s+-m\s+(?:pytest|unittest))\b/;
+/** Tools that change the work: a stretch with none of them did no task to verify. */
+const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+const MAX_TASK_CHARS = 2000;
+const MAX_STEPS = 50;
+const MAX_REF_CHARS = 200;
+/** The role brain files the main session's experience under. */
+const MAIN_ROLE = 'claude-code';
+
+/** A role brain accepts (1-64 of A-Z a-z 0-9 . _ -), or '' for none. */
+function agentRoleOf(raw) {
+  const role = String(raw ?? '')
+    .replace(/[^\w.-]/g, '-')
+    .slice(0, 64);
+  return /^[\w.-]{1,64}$/.test(role) ? role : '';
+}
+
+/** The text of a tool_result block's content. */
+function resultText(block) {
+  const c = block?.content;
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map((x) => (typeof x?.text === 'string' ? x.text : '')).join('\n');
+  return '';
+}
+
+/**
+ * Whether a finished command passed: false for a non-zero exit, null when
+ * it never ran (refused, blocked or interrupted — no verdict either way).
+ */
+function commandVerdict(block) {
+  if (!block) return null;
+  if (block.is_error !== true) return true;
+  return /^Exit code [1-9]/.test(resultText(block)) ? false : null;
+}
+
+/**
+ * The tasks of one transcript, in order: each human turn opens one, and
+ * it holds the tool calls the agent made for it. Only a task whose work
+ * a test run settled comes back verified; the rest carry no outcome.
+ * Content-free by construction: steps are tool names and pass/fail, the
+ * reference is the test command, and the task is the human's own words.
+ */
+function tasksOfTranscript(entries) {
+  const tasks = [];
+  let current = null;
+  const uses = new Map();
+  for (const entry of entries) {
+    const text = userText(entry).trim();
+    if (text && !text.startsWith('<command-') && !text.startsWith('<local-command')) {
+      current = { task: text, steps: [], tests: [], edited: false };
+      tasks.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const content = entry?.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const block of content) {
+      if (block?.type === 'tool_use' && typeof block.name === 'string') {
+        const command = block.name === 'Bash' ? String(block.input?.command ?? '') : '';
+        uses.set(block.id, {
+          task: current,
+          tool: block.name,
+          test: TEST_COMMAND.test(command) ? command : '',
+        });
+        if (EDIT_TOOLS.has(block.name)) current.edited = true;
+      } else if (block?.type === 'tool_result') {
+        const use = uses.get(block.tool_use_id);
+        if (!use) continue;
+        const ok = commandVerdict(block);
+        if (ok === null) continue;
+        use.task.steps.push({ tool: use.tool, ok });
+        if (use.test) use.task.tests.push({ command: use.test, ok });
+      }
+    }
+  }
+  return tasks.map((t) => {
+    const last = t.tests.at(-1);
+    if (!t.edited || !last) return { task: t.task, outcome: null };
+    return {
+      task: t.task,
+      outcome: last.ok ? 'success' : 'failure',
+      ref: last.command,
+      steps: t.steps.slice(-MAX_STEPS),
+    };
+  });
+}
+
+async function transcriptEntries(path) {
+  let raw;
+  try {
+    raw = await readFile(path, 'utf8');
+  } catch {
+    return [];
+  }
+  const entries = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      entries.push(JSON.parse(line));
+    } catch {
+      /* a torn last line while the session writes — skip it */
+    }
+  }
+  return entries;
+}
+
+/**
+ * Stop and SubagentStop: record each finished task a test run verified
+ * since the last run, as one experience. A watermark per transcript keeps
+ * every task to one record; the newest task is recorded only once the
+ * turn has stopped, which is when this runs. A refused write stops the
+ * run before the watermark moves, so the task is retried next time.
+ */
+async function recordExperience({ transcriptPath, key, role }, cfg) {
+  // Lessons are kept per person: without a personal scope brain would
+  // store the task and never distill it, so nothing is sent at all.
+  if (!cfg.experienceOn || !cfg.userId || !transcriptPath || !role) return;
+  const tasks = tasksOfTranscript(await transcriptEntries(transcriptPath));
+  if (tasks.length === 0) return;
+  const lock = await sessionFile(`x-${key}`, 'lock');
+  if (!(await takeLock(lock))) return;
+  try {
+    const mark = await sessionFile(`x-${key}`, 'txt');
+    let done = await readWatermark(mark);
+    for (const t of tasks.slice(done)) {
+      const task = redactSecrets(t.task).slice(0, MAX_TASK_CHARS);
+      if (t.outcome && task.length >= MIN_CAPTURE_CHARS) {
+        const body = {
+          task,
+          agentRole: role,
+          outcome: t.outcome,
+          verified: { by: 'tests', ref: redactSecrets(t.ref).slice(0, MAX_REF_CHARS) },
+          steps: t.steps,
+          ...(cfg.userId ? { userId: cfg.userId } : {}),
+        };
+        if (!(await api('/v1/experience', body, cfg))) return;
+      }
+      done += 1;
+      await writeFile(mark, String(done), 'utf8').catch(() => {});
+    }
+  } finally {
+    await unlink(lock).catch(() => {});
+  }
+}
+
 // ── entry ────────────────────────────────────────────────────────────
 
 async function main() {
@@ -606,6 +760,22 @@ async function main() {
   if (mode === 'recall') return recall(payload, cfg);
   if (!cfg.apiKey) return;
   if (mode === 'capture') return capture(payload, cfg);
+  if (mode === 'experience') {
+    return recordExperience(
+      { transcriptPath: payload.transcript_path, key: payload.session_id, role: MAIN_ROLE },
+      cfg,
+    );
+  }
+  if (mode === 'experience-subagent') {
+    return recordExperience(
+      {
+        transcriptPath: payload.agent_transcript_path,
+        key: payload.agent_id,
+        role: agentRoleOf(payload.agent_type),
+      },
+      cfg,
+    );
+  }
   if (mode === 'capture-at-end' && cfg.captureOn) spawnCapture(payload);
 }
 
