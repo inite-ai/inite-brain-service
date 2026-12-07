@@ -210,6 +210,7 @@ export class SearchRetrievalService {
         if (rows.length === 0) return new Map();
         return this.scoreAndBucket(fuse([], rows, 'lexical'), {
           temporalAnchor: ctx.profile.temporalMode === 'overlap_boost' ? ctx.asOf : null,
+          at: ctx.asOf,
           tuning: ctx.tuning,
           salienceScoring: ctx.profile.salienceScoring,
           queryRange: ctx.queryRange ?? null,
@@ -260,6 +261,7 @@ export class SearchRetrievalService {
         // signals are structurally inert on this leg.
         const buckets = this.scoreAndBucket(fused, {
           temporalAnchor: ctx.profile.temporalMode === 'overlap_boost' ? ctx.asOf : null,
+          at: ctx.asOf,
           tuning: ctx.tuning,
           salienceScoring: ctx.profile.salienceScoring,
           queryRange: ctx.queryRange ?? null,
@@ -300,6 +302,17 @@ export class SearchRetrievalService {
        */
       temporalAnchor?: Date | null;
       /**
+       * The time the query is asked at (its asOf; null/omitted → now).
+       * Activation decay measures a fact's age from here: a question
+       * asked as of a past date ranks memory as it stood then, and the
+       * same question ranks the same way however late it is replayed.
+       * Measured from the wall clock, the ranking of an asOf query moved
+       * with the hour it ran — on the LongMemEval-S stand the same
+       * question's evidence differed in 18 of 18 questions an hour
+       * apart, with no write in between (2026-12-07).
+       */
+      at?: Date | null;
+      /**
        * Deployment tuning (trust/corroboration/authority/chatter
        * knobs). Omitted → resolved fresh from the bootstrap, so a live
        * env flip lands on the next call (no constructor capture —
@@ -334,7 +347,7 @@ export class SearchRetrievalService {
     const tuning = opts?.tuning ?? resolveSearchTuning();
     const scored = scoreRows({
       rows,
-      now: Date.now(),
+      now: opts?.at?.getTime() ?? Date.now(),
       calibrator: {
         calibrate: (raw: number) => this.calibration.calibrate(raw),
       },
