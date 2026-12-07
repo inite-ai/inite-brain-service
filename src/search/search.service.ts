@@ -737,6 +737,7 @@ export class SearchService {
     // already contains the anchor, so passing it is a no-op there.
     const byEntity = this.retrieval.scoreAndBucket(filtered, {
       temporalAnchor: ctx.profile.temporalMode === 'overlap_boost' ? ctx.asOf : null,
+      at: ctx.asOf,
       tuning: ctx.tuning,
       salienceScoring: ctx.profile.salienceScoring,
       queryRange: ctx.queryRange ?? null,
