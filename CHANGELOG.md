@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.19.0](https://github.com/inite-ai/inite-brain-service/compare/v2.18.0...v2.19.0) (2026-12-07)
+
+
+### Features
+
+* **experience:** client agents record verified outcomes, recall up to two distilled do/avoid strategies, and rate them ([#1078](https://github.com/inite-ai/inite-brain-service/issues/1078)) ([dae083e](https://github.com/inite-ai/inite-brain-service/commit/dae083ed85f19b71bd0380648699b3953e72869a))
+
 ## [2.18.0](https://github.com/inite-ai/inite-brain-service/compare/v2.17.0...v2.18.0) (2026-12-06)
 
 
