@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.20.0](https://github.com/inite-ai/inite-brain-service/compare/v2.19.0...v2.20.0) (2026-12-07)
+
+
+### Features
+
+* **plugin:** Claude Code records tasks its tests verified as experience, and each prompt gets at most two lessons back ([#1080](https://github.com/inite-ai/inite-brain-service/issues/1080)) ([a703a9f](https://github.com/inite-ai/inite-brain-service/commit/a703a9f70750f3d3c3bc4ee4a611bf892a230386))
+* **search:** search_knowledge shows every retrieved fact laid out by day, not the one or two above the largest relevance drop ([#1083](https://github.com/inite-ai/inite-brain-service/issues/1083)) ([ec93822](https://github.com/inite-ai/inite-brain-service/commit/ec9382253b33710e1ab12352906ef2395fca47b6))
+
+
+### Bug Fixes
+
+* **search:** a question about the time between two events retrieves each event, not one ([#1084](https://github.com/inite-ai/inite-brain-service/issues/1084)) ([5ef744a](https://github.com/inite-ai/inite-brain-service/commit/5ef744a0af34c41fcdda13e99731a1e4cd0d9a7b))
+* **search:** a question asked as of a date ranks memory as it stood then, the same however late it runs ([#1085](https://github.com/inite-ai/inite-brain-service/issues/1085)) ([9c9956a](https://github.com/inite-ai/inite-brain-service/commit/9c9956abf6ea4868389d6dce94c6000d98c20439))
+* **synthesize:** with no answer generated here, the reader gets the evidence the generator would have read, not the focus view's few facts ([#1082](https://github.com/inite-ai/inite-brain-service/issues/1082)) ([05ee28b](https://github.com/inite-ai/inite-brain-service/commit/05ee28bd3679f4cee18489ee02313a9ab62989dd))
+
 ## [2.19.0](https://github.com/inite-ai/inite-brain-service/compare/v2.18.0...v2.19.0) (2026-12-07)
 
 
