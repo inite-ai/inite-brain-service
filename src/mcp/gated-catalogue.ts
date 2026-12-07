@@ -11,6 +11,7 @@ import { registerProceduralReadTools } from './procedural-tools';
 import { PUBLIC_TOOL_NAMES } from './public-tools';
 import { registerReadTools } from './read-tools';
 import { registerRunReadTools, registerRunWriteTools } from './run-tools';
+import { registerExperienceReadTools, registerExperienceWriteTools } from './experience-tools';
 import { registerSourceReadTools } from './source-tools';
 import { resolveToolProfile, type ToolProfile } from './tool-profiles';
 import { registerAdminTools, registerWriteTools } from './write-tools';
@@ -78,6 +79,7 @@ function record(): Recorded[] {
     deps: { embedderDescription: () => 'set per workspace' } as never,
   });
   registerRunReadTools({ server, companyId, actorKeyHash: '', deps: none });
+  registerExperienceReadTools({ server, companyId, deps: none });
   registerProceduralReadTools(server, companyId, { procedural: none, scopes });
   registerCommunityTools(server, companyId, { communities: none, scopes });
   registerMediaReadTools({ server, companyId, scopes, actorKeyHash: '', deps: {} });
@@ -94,6 +96,7 @@ function record(): Recorded[] {
   });
   registerCaptureTools({ server, companyId, actorKeyHash: '', deps: none });
   registerRunWriteTools({ server, companyId, actorKeyHash: '', deps: none });
+  registerExperienceWriteTools({ server, companyId, deps: none });
   registerCodeMemoryWriteTools({ server, companyId, deps: none });
   registerMediaWriteTools({ server, companyId, deps: {} });
   registerHarnessWorkTools({ server, companyId, deps: {} });
@@ -151,6 +154,7 @@ export function requiredScopeOf(name: string): BrainScope | null {
     });
     registerCaptureTools({ server: ws, companyId: '', actorKeyHash: '', deps: none });
     registerRunWriteTools({ server: ws, companyId: '', actorKeyHash: '', deps: none });
+    registerExperienceWriteTools({ server: ws, companyId: '', deps: none });
     registerCodeMemoryWriteTools({ server: ws, companyId: '', deps: none });
     registerMediaWriteTools({ server: ws, companyId: '', deps: {} });
     registerHarnessWorkTools({ server: ws, companyId: '', deps: {} });

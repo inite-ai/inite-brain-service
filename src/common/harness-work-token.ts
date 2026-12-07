@@ -40,6 +40,9 @@ export const HARNESS_WORK_KINDS = [
   'scene_summary',
   'safety_reading',
   'affect_reading',
+  // #1059: a client agent's verified experiences distilled into do/avoid
+  // strategies. Late: nothing else reads what it writes.
+  'experience_distill',
   'belief_statement',
 ] as const;
 export type HarnessWorkKind = (typeof HARNESS_WORK_KINDS)[number];
@@ -115,8 +118,19 @@ export interface AffectTokenPayload extends TokenBase {
   e: Array<[string, string, 0 | 1]>;
 }
 
+export interface ExperienceTokenPayload extends TokenBase {
+  t: 'experience_distill';
+  /** [strategy owner ('' = tenant-shared), agent role]. */
+  g: [string, string];
+  /** The experience ids, in prompt order (e1, e2, …). */
+  x: string[];
+  /** The existing strategies shown as merge targets, in prompt order (s1, s2, …). */
+  s: string[];
+}
+
 export type WorkTokenPayload =
   | AffectTokenPayload
+  | ExperienceTokenPayload
   | ExtractionTokenPayload
   | ResolutionTokenPayload
   | PairsTokenPayload
@@ -229,7 +243,19 @@ function wellFormed(p: WorkTokenPayload): boolean {
       return tuples(p.b, 2);
     case 'media_reading':
       return tuples(p.a, 3);
+    case 'experience_distill':
+      return experienceWellFormed(p);
   }
+}
+
+/** experience_distill: [owner, role], at least one experience, the merge targets shown. */
+function experienceWellFormed(p: ExperienceTokenPayload): boolean {
+  return strings(p.g) && p.g.length === 2 && strings(p.x) && p.x.length > 0 && strings(p.s);
+}
+
+/** An array of strings (possibly empty). */
+function strings(xs: unknown): xs is string[] {
+  return Array.isArray(xs) && xs.every((x) => typeof x === 'string');
 }
 
 /** A non-empty array of fixed-length tuples. */

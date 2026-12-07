@@ -1569,6 +1569,55 @@ then use): the fence first, then the run tools and writers.
   fence-only release, which still hides run rows, so scratch never reads as
   tenant memory.
 
+## Client strategies (0206, #1059)
+
+Experience memory for client agents shipped in two releases: 0205 (the
+`agent_experience` table, the fences, user forget), then 0206 with the tools,
+the REST routes and the distill pass.
+
+- **Tables.** `agent_experience` (0205) holds a recorded task with its
+  verified outcome; `client_strategy` (0206) holds the do/avoid lessons
+  distilled from them, apart from Brain's own `strategy_memory` (whose
+  0092 unique title index spans every row). One single-field index,
+  `userId` (the 0120 rule). Neither table is read by fact retrieval, search,
+  synthesize citations or the answer cache.
+- **Fences** (`src/auth/experience-scope.ts`). `clientStrategyReadFence`:
+  recall and rating see the user's own strategies plus the tenant-shared ones
+  (`userId` NONE), never another user's; with no user, the shared ones only.
+  `clientStrategyOwnedBy`: the distiller merges a user's experience only into
+  that user's strategies and a shared one only into a shared one.
+  `distillableExperienceCondition`: verified, undistilled, durable
+  (`runId` NONE) experiences with an owner (a user, or `share = 'tenant'`).
+- **The pass.** `ClientStrategyCronService`, 04:20 UTC, after dreams, under
+  the lease `client_strategy_pass`; off with `DREAMS_ENABLED=0`. Per tenant:
+  the sweep (an active strategy with harmful − helpful ≥ 2, or 90 days since
+  it was created or last validated, is deprecated), then the distill: at
+  most 200 experiences read, grouped per (owner, agent role) and task
+  similarity (cosine ≥ 0.75, at most 8 per cluster), at most 8 clusters,
+  one model call each (`src/strategy/client-strategy-model.service.ts`, its
+  own site in the spend ledger, charged to the tenant's daily budget). An
+  item names the records that back it; it merges into an existing strategy
+  of the same owner, role and polarity (support is the union of
+  experience ids; the text is never rewritten) or becomes a new candidate,
+  active from two supporters. Every experience of a cluster is stamped
+  `distilledAt`. There is no flag: a tenant whose agents record no verified
+  experience has nothing to distill.
+- **Harness.** A tenant whose reading belongs to its agent (harness mode or
+  no platform models) is skipped by the server pass; its agent takes
+  `experience_distill` work (one cluster per batch, the server's prompt and
+  schema) and the reply goes through the same apply. A user-bound taker
+  gets its own private experiences, a tenant-wide taker the shared ones. A
+  batch whose experiences were distilled meanwhile applies nothing.
+- **Forget.** User forget deletes the user's experiences and client
+  strategies. A tenant-shared strategy citing their experiences is deleted
+  when its text was written from any of them (`textExperienceIds`: every
+  experience the model was shown) or when fewer than two supporters remain;
+  otherwise their ids are dropped and `nSupport` recounted.
+- **Rollback.** The previous release never reads `client_strategy`; its
+  forget does not erase the table, so roll forward or delete a forgotten
+  user's rows by hand (`SELECT VALUE id FROM client_strategy WHERE userId =
+$u` → `DELETE $ids`).
+
 ## Data migrations (0197)
 
 Schema migrations (`src/db/migrations/`) define schema only, from 0197 on.

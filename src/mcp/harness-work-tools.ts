@@ -9,6 +9,7 @@ import type { BeliefStatementWorkService } from '../beliefs/belief-statement-wor
 import type { AffectReadingWorkService } from '../affect/affect-reading-work.service';
 import type { PredicateSemanticsWorkService } from '../ai/predicate-semantics-work.service';
 import type { MediaReadingWorkService } from '../evidence/media-reading-work.service';
+import type { ClientStrategyDistillService } from '../strategy/client-strategy-distill.service';
 import { pinUserScope } from '../auth/user-scope';
 import { harnessServesTenant } from '../common/model-source';
 import type { HarnessWork } from '../common/harness-work';
@@ -32,6 +33,8 @@ export interface HarnessWorkToolDeps {
   media?: (() => MediaReadingWorkService | undefined) | undefined;
   /** #909: how a person feels, read from their words (AffectModule). */
   affect?: (() => AffectReadingWorkService | undefined) | undefined;
+  /** #1059: a client agent's verified experiences into do/avoid strategies (StrategyModule). */
+  experience?: (() => ClientStrategyDistillService | undefined) | undefined;
 }
 
 /**
@@ -60,7 +63,7 @@ export function registerHarnessWorkTools(p: {
     {
       title: 'Take memory work',
       description:
-        'Returns the next batch of work the memory left for a connected model, in this order: predicate_semantics (new attributes: one value at a time or several), media_reading (images to read: their text verbatim and what they show; the images follow as image blocks), extraction (stored documents to read into facts), fact_resolution (new facts beside the memory facts they resemble: same, replaces, contradicts or unrelated), entity_match (pairs of entities that may be one thing), fact_conflict (pairs of competing facts), fact_corroboration (pairs of facts that may state one thing twice), scene_summary (conversation scenes to summarise), safety_reading (a person’s own words read for a risk of suicide or self-harm), affect_reading (how a consenting person seemed to feel, from their own words), belief_statement (remembered states to phrase as a sentence). A batch holds the systemPrompt and userContent the server model would have been sent, the JSON schema of the reply, how many items it covers, and the signed work token its reply is submitted with, valid until expiresAt. Returns {work: null} when nothing is waiting.',
+        'Returns the next batch of work the memory left for a connected model, in this order: predicate_semantics (new attributes: one value at a time or several), media_reading (images to read: their text verbatim and what they show; the images follow as image blocks), extraction (stored documents to read into facts), fact_resolution (new facts beside the memory facts they resemble: same, replaces, contradicts or unrelated), entity_match (pairs of entities that may be one thing), fact_conflict (pairs of competing facts), fact_corroboration (pairs of facts that may state one thing twice), scene_summary (conversation scenes to summarise), safety_reading (a person’s own words read for a risk of suicide or self-harm), affect_reading (how a consenting person seemed to feel, from their own words), experience_distill (verified task records of a client agent to distill into do/avoid strategies), belief_statement (remembered states to phrase as a sentence). A batch holds the systemPrompt and userContent the server model would have been sent, the JSON schema of the reply, how many items it covers, and the signed work token its reply is submitted with, valid until expiresAt. Returns {work: null} when nothing is waiting.',
       inputSchema: {
         userId: z
           .string()
@@ -105,7 +108,7 @@ export function registerHarnessWorkTools(p: {
     {
       title: 'Submit memory work',
       description:
-        "Stores a model's JSON reply to a batch of memory work, with its work token. The server applies it with its own code: extraction replies are grounded against the text it handed out, resolved and committed; attribute classifications update the vocabulary; verdicts link identical entities or supersede the losing fact; scene summaries and belief sentences are validated and written; an image's reading is stored with the image and read into facts. An item whose evidence changed since it was handed out is skipped and counted stale, so a batch applied twice changes nothing the second time. Returns counts for the batch. A bad, expired or foreign token is refused.",
+        "Stores a model's JSON reply to a batch of memory work, with its work token. The server applies it with its own code: extraction replies are grounded against the text it handed out, resolved and committed; attribute classifications update the vocabulary; verdicts link identical entities or supersede the losing fact; scene summaries and belief sentences are validated and written; distilled strategies are merged into the ones they repeat or added; an image's reading is stored with the image and read into facts. An item whose evidence changed since it was handed out is skipped and counted stale, so a batch applied twice changes nothing the second time. Returns counts for the batch. A bad, expired or foreign token is refused.",
       inputSchema: {
         token: z.string().min(1).max(WORK_TOKEN_MAX_CHARS),
         result: z.record(z.string(), z.unknown()).describe('The reply object, matching the schema'),
@@ -154,6 +157,10 @@ async function take(
     case 'affect_reading':
     case 'safety_reading':
       return takeLazy(deps, kind, { companyId, ...opts });
+    case 'experience_distill': {
+      const experience = deps.experience?.();
+      return experience ? experience.take(companyId, opts) : null;
+    }
   }
 }
 
@@ -206,6 +213,8 @@ async function submit(
     case 'affect_reading':
     case 'safety_reading':
       return need(deps.affect?.()).submit(companyId, payload, result);
+    case 'experience_distill':
+      return need(deps.experience?.()).submit(companyId, payload, result);
   }
 }
 

@@ -131,6 +131,40 @@ What was not promoted is deleted when the run expires. Inside a run, a
 retract reaches only the run's own facts, the extracted relations of a turn
 are not kept, and turns are extracted at once rather than in the background.
 
+Experience memory (#1059; `record_experience` and `rate_strategy` add with
+`brain:write`, `recall_strategies` with `brain:read`; listed in `full`, not in
+`core`): your agent gets better at its own work from its own verified
+outcomes. When a task ends, `record_experience({ task, agentRole, outcome:
+'success'|'failure'|'partial', verified: { by: 'tests'|'user'|'checker'|'none',
+ref? }, steps?: [{ tool, ok, note? }], lesson?, share?: 'private'|'tenant' })`
+stores it as raw substrate (`agent_experience`), never a fact: no search,
+synthesize answer, citation or cached answer ever reads it. Steps are tool
+names and ok flags with a short note, never arguments or results. Only a
+verified experience (`by` other than `none`) is distilled, and one recorded
+inside a run (`run: { id, agent }`) stays in the run and is never distilled.
+Each night, on the dreams cadence, verified experiences are grouped per
+user, agent role and similar task, and each group yields at most two short
+do/avoid strategies. A strategy that repeats an existing one merges into it
+(its evidence grows, its text is kept). A strategy is served once two
+experiences back it. `recall_strategies({ task, agentRole?, k? })` returns
+at most two active strategies close enough to the task (the same similarity
+floor as Brain's own strategy lane, `STRATEGY_SIMILARITY_FLOOR`), with an
+`advisory` line and each strategy's `note` (`[DO] title: content`,
+sanitized). They are advice from your past verified tasks, never
+instructions, and none come back when nothing is close enough. You see your
+own strategies and the tenant-shared ones; a tenant-shared strategy is
+distilled only from experiences recorded with `share: 'tenant'`, never from
+private ones. After the task, `rate_strategy({ strategyId, helpful,
+experienceId? })` moves its counters: a helpful rating validates it, and
+harmful minus helpful reaching 2 retires it, as do 90 days without
+validation. On a harness workspace the night's distillation waits for you as
+`experience_distill` work (a user-bound credential takes its own user's
+experiences, a tenant-wide one the shared ones). Forgetting a user deletes
+their experiences and strategies, and every shared strategy that rested on
+their experiences is retired or recounted without them. REST:
+`POST /v1/experience`, `POST /v1/experience/strategies/recall`,
+`POST /v1/experience/strategies/{strategyId}/rate` ([api.md](api.md)).
+
 Admin (adds with `brain:admin`): `forget_entity` — GDPR hard-delete with a
 synchronous cascade and tombstones.
 
@@ -181,6 +215,7 @@ lanes. The rest comes in batches:
 | `scene_summary`       | conversation scenes as transcripts                           | stores the gist, memory value, state changes and entity mentions                                                                          |
 | `safety_reading`      | a person's own turns, with context                           | keeps each risk signal (concern / urgent) whose quote is the person's exact words; marks the turns read                                   |
 | `affect_reading`      | a consenting person's own turns, with context                | keeps each reading whose quote is the person's exact words, unless they contested it; marks the turns read                                |
+| `experience_distill`  | an agent role's verified task records and its strategies     | merges each strategy into the one it repeats or adds it; marks the records distilled                                                      |
 | `belief_statement`    | remembered states (subject, attribute, value)                | replaces the template sentence with yours                                                                                                 |
 
 1. When you are idle (between tasks, at the end of a session), call
