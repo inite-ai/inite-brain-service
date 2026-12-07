@@ -19,6 +19,18 @@
  * rather than by a planner model: every sub-question keeps the full
  * context the embedding and BM25 legs need.
  *
+ * EVENTS. A question about the time between two events names each as a
+ * clause, not a noun: "how many days passed between the day I started
+ * watering my herb garden and the day I harvested my first batch of
+ * fresh herbs", "how many days before the team meeting I was preparing
+ * for did I attend the workshop". Split as noun phrases these gave
+ * "herb garden" and "day" (or nothing), and the whole question reached
+ * only one of the two events — on three LongMemEval-S temporal
+ * questions (harness stand, 2026-12-07) both facts were in memory, each
+ * ranked first by its own clause, and the reader said "I don't know".
+ * Each event clause is its own facet, without the arithmetic frame
+ * ("how many days passed between") that matches neither.
+ *
  * ORDINAL. "the chorus in the second song", "my previous car", "the
  * latest price" ask for one member of a series by its place in time.
  * The answer is only readable when the series is shown together and in
@@ -245,6 +257,8 @@ function leftConjuncts(tokens: Token[], at: number): Array<{ from: number; to: n
  */
 export function queryFacets(query: string): string[] {
   const tokens = tokenize(query);
+  const events = eventFacets(query, tokens);
+  if (events.length >= 2) return events;
   for (let i = 1; i < tokens.length; i++) {
     const coord = coordinatorAt(tokens, i);
     if (!coord) continue;
@@ -263,6 +277,103 @@ export function queryFacets(query: string): string[] {
     if (distinct.length >= 2) return distinct.slice(0, MAX_FACETS);
   }
   return [];
+}
+
+/** Words after "how" that make it ask for a span of time: "how many days", "how long". */
+const SPAN_WORDS = new Set(['many', 'long', 'much']);
+/** An auxiliary that, followed by a subject pronoun, opens the second event: "… did I attend". */
+const EVENT_AUX = new Set(['did', 'had', 'was', 'were', 'do', 'does', 'have', 'has']);
+const SENTENCE_END = new Set(['?', '.', '!', ';']);
+
+/** A period after these is an abbreviation's, not a sentence's: "Mrs. Johnson". */
+const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'st', 'prof', 'jr', 'sr']);
+
+function endsSentence(tokens: Token[], j: number): boolean {
+  const t = tokens[j] as Token;
+  if (!SENTENCE_END.has(t.text)) return false;
+  return t.text !== '.' || !TITLES.has(tokens[j - 1]?.lower ?? '');
+}
+
+/** End (exclusive token index) of the sentence that holds token i. */
+function sentenceEnd(tokens: Token[], i: number): number {
+  let j = i;
+  while (j < tokens.length && !endsSentence(tokens, j)) j += 1;
+  return j;
+}
+
+function textOf(query: string, tokens: Token[], [from, to]: [number, number]): string {
+  if (to <= from) return '';
+  return query.slice((tokens[from] as Token).start, (tokens[to - 1] as Token).end).trim();
+}
+
+/**
+ * "between A and B" where B is a clause — a head noun its own subject
+ * pronoun follows ("the day I harvested …"), or a wh-word and a pronoun
+ * ("when I finished …"). The two events, or null.
+ */
+function betweenEvents(tokens: Token[], at: number): [number, number, number, number] | null {
+  let between = -1;
+  for (let i = at - 1; i >= 0; i--) {
+    const t = tokens[i] as Token;
+    if (endsSentence(tokens, i)) break;
+    if (t.lower === 'between') {
+      between = i;
+      break;
+    }
+  }
+  if (between < 0) return null;
+  const coord = coordinatorAt(tokens, at);
+  if (!coord || (tokens[at] as Token).lower !== 'and') return null;
+  // The right side is a clause: a pronoun subject within its first three words.
+  const head = tokens.slice(coord.to, coord.to + 4);
+  if (!head.some((t) => t.kind === 'word' && PRONOUNS.has(t.lower))) return null;
+  return [between + 1, coord.from, coord.to, sentenceEnd(tokens, coord.to)];
+}
+
+/**
+ * "how many days before A did I B" / "how long after A had I B": A runs
+ * from the relation word to the auxiliary that a subject pronoun
+ * follows; B from that pronoun to the sentence's end.
+ */
+function relationEvents(tokens: Token[]): [number, number, number, number] | null {
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if ((tokens[i] as Token).lower !== 'how' || !SPAN_WORDS.has((tokens[i + 1] as Token).lower)) {
+      continue;
+    }
+    for (let r = i + 2; r <= i + 5 && r < tokens.length; r++) {
+      const rel = (tokens[r] as Token).lower;
+      if (rel !== 'before' && rel !== 'after') continue;
+      for (let a = r + 2; a < tokens.length - 1; a++) {
+        const t = tokens[a] as Token;
+        if (endsSentence(tokens, a)) break;
+        const next = tokens[a + 1] as Token;
+        if (EVENT_AUX.has(t.lower) && next.kind === 'word' && PRONOUNS.has(next.lower)) {
+          // "the team meeting I was preparing for did I …": the first
+          // aux+pronoun after A's own clause is the one that opens B —
+          // A's inner "I was" has no aux BEFORE its pronoun.
+          return [r + 1, a, a + 1, sentenceEnd(tokens, a + 1)];
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The two event clauses of a question about the time between them
+ * (EVENTS above) — `[]` when it is not one.
+ */
+function eventFacets(query: string, tokens: Token[]): string[] {
+  let spans = relationEvents(tokens);
+  for (let i = 1; !spans && i < tokens.length; i++) {
+    if (tokens[i]?.lower === 'and') spans = betweenEvents(tokens, i);
+  }
+  if (!spans) return [];
+  const [aFrom, aTo, bFrom, bTo] = spans;
+  const facets = [textOf(query, tokens, [aFrom, aTo]), textOf(query, tokens, [bFrom, bTo])];
+  // One word is a noun, not an event: leave it to the noun-phrase split.
+  if (facets.some((f) => f.split(/\s+/).length < 2) || facets[0] === facets[1]) return [];
+  return facets;
 }
 
 const ORDINAL_RE =
