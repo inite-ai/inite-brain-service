@@ -253,6 +253,15 @@ export class StrategyMemoryService {
     return this.enabled;
   }
 
+  /**
+   * The serving similarity floor (STRATEGY_SIMILARITY_FLOOR, default 0.4):
+   * also the floor of the client lane's recall_strategies (#1059), so one
+   * knob sets what "relevant enough to serve" means for both lanes.
+   */
+  servingFloor(): number {
+    return this.similarityFloor;
+  }
+
   /** Read-side serving switch — gates retrieve() on top of the master. */
   isRetrievalEnabled(): boolean {
     return this.enabled && this.retrievalEnabled;

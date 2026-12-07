@@ -27,6 +27,7 @@ import { BeliefsModule } from '../beliefs/beliefs.module';
 import { ScenesModule } from '../scenes/scenes.module';
 import { MCP_TOOL_DEPS } from './tool-deps';
 import { RunsModule } from '../runs/runs.module';
+import { StrategyModule } from '../strategy/strategy.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { RunsModule } from '../runs/runs.module';
     BeliefsModule,
     ScenesModule,
     RunsModule,
+    StrategyModule,
   ],
   controllers: [McpController],
   providers: [

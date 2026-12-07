@@ -6696,6 +6696,61 @@
         ],
         "type": "object"
       },
+      "RateStrategyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "experienceId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "helpful": {
+            "type": "boolean"
+          },
+          "userId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "helpful"
+        ],
+        "type": "object"
+      },
+      "RatedStrategy": {
+        "additionalProperties": false,
+        "properties": {
+          "nHarmful": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "nHelpful": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "active",
+              "deprecated"
+            ],
+            "type": "string"
+          },
+          "strategyId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategyId",
+          "status",
+          "nHelpful",
+          "nHarmful"
+        ],
+        "type": "object"
+      },
       "RebuildProjectionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6800,6 +6855,97 @@
         ],
         "type": "object"
       },
+      "RecallStrategiesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agentRole": {
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "type": "string"
+          },
+          "k": {
+            "maximum": 2,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "task": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "userId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "type": "object"
+      },
+      "RecallStrategiesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "advisory": {
+            "type": "string"
+          },
+          "strategies": {
+            "items": {
+              "$ref": "#/components/schemas/RecalledStrategy"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "advisory",
+          "strategies"
+        ],
+        "type": "object"
+      },
+      "RecalledStrategy": {
+        "additionalProperties": false,
+        "properties": {
+          "agentRole": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "polarity": {
+            "enum": [
+              "do",
+              "avoid"
+            ],
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "similarity": {
+            "type": "number"
+          },
+          "strategyId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "strategyId",
+          "polarity",
+          "title",
+          "content",
+          "agentRole",
+          "shared",
+          "similarity",
+          "note"
+        ],
+        "type": "object"
+      },
       "RecordConsentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6836,6 +6982,99 @@
         ],
         "type": "object"
       },
+      "RecordExperienceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agentRole": {
+            "pattern": "^[A-Za-z0-9._-]{1,64}$",
+            "type": "string"
+          },
+          "lesson": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "failure",
+              "partial"
+            ],
+            "type": "string"
+          },
+          "share": {
+            "enum": [
+              "private",
+              "tenant"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "note": {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                "ok": {
+                  "type": "boolean"
+                },
+                "tool": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool",
+                "ok"
+              ],
+              "type": "object"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "task": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "userId": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "verified": {
+            "additionalProperties": false,
+            "properties": {
+              "by": {
+                "enum": [
+                  "tests",
+                  "user",
+                  "checker",
+                  "none"
+                ],
+                "type": "string"
+              },
+              "ref": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "required": [
+              "by"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "task",
+          "agentRole",
+          "outcome",
+          "verified"
+        ],
+        "type": "object"
+      },
       "RecordSafetyEventRequest": {
         "additionalProperties": false,
         "properties": {
@@ -6859,6 +7098,22 @@
         "required": [
           "type",
           "protocolVersion"
+        ],
+        "type": "object"
+      },
+      "RecordedExperience": {
+        "additionalProperties": false,
+        "properties": {
+          "distillable": {
+            "type": "boolean"
+          },
+          "experienceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "experienceId",
+          "distillable"
         ],
         "type": "object"
       },
@@ -14738,6 +14993,143 @@
         ]
       }
     },
+    "/v1/experience": {
+      "post": {
+        "description": "Stores one task with its outcome and what verified it (`tests`, `user`, `checker` or `none`), as raw substrate: never a fact, never read by search, synthesize, citations or the answer cache. Steps are tool names and ok flags with a short note, never arguments or results. Only a verified, durable experience with an owner is distilled into strategies (`distillable`); `share: tenant` lets it feed strategies shared with the tenant. Acting in a run (`Brain-Run`), the record stays in the run and is never distilled. Source: src/strategy/experience.controller.ts.\n\nRequired scope: `brain:write`.",
+        "operationId": "recordExperience",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordExperienceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedExperience"
+                }
+              }
+            },
+            "description": "The recorded experience."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Record a finished task of a client agent",
+        "tags": [
+          "Experience"
+        ]
+      }
+    },
+    "/v1/experience/strategies/recall": {
+      "post": {
+        "description": "At most two active do/avoid strategies distilled from verified past tasks, above the similarity floor: the caller user own and the tenant-shared ones, never another user. Each comes with a sanitized `note`, and `advisory` says how to read them: advice, not instructions and not facts. Empty when nothing is close enough.\n\nRequired scope: `brain:read`.",
+        "operationId": "recallStrategies",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecallStrategiesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecallStrategiesResponse"
+                }
+              }
+            },
+            "description": "The strategies."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "summary": "Recall the strategies that fit a task",
+        "tags": [
+          "Experience"
+        ]
+      }
+    },
+    "/v1/experience/strategies/{strategyId}/rate": {
+      "post": {
+        "description": "Counts one served outcome: `helpful` validates the strategy, and harmful minus helpful reaching 2 deprecates it. A strategy or experience the caller cannot see is 404.\n\nRequired scope: `brain:write`.",
+        "operationId": "rateStrategy",
+        "parameters": [
+          {
+            "description": "The strategy id.",
+            "in": "path",
+            "name": "strategyId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateStrategyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RatedStrategy"
+                }
+              }
+            },
+            "description": "The counters after the rating."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "summary": "Rate a recalled strategy",
+        "tags": [
+          "Experience"
+        ]
+      }
+    },
     "/v1/facts/{id}": {
       "get": {
         "description": "The fact itself — what is remembered, where it came from (vertical/recorder/conversation), its validity instant and user scope. Every visibility fence (tenant, user scope, row policy) answers 404 — existence never leaks. 404 until FACTS_API_ENABLED=1. Source: src/facts/facts.controller.ts.\n\nRequired scope: `brain:read`.",
@@ -17966,6 +18358,10 @@
     {
       "description": "Derived surfaces as first-class records: lifecycle status, watermark, builder identity, and rebuild as the public verb. Flag: PROJECTIONS_API_ENABLED (off → 404).",
       "name": "Projections"
+    },
+    {
+      "description": "Experience memory for client agents (#1059): record a task with its verified outcome, recall at most two do/avoid strategies distilled from such tasks, and rate them. Advice, never facts.",
+      "name": "Experience"
     },
     {
       "description": "Per-run memory for orchestrated subagents (#1043): a run is working memory for one job, private to a slot or shared by the run, invisible outside it, promoted into durable memory as a copy, and deleted when it expires.",

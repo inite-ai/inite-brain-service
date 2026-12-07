@@ -50,6 +50,7 @@ export interface McpServiceStubs {
   conversation?: unknown;
   runs?: unknown;
   runPromotion?: unknown;
+  experience?: unknown;
   policyGate?: unknown;
   packToolsReader?: unknown;
   packToolProxy?: unknown;
@@ -89,7 +90,7 @@ export function mcpServiceWith(s: McpServiceStubs = {}): McpService {
       new WriteRecordDeps(
         req(s.feedback),
         req(s.conversation),
-        new RunDeps(req(s.runs), req(s.runPromotion)),
+        new RunDeps(req(s.runs), req(s.runPromotion), req(s.experience)),
       ),
     ),
     new HarnessWorkDeps(opt(s.extractionWork), opt(s.factResolution), opt(s.predicateWork)),

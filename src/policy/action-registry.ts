@@ -78,6 +78,10 @@ export const ACTIONS: Record<string, ActionSpec> = {
   end_run: { kind: 'write', family: 'mcp_write', title: 'End a run' },
   promote_finding: { kind: 'write', family: 'mcp_write', title: 'Promote run findings' },
   list_run_findings: { kind: 'read', family: 'mcp_read', title: 'List run findings' },
+  // Experience memory for client agents (#1059); REST shares these names.
+  record_experience: { kind: 'write', family: 'mcp_write', title: 'Record an experience' },
+  recall_strategies: { kind: 'read', family: 'mcp_read', title: 'Recall strategies' },
+  rate_strategy: { kind: 'write', family: 'mcp_write', title: 'Rate a strategy' },
   record_feedback: { kind: 'write', family: 'mcp_write', title: 'Record retrieval feedback' },
   // Harness extraction (#819): the connected agent reads pending documents.
   take_memory_work: { kind: 'write', family: 'mcp_write', title: 'Take memory work' },

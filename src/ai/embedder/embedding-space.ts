@@ -227,6 +227,7 @@ export function spaceStamp(source: EmbeddingSpaceSource): { embeddingSpaceId: st
  */
 export const VECTOR_COLUMNS = [
   { table: 'agent_experience', field: 'taskEmbedding' },
+  { table: 'client_strategy', field: 'embedding' },
   { table: 'community_node', field: 'summaryEmbedding' },
   { table: 'derived_representation', field: 'embedding' },
   { table: 'episode', field: 'embedding' },

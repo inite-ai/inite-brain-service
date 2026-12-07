@@ -11,7 +11,15 @@ import {
   type QueryHandle,
 } from '../documents/document-purge.util';
 import { recordUserTombstone } from '../common/user-tombstone';
-import { experienceOwnerCondition } from '../auth/experience-scope';
+import { experienceOwnerCondition, sharedStrategiesCiting } from '../auth/experience-scope';
+import { planSharedStrategyForget, type ForgetPlan } from '../strategy/client-strategy';
+
+/** A tenant-shared client strategy as the forget recompute reads it. */
+interface CitingRow {
+  id: unknown;
+  sourceExperienceIds?: unknown[] | null;
+  textExperienceIds?: unknown[] | null;
+}
 
 /**
  * UserForgetService — GDPR erasure for a per-user memory scope
@@ -91,8 +99,10 @@ export interface UserForgetResult {
    */
   deadLettersDeleted: number;
   /**
-   * Experience memory (0205, #1059): the user's agent_experience rows and
-   * every strategy_memory row stamped with them (their client strategies).
+   * Experience memory (0205/0206, #1059): the user's agent_experience rows,
+   * every strategy_memory row stamped with them, their client_strategy rows,
+   * and the tenant-shared client strategies retired because they rested on
+   * the user's experiences.
    */
   experienceRowsDeleted: number;
 }
@@ -581,9 +591,63 @@ export class UserForgetService {
        SELECT VALUE id FROM strategy_memory WHERE ${own};`,
       { u: userId },
     );
+    const clientRows = await this.eraseClientStrategies(db, {
+      userId,
+      experienceIds: experiences ?? [],
+    });
     const ids = [...(experiences ?? []), ...(strategies ?? [])];
     if (ids.length > 0) await db.query(`DELETE $ids`, { ids });
-    return ids.length;
+    return ids.length + clientRows;
+  }
+
+  /**
+   * Client strategies (0206, #1059 N+1; maintainer decision 2). The user's
+   * own client_strategy rows go. Every tenant-shared strategy that cites
+   * one of the user's experiences is recomputed without them
+   * (planSharedStrategyForget): retired (deleted) when its text was written
+   * from any of their experiences or no supporter remains,
+   * otherwise their ids are dropped and nSupport recounted. Nothing of the
+   * forgotten user survives in a strategy. Ids first, then by id: the 3.2.4
+   * planner rule this cascade keeps everywhere. Returns the rows deleted.
+   */
+  private async eraseClientStrategies(
+    db: QueryHandle,
+    args: { userId: string; experienceIds: unknown[] },
+  ): Promise<number> {
+    const own = experienceOwnerCondition('u');
+    const [owned] = await db.query<[unknown[]]>(
+      `SELECT VALUE id FROM client_strategy WHERE ${own}`,
+      { u: args.userId },
+    );
+    let plan: ForgetPlan = { retire: [], recount: [] };
+    if (args.experienceIds.length > 0) {
+      const [citing] = await db.query<[CitingRow[]]>(
+        `SELECT id, sourceExperienceIds, textExperienceIds FROM client_strategy
+          WHERE ${sharedStrategiesCiting('xs')}`,
+        { xs: args.experienceIds },
+      );
+      plan = planSharedStrategyForget(
+        (citing ?? []).map((r) => ({
+          id: String(r.id),
+          sourceExperienceIds: (r.sourceExperienceIds ?? []).map(String),
+          textExperienceIds: (r.textExperienceIds ?? []).map(String),
+        })),
+        args.experienceIds.map(String),
+      );
+    }
+    for (const r of plan.recount) {
+      await db.query(
+        `UPDATE $id SET sourceExperienceIds = $keep, nSupport = $n, updatedAt = time::now()`,
+        {
+          id: new StringRecordId(r.id),
+          keep: r.sourceExperienceIds.map((x) => new StringRecordId(x)),
+          n: r.nSupport,
+        },
+      );
+    }
+    const gone = [...(owned ?? []), ...plan.retire.map((id) => new StringRecordId(id))];
+    if (gone.length > 0) await db.query(`DELETE $ids`, { ids: gone });
+    return gone.length;
   }
 
   /**

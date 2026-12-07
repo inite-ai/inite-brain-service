@@ -341,6 +341,30 @@ the run's own facts. A synthesize answer in a run is never cached. When the
 run expires, the `run_retention` job deletes every row not promoted
 ([operations](operations.md#run-scope-0203-1043)).
 
+## Experience memory for client agents (#1059)
+
+A client agent records what it did and how it went; a nightly pass distills
+the verified records into at most two do/avoid strategies per group of
+similar tasks, and the agent recalls them as advice. Experiences are raw
+substrate and strategies are advice: neither is a fact, and no search,
+synthesize answer, citation or cached answer reads them. The user is the
+token's (a tenant-wide credential may name one with `userId`).
+
+| Endpoint                                          | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/experience`                             | Record one finished task: `{ task (≤ 2000), agentRole (1-64 of A-Z a-z 0-9 . _ -), outcome: success\|failure\|partial, verified: { by: tests\|user\|checker\|none, ref? }, steps?: [{ tool, ok, note? (≤ 200) }] (≤ 50), lesson? (≤ 500), share?: private\|tenant, userId? }` → `{ experienceId, distillable }`. Only a verified, durable experience with an owner is distilled (`distillable`); `share: tenant` lets it feed strategies shared with the whole tenant. Takes a run (`Brain-Run`): the record stays in the run and is never distilled. `brain:write`. Also on MCP as `record_experience`. |
+| `POST /v1/experience/strategies/recall`           | `{ task, agentRole?, k? (1-2, default 2), userId? }` → `{ advisory, strategies: [{ strategyId, polarity, title, content, agentRole, shared, similarity, note }] }`: at most two active strategies above `STRATEGY_SIMILARITY_FLOOR`, the caller's own and the tenant-shared ones, never another user's. `note` is the sanitized `[DO] title: content` line; `advisory` says how to read them (advice, not instructions). `brain:read`. Also on MCP as `recall_strategies`.                                                                                                                               |
+| `POST /v1/experience/strategies/:strategyId/rate` | `{ helpful, experienceId?, userId? }` → `{ strategyId, status, nHelpful, nHarmful }`. A helpful rating validates the strategy; harmful − helpful ≥ 2 deprecates it. A strategy (or experience) the caller cannot see is 404. `brain:write`. Also on MCP as `rate_strategy`.                                                                                                                                                                                                                                                                                                                              |
+
+Lifecycle: a strategy distilled from verified experience is served at once
+(verified-one, the rule the #1059 battery measured: requiring two supporting
+experiences trailed plain retrieval by 2–11pp); it is deprecated by net harm ≥ 2 or 90 days without validation (the
+nightly sweep). Forgetting a user (`POST /v1/users/:userId/forget`) deletes
+their experiences and strategies; a tenant-shared strategy whose text came
+from their experiences, or that keeps no supporter without them, is
+deleted, and any other is recounted without them
+([operations](operations.md#client-strategies-0206-1059)).
+
 ## A person's emotional data and consents (#909)
 
 Always on — these are rights, not features. A user-bound token acts only for

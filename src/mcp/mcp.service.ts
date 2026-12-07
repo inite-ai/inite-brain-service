@@ -37,6 +37,8 @@ import { registerHarnessWorkTools } from './harness-work-tools';
 import { registerCaptureTools } from './capture-tools';
 import { applyRunContext } from './run-context';
 import { registerRunReadTools, registerRunWriteTools } from './run-tools';
+import { registerExperienceReadTools, registerExperienceWriteTools } from './experience-tools';
+import { ClientStrategyDistillService } from '../strategy/client-strategy-distill.service';
 import { MediaReadingWorkService } from '../evidence/media-reading-work.service';
 import { registerMediaReadTools, registerMediaWriteTools, type MediaToolDeps } from './media-tools';
 import { EvidenceUploadService } from '../evidence/evidence-upload.service';
@@ -177,6 +179,11 @@ export class McpService {
       deps: { conversation: capture.record.conversation, metrics: this.gates.metrics },
     });
     registerRunWriteTools({ server, companyId, actorKeyHash, actorId, deps: capture.record.runs });
+    registerExperienceWriteTools({
+      server,
+      companyId,
+      deps: { experience: capture.record.runs.experience },
+    });
     registerCodeMemoryWriteTools({
       server,
       companyId,
@@ -195,6 +202,7 @@ export class McpService {
         beliefs: () => this.adminWork(BeliefStatementWorkService),
         media: () => this.adminWork(MediaReadingWorkService),
         affect: () => this.adminWork(AffectReadingWorkService),
+        experience: () => this.adminWork(ClientStrategyDistillService),
       },
     });
   }
@@ -802,6 +810,11 @@ export class McpService {
       actorKeyHash,
       actorId,
       deps: this.write.capture.record.runs,
+    });
+    registerExperienceReadTools({
+      server,
+      companyId,
+      deps: { experience: this.write.capture.record.runs.experience },
     });
     registerProceduralReadTools(server, companyId, {
       procedural: knowledge.procedural,

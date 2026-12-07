@@ -137,7 +137,10 @@ describe('MCP tool profiles over HTTP', () => {
     // tools (~540) and a bare `run` argument on six tools (~40 each,
     // ~240), published without their regexes: ~10 070, so the ceiling
     // moved by that much. Core is unchanged.
-    expect(full).toBeLessThan(10_300);
+    // Experience memory (#1059, listed in full and not in core): three
+    // tools, ~580, published as bare shapes, so the ceiling moved by that
+    // much. Core is unchanged.
+    expect(full).toBeLessThan(10_900);
     expect(core).toBeLessThan(2_600);
   });
 

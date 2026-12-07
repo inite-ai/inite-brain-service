@@ -59,6 +59,10 @@ const PLATFORM_OPERATIONS: Array<[string, string]> = [
   ['/v1/runs/{runId}/close', 'post'],
   ['/v1/runs/{runId}/promote', 'post'],
   ['/v1/runs/{runId}/findings', 'get'],
+  // Experience memory for client agents (#1059): record, recall, rate.
+  ['/v1/experience', 'post'],
+  ['/v1/experience/strategies/recall', 'post'],
+  ['/v1/experience/strategies/{strategyId}/rate', 'post'],
   ['/v1/admin/registry/packs/{packId}/pricing', 'put'],
   ['/v1/admin/registry/packs/{packId}/pricing', 'delete'],
   ['/v1/admin/registry/packs/{packId}/feature', 'post'],

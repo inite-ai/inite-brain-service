@@ -88,6 +88,8 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
     for (const t of READ_BASELINE) expect(names).toContain(t);
     // #1043: a run's findings, for its owner — a read, listed beside the baseline.
     expect(names).toContain('list_run_findings');
+    // #1059: a client agent's strategies, recalled as advice — a read.
+    expect(names).toContain('recall_strategies');
     // Only for a key that may read media (brain:read_media).
     expect(names).not.toContain('read_media');
     expect(toolNames(await buildWithScopes(['brain:read', 'brain:read_media']))).toContain(
@@ -109,6 +111,8 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
     expect(names).not.toContain('start_run');
     expect(names).not.toContain('end_run');
     expect(names).not.toContain('promote_finding');
+    expect(names).not.toContain('record_experience');
+    expect(names).not.toContain('rate_strategy');
   });
 
   it('registers mutation tools when brain:write is present', async () => {
@@ -124,6 +128,8 @@ describe('McpService.buildServer — scope-gated tool surface', () => {
     expect(names).toContain('start_run');
     expect(names).toContain('end_run');
     expect(names).toContain('promote_finding');
+    expect(names).toContain('record_experience');
+    expect(names).toContain('rate_strategy');
   });
 
   it('does NOT register forget_entity without brain:admin (even with write)', async () => {

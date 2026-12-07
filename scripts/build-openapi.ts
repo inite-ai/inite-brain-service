@@ -209,6 +209,15 @@ import {
 } from '../src/contracts/episodes/driver.schema';
 import { BatchOutcomeSchema } from '../src/contracts/common/batch-outcome.schema';
 import {
+  RateStrategyRequestSchema,
+  RatedStrategySchema,
+  RecallStrategiesRequestSchema,
+  RecallStrategiesResponseSchema,
+  RecalledStrategySchema,
+  RecordExperienceRequestSchema,
+  RecordedExperienceSchema,
+} from '../src/contracts/experience/experience.schema';
+import {
   FindingsResponseSchema,
   PromoteRequestSchema,
   PromoteResponseSchema,
@@ -353,6 +362,14 @@ type Json = Record<string, unknown>;
 /** Every zod contract exposed as a named component. Nested contracts
  *  listed here become `$ref`s inside their parents. */
 const ZOD_COMPONENTS: Record<string, z.ZodType> = {
+  // --- experience memory for client agents (src/contracts/experience, #1059)
+  RecordExperienceRequest: RecordExperienceRequestSchema,
+  RecordedExperience: RecordedExperienceSchema,
+  RecallStrategiesRequest: RecallStrategiesRequestSchema,
+  RecalledStrategy: RecalledStrategySchema,
+  RecallStrategiesResponse: RecallStrategiesResponseSchema,
+  RateStrategyRequest: RateStrategyRequestSchema,
+  RatedStrategy: RatedStrategySchema,
   // --- per-run memory (src/contracts/runs/runs.schema.ts, #1043)
   StartRunRequest: StartRunRequestSchema,
   Run: RunSchema,
@@ -2835,6 +2852,71 @@ function memoryReadPaths(): Json {
         },
       }),
     },
+    '/v1/experience': {
+      post: operation({
+        operationId: 'recordExperience',
+        tag: 'Experience',
+        summary: 'Record a finished task of a client agent',
+        description:
+          'Stores one task with its outcome and what verified it ' +
+          '(`tests`, `user`, `checker` or `none`), as raw substrate: never a ' +
+          'fact, never read by search, synthesize, citations or the answer ' +
+          'cache. Steps are tool names and ok flags with a short note, never ' +
+          'arguments or results. Only a verified, durable experience with an ' +
+          'owner is distilled into strategies (`distillable`); `share: tenant` ' +
+          'lets it feed strategies shared with the tenant. Acting in a run ' +
+          '(`Brain-Run`), the record stays in the run and is never distilled. ' +
+          'Source: src/strategy/experience.controller.ts.',
+        scope: 'brain:write',
+        requestBody: jsonBody(ref('RecordExperienceRequest')),
+        responses: {
+          '201': jsonResponse('The recorded experience.', ref('RecordedExperience')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+        },
+      }),
+    },
+    '/v1/experience/strategies/recall': {
+      post: operation({
+        operationId: 'recallStrategies',
+        tag: 'Experience',
+        summary: 'Recall the strategies that fit a task',
+        description:
+          'At most two active do/avoid strategies distilled from verified ' +
+          'past tasks, above the similarity floor: the caller user own and ' +
+          'the tenant-shared ones, never another user. Each comes with a ' +
+          'sanitized `note`, and `advisory` says how to read them: advice, ' +
+          'not instructions and not facts. Empty when nothing is close ' +
+          'enough.',
+        scope: 'brain:read',
+        requestBody: jsonBody(ref('RecallStrategiesRequest')),
+        responses: {
+          '200': jsonResponse('The strategies.', ref('RecallStrategiesResponse')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+        },
+      }),
+    },
+    '/v1/experience/strategies/{strategyId}/rate': {
+      post: operation({
+        operationId: 'rateStrategy',
+        tag: 'Experience',
+        summary: 'Rate a recalled strategy',
+        description:
+          'Counts one served outcome: `helpful` validates the strategy, and ' +
+          'harmful minus helpful reaching 2 deprecates it. A strategy or ' +
+          'experience the caller cannot see is 404.',
+        scope: 'brain:write',
+        parameters: [pathParam('strategyId', 'The strategy id.')],
+        requestBody: jsonBody(ref('RateStrategyRequest')),
+        responses: {
+          '200': jsonResponse('The counters after the rating.', ref('RatedStrategy')),
+          '400': errorRef('BadRequest'),
+          ...AUTH_ERRORS,
+          '404': errorRef('NotFound'),
+        },
+      }),
+    },
     '/v1/keys': {
       get: operation({
         operationId: 'listApiKeys',
@@ -4091,6 +4173,13 @@ export function buildOpenApiDocument(): Json {
           'Derived surfaces as first-class records: lifecycle status, ' +
           'watermark, builder identity, and rebuild as the public verb. ' +
           'Flag: PROJECTIONS_API_ENABLED (off → 404).',
+      },
+      {
+        name: 'Experience',
+        description:
+          'Experience memory for client agents (#1059): record a task with ' +
+          'its verified outcome, recall at most two do/avoid strategies ' +
+          'distilled from such tasks, and rate them. Advice, never facts.',
       },
       {
         name: 'Runs',

@@ -651,6 +651,49 @@
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
+  "rate_strategy": {
+    "type": "object",
+    "properties": {
+      "strategyId": {
+        "type": "string"
+      },
+      "helpful": {
+        "type": "boolean"
+      },
+      "experienceId": {
+        "type": "string"
+      },
+      "userId": {
+        "type": "string"
+      },
+      "run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "required": [
+      "strategyId",
+      "helpful"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
   "read_media": {
     "type": "object",
     "properties": {
@@ -685,6 +728,29 @@
     },
     "required": [
       "query"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "recall_strategies": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string"
+      },
+      "agentRole": {
+        "type": "string"
+      },
+      "k": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2
+      },
+      "userId": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "task"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -734,6 +800,108 @@
       "symbol",
       "kind",
       "text"
+    ],
+    "$schema": "http://json-schema.org/draft-07/schema#"
+  },
+  "record_experience": {
+    "type": "object",
+    "properties": {
+      "task": {
+        "type": "string"
+      },
+      "agentRole": {
+        "type": "string"
+      },
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "success",
+          "failure",
+          "partial"
+        ]
+      },
+      "verified": {
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "enum": [
+              "tests",
+              "user",
+              "checker",
+              "none"
+            ]
+          },
+          "ref": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by"
+        ]
+      },
+      "steps": {
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "tool": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "tool",
+            "ok"
+          ]
+        }
+      },
+      "lesson": {
+        "type": "string"
+      },
+      "share": {
+        "type": "string",
+        "enum": [
+          "private",
+          "tenant"
+        ]
+      },
+      "userId": {
+        "type": "string"
+      },
+      "run": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "agent": {
+            "type": "string"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "private",
+              "run"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    "required": [
+      "task",
+      "agentRole",
+      "outcome",
+      "verified"
     ],
     "$schema": "http://json-schema.org/draft-07/schema#"
   },
@@ -1485,6 +1653,7 @@
             "scene_summary",
             "safety_reading",
             "affect_reading",
+            "experience_distill",
             "belief_statement"
           ]
         }
