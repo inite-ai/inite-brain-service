@@ -136,4 +136,11 @@ export const SynthesizeResponseSchema = z.object({
   degraded: z.array(z.enum(SYNTHESIS_DEGRADATIONS)).optional(),
   /** Why, and what to do about it (BYOK or harness mode). Present with `degraded`. */
   notice: ServerModelsNoticeSchema.optional(),
+  /**
+   * Present when no answer was generated (harness mode, a spent budget, a
+   * provider refusal): the context the server's generator would have read
+   * — the fact lines and the transcript, insight, belief, scene and date
+   * lanes — for the caller's own model to answer from.
+   */
+  evidence: z.string().optional(),
 });

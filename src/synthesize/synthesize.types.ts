@@ -174,6 +174,12 @@ export interface SynthesizeResult {
   degraded?: SynthesisDegradation[];
   /** #945: the server-models notice, present with `degraded`. */
   notice?: ServerModelsNotice;
+  /**
+   * When no answer was generated here (harness mode, a spent budget, a
+   * provider refusal): the context the generator would have read, for the
+   * caller's own model to answer from (generator-prompt.ts readerEvidence).
+   */
+  evidence?: string;
 }
 
 /** The generator call's parsed output (strict-JSON schema shape). */

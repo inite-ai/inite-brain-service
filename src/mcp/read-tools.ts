@@ -363,11 +363,12 @@ function registerSynthesizeTool({
           : synthesizeView(
               found,
               found.answer === null
-                ? await focusOf(
-                    { deps, companyId, scopes, query: args.query, userId: args.userId },
-                    found,
-                    ANSWER_MORE,
-                  )
+                ? (found.evidence ??
+                    (await focusOf(
+                      { deps, companyId, scopes, query: args.query, userId: args.userId },
+                      found,
+                      ANSWER_MORE,
+                    )))
                 : undefined,
             );
       return {

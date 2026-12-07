@@ -121,6 +121,7 @@ export type { GeneratorOutput, SynthesisReason, SynthesizeResult } from './synth
 import type { GeneratorOutput, SynthesizeResult } from './synthesize.types';
 import type { Asker } from './asker';
 import { generatorFailureResult } from './model-unavailable';
+import { readerEvidence } from './generator-prompt';
 
 /**
  * SynthesizeService — orchestrates the corrective-RAG flow:
@@ -852,33 +853,35 @@ export class SynthesizeService {
       }
   > {
     const { profile } = args;
+    // Round 1 exposes the V13 refine affordance (allowRefine).
+    const request = buildGeneratorArgs(args, {
+      results: args.results,
+      promptFactLines: args.promptFactLines,
+      dateMathLines: args.dateMathLines,
+      allowRefine: profile.searchLoop,
+    });
     let generated: GeneratorOutput;
     try {
       generated = await withSpan(
         'synthesize.generate',
-        () =>
-          this.limiter.run(() =>
-            this.callGenerator(
-              // Round 1 exposes the V13 refine affordance (allowRefine).
-              buildGeneratorArgs(args, {
-                results: args.results,
-                promptFactLines: args.promptFactLines,
-                dateMathLines: args.dateMathLines,
-                allowRefine: profile.searchLoop,
-              }),
-            ),
-          ),
+        () => this.limiter.run(() => this.callGenerator(request)),
         { 'synthesize.facts': args.factIndex.size },
       );
     } catch (err) {
       // Harness mode, a spent tenant budget, a provider refusal (#945):
-      // no answer is generated here — the evidence is what the caller
-      // answers from (generatorFailureResult).
+      // no answer is generated here. The caller answers from the evidence
+      // the generator would have read (generatorFailureResult).
       const decisionLog = args.explain ? buildDecisionLog(args.results, new Set()) : undefined;
       return {
         failed: generatorFailureResult(
           { metrics: this.metrics, logger: this.logger },
-          { err, guardrails: args.guardrails, results: args.results, decisionLog },
+          {
+            err,
+            guardrails: args.guardrails,
+            results: args.results,
+            decisionLog,
+            evidence: readerEvidence(request),
+          },
         ),
       };
     }

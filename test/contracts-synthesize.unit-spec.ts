@@ -101,6 +101,7 @@ const fullResponse: Required<SynthesizeResult> = {
   cached: false,
   degraded: ['verifier'],
   notice: SERVER_MODELS_NOTICE,
+  evidence: 'Retrieved facts:',
 };
 
 describe('synthesize wire contracts', () => {
