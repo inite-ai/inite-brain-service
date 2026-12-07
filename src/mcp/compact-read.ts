@@ -2,10 +2,7 @@ import type { SearchHit } from '../search/search.types';
 import type { EntityProfile, TimelineEvent } from '../entities/entities.service';
 import { isoString } from '../common/surreal-date';
 import type { LinkedSourceResult } from '../contracts/search/search.schema';
-import { adaptiveK } from '../search/internals/adaptive-k';
 import { hasOrdinalCue } from '../search/internals/query-structure';
-
-export { adaptiveK };
 
 /** What SearchService.search returns, as compact reads it. */
 interface SearchOut {
@@ -151,13 +148,14 @@ export function compactTimeline(out: { entityId: string; events: TimelineEvent[]
  * raw turns cost). The focus view keeps what the question is about and
  * spends on it the cheapest faithful form:
  *
- *  - SELECT: Adaptive-k (Taguchi et al., EMNLP 2025): sort the facts
- *    by relevance, cut at the largest drop between neighbours within the
- *    top 90%, keep `buffer` more. Relevance is the cross-encoder's
- *    probability that the fact answers the query (SEARCH_FACT_RERANK);
- *    facts it did not score rank below every scored one, and with no
- *    scores at all the fused retrieval score stands in. No fixed count,
- *    no threshold: the answer's own score distribution decides its size.
+ *  - SELECT: every fact the search returned (its fact budget bounds
+ *    the view). A largest-drop cut (Adaptive-k) used to keep the one or
+ *    two facts worded like the question; on LongMemEval-S (harness mode,
+ *    28 questions, official judge) a reader scored 17/28 from that view
+ *    and 21/28 from every retrieved fact laid out by day.
+ *  - ORDER: by date, one heading per day, the way every 90+ memory on
+ *    LongMemEval-S hands evidence over: counting, ordering, the latest
+ *    value and "how long ago" are read off a timeline, not a ranking.
  *  - SPEND: facts grouped by the turn they were read from; a group is
  *    shown as its facts or as that turn quoted, whichever costs fewer
  *    tokens. So the evidence never costs more than the raw it came from,
@@ -188,8 +186,6 @@ export interface FocusBelief {
 }
 
 export interface FocusOptions {
-  /** Adaptive-k's B: facts kept past the largest drop. */
-  buffer?: number;
   topRelations?: boolean;
   /**
    * The question. An ordinal one ("the second song", hasOrdinalCue)
@@ -199,8 +195,6 @@ export interface FocusOptions {
   query?: string;
 }
 
-/** Adaptive-k's buffer B, chosen on the accuracy/token curve (see the PR). */
-const ADAPTIVE_K_BUFFER = 1;
 export const QUOTE_MAX_CHARS = 400;
 /** Linked-source answers (W7) shown per source, and the excerpt kept of each. */
 const LINKED_HITS = 3;
@@ -217,11 +211,12 @@ export function focusSelect(
   const all: Kept[] = out.results.flatMap((hit) => hit.facts.map((fact) => ({ hit, fact })));
   const ranked = rankUnits(rankByRelevance(all), beliefs);
   if (ranked.length === 0) return { kept: [], beliefs: [], order: [], omitted: 0 };
-  const k = adaptiveK(
-    ranked.map((r) => r.relevance),
-    opts.buffer ?? ADAPTIVE_K_BUFFER,
-  );
-  const cut = ranked.slice(0, k).map((r) => r.unit);
+  // Every retrieved fact stays: the search's own fact budget bounds the
+  // view. The largest-drop cut (Adaptive-k) kept the one or two facts
+  // that matched the question's wording, which starves exactly the
+  // questions memory exists for — counting across sessions, ordering,
+  // updates, preferences — whose items share no wording with each other.
+  const cut = ranked.map((r) => r.unit);
   // A dispute is shown whole: the other side of a kept competing value
   // stays whatever it scored, or the cut would settle the conflict the
   // memory deliberately left open. A facet's best fact (search
@@ -361,7 +356,7 @@ export function renderFocus(p: {
     return degraded ?? 'No facts in memory match this question.';
   }
   const pos = new Map(order.map((u, i) => [u, i] as const));
-  const lines = [
+  const evidence = [
     ...evidenceLines(kept, {
       sources: p.sources,
       tokens: p.tokens,
@@ -370,17 +365,40 @@ export function renderFocus(p: {
     }),
     ...beliefs.map((b) => ({
       pos: pos.get(b) ?? 0,
+      day: undefined as string | undefined,
       line: `${b.statement}${b.since ? ` (since ${b.since})` : ''}`,
     })),
-  ]
-    .sort((a, b) => a.pos - b.pos)
-    .map((l) => l.line);
+  ];
+  const lines = byDay(evidence);
   const links = connectingLinks(kept, p.opts?.topRelations ?? true);
   if (links.length > 0) lines.push(`links: ${links.join('; ')}`);
   lines.push(...linked);
   if (omitted > 0) lines.push(`(+${omitted} more: ${p.more ?? 'detail "compact"'})`);
   if (degraded) lines.push(degraded);
   return lines.join('\n');
+}
+
+/**
+ * The evidence as a timeline: undated lines (beliefs, facts with no
+ * start) first in rank order, then one `### YYYY-MM-DD` heading per day,
+ * oldest first, each day's lines in rank order. A single day, or none,
+ * needs no headings: the dates already sit on the lines.
+ */
+function byDay(lines: Array<{ pos: number; day?: string | undefined; line: string }>): string[] {
+  const undated = lines.filter((l) => !l.day).sort((a, b) => a.pos - b.pos);
+  const days = [...new Set(lines.flatMap((l) => (l.day ? [l.day] : [])))].sort();
+  if (days.length < 2) return [...lines].sort((a, b) => a.pos - b.pos).map((l) => l.line);
+  const out = undated.map((l) => l.line);
+  for (const d of days) {
+    out.push(`### ${d}`);
+    out.push(
+      ...lines
+        .filter((l) => l.day === d)
+        .sort((a, b) => a.pos - b.pos)
+        .map((l) => l.line),
+    );
+  }
+  return out;
 }
 
 /**
@@ -417,7 +435,7 @@ function evidenceLines(
     /** Each unit's place in the focus ranking; a line takes its best fact's. */
     pos: Map<Kept | FocusBelief, number>;
   },
-): Array<{ pos: number; line: string }> {
+): Array<{ pos: number; day?: string | undefined; line: string }> {
   const { sources, tokens, entailed, pos } = ctx;
   const keyOf = new Map<Kept, string>();
   const groups = new Map<string, { turn?: FocusSourceTurn; items: Kept[] }>();
@@ -442,23 +460,26 @@ function evidenceLines(
     const facts = g.items.map((k) => `${k.hit.canonicalName}: ${factSegment(k.fact)}`).join('\n');
     if (tokens(quote) < tokens(facts)) quoted.set(key, quote);
   }
-  const lines: Array<{ pos: number; line: string }> = [];
+  const lines: Array<{ pos: number; day?: string | undefined; line: string }> = [];
   const done = new Set<string>();
+  // An entity's facts share a line per day they hold from, so the line
+  // can stand under that day in the timeline renderFocus draws.
+  const entitySlot = (x: Kept) => `${x.hit.entityId}\u0000${day(x.fact.validFrom) ?? ''}`;
   for (const k of kept) {
     const quote = quoted.get(keyOf.get(k) as string);
-    const slot = quote !== undefined ? (keyOf.get(k) as string) : k.hit.entityId;
+    const slot = quote !== undefined ? (keyOf.get(k) as string) : entitySlot(k);
     if (done.has(slot)) continue;
     done.add(slot);
     const at = pos.get(k) ?? 0;
     if (quote !== undefined) {
-      lines.push({ pos: at, line: quote });
+      const turn = groups.get(keyOf.get(k) as string)?.turn;
+      lines.push({ pos: at, day: day(turn?.at), line: quote });
       continue;
     }
-    const facts = kept.filter(
-      (x) => x.hit.entityId === k.hit.entityId && !quoted.has(keyOf.get(x) as string),
-    );
+    const facts = kept.filter((x) => entitySlot(x) === slot && !quoted.has(keyOf.get(x) as string));
     lines.push({
       pos: at,
+      day: day(k.fact.validFrom),
       line: `${k.hit.canonicalName}: ${facts.map((x) => factSegment(x.fact)).join('; ')}`,
     });
   }

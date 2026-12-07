@@ -165,7 +165,7 @@ function registerSearchTools({ server, companyId, scopes, deps }: RegisterReadTo
           .enum(['focus', 'compact', 'full'])
           .optional()
           .describe(
-            'focus (default): only what the query is about, as facts or the source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys',
+            'focus (default): the retrieved facts laid out by day, each as the fact or its source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys',
           ),
         run: RUN_ARG,
       },
