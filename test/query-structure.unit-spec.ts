@@ -74,6 +74,51 @@ describe('queryFacets — the question once per facet, the shared frame distribu
     expect(queryFacets('Сколько я потратил на аренду и продукты?')).toEqual([]);
   });
 
+  // EVENTS: three LongMemEval-S temporal questions whose two facts were
+  // both in memory while the whole question retrieved one (2026-12-07).
+  it('splits "between the day I A and the day I B" into its two event clauses (LME gpt4_1d4ab0c9)', () => {
+    expect(
+      queryFacets(
+        'How many days passed between the day I started watering my herb garden and the day I harvested my first batch of fresh herbs?',
+      ),
+    ).toEqual([
+      'the day I started watering my herb garden',
+      'the day I harvested my first batch of fresh herbs',
+    ]);
+  });
+
+  it('splits "how many days before A did I B" (LME 0bb5a684)', () => {
+    expect(
+      queryFacets(
+        "How many days before the team meeting I was preparing for did I attend the workshop on 'Effective Communication in the Workplace'?",
+      ),
+    ).toEqual([
+      'the team meeting I was preparing for',
+      "I attend the workshop on 'Effective Communication in the Workplace'",
+    ]);
+    expect(queryFacets('How long after I bought my iPad did I attend the Holiday Market?')).toEqual(
+      ['I bought my iPad', 'I attend the Holiday Market'],
+    );
+  });
+
+  it('reads past a title abbreviation inside an event clause', () => {
+    expect(
+      queryFacets(
+        'How many days passed between the day I repotted the spider plant and the day I gave Mrs. Johnson a few cuttings?',
+      ),
+    ).toEqual([
+      'the day I repotted the spider plant',
+      'the day I gave Mrs. Johnson a few cuttings',
+    ]);
+  });
+
+  it('leaves "between" two nouns to the noun-phrase split', () => {
+    expect(queryFacets('What is the difference between my Honda and my Toyota?')).toEqual([
+      'What is the difference between my Honda?',
+      'What is the difference between my Toyota?',
+    ]);
+  });
+
   it('bounds the facets of one question', () => {
     const facets = queryFacets('Did I buy apples, pears, plums, figs, dates and limes?');
     expect(facets.length).toBeLessThanOrEqual(MAX_FACETS);
