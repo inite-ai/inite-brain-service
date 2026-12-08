@@ -60,7 +60,7 @@ const SPAN_DAYS: Record<string, number> = { weekend: 9, week: 14, month: 45 };
 const YESTERDAY_RE = /\byesterday\b/i;
 
 /** The window the question names relative to `at`, or null. */
-export function parseRelativePeriod(query: string, at: Date): QueryTimeRange | null {
+function parseRelativePeriod(query: string, at: Date): QueryTimeRange | null {
   const now = at.getTime();
   if (!Number.isFinite(now)) return null;
   const ago = AGO_RE.exec(query);
@@ -88,7 +88,7 @@ export function parseRelativePeriod(query: string, at: Date): QueryTimeRange | n
  * pass over the four-week window ranked "Step 4: define design
  * principles" first, by "four", over the sculpting tools.
  */
-export function withoutRelativePeriod(query: string): string {
+function withoutRelativePeriod(query: string): string {
   return query
     .replace(new RegExp(AGO_RE.source, 'gi'), ' ')
     .replace(

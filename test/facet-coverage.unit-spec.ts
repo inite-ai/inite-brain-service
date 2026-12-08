@@ -1,5 +1,4 @@
 import {
-  emptyFacetPlan,
   facetPlanOf,
   facetWhere,
   periodPassMode,
@@ -37,7 +36,7 @@ const bucket = (entityId: string, facts: ScoredRow[]): EntityBucket => ({
 describe('mergeFacetPass', () => {
   it('appends only rows the pool lacks and records the pass ranking best first', () => {
     const fused = [row('a', 0.9), row('b', 0.8)];
-    const plan = emptyFacetPlan(['q0', 'q1']);
+    const plan = facetPlanOf({ conjuncts: ['q0', 'q1'], period: null })!;
     const added = mergeFacetPass(fused, plan, {
       facet: 1,
       rows: [row('c', 0.5), row('b', 0.7), row('d', 0.95)],
@@ -51,7 +50,7 @@ describe('mergeFacetPass', () => {
   it('a row both passes found keeps its pooled object with the better fused score (CombMAX)', () => {
     const pooledLow = row('inf', 0.2);
     const fused = [row('fb', 0.9), pooledLow];
-    mergeFacetPass(fused, emptyFacetPlan(['q0', 'q1']), {
+    mergeFacetPass(fused, facetPlanOf({ conjuncts: ['q0', 'q1'], period: null })!, {
       facet: 1,
       rows: [{ ...row('inf', 0.81) }, row('fb', 0.5)],
     });
@@ -64,7 +63,7 @@ describe('mergeFacetPass', () => {
 
 describe('markFacetBest', () => {
   it("names each facet's own top fact, passing over one the row filter removed", () => {
-    const plan = emptyFacetPlan(['facebook reach', 'influencer reach']);
+    const plan = facetPlanOf({ conjuncts: ['facebook reach', 'influencer reach'], period: null })!;
     plan.rankings = [
       ['fb', 'other'],
       ['filtered-away', 'influencer', 'fb'],
@@ -82,7 +81,7 @@ describe('markFacetBest', () => {
   });
 
   it('gives each facet a fact of its own when two rank the same row first', () => {
-    const plan = emptyFacetPlan(['hawaii', 'tokyo']);
+    const plan = facetPlanOf({ conjuncts: ['hawaii', 'tokyo'], period: null })!;
     plan.rankings = [
       ['both', 'h'],
       ['both', 't'],

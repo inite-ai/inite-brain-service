@@ -1,8 +1,7 @@
-import {
-  parseRelativePeriod,
-  periodFacet,
-  withoutRelativePeriod,
-} from '../src/search/internals/relative-period';
+import { periodFacet } from '../src/search/internals/relative-period';
+
+const parseRelativePeriod = (q: string, when: Date) => periodFacet(q, when)?.window ?? null;
+const withoutRelativePeriod = (q: string) => periodFacet(q, at)?.query;
 
 /**
  * The period a question names relative to when it is asked
@@ -63,7 +62,7 @@ describe('parseRelativePeriod', () => {
     expect(parseRelativePeriod('How long ago did I move?', at)).toBeNull();
     expect(parseRelativePeriod('a few days ago I said something', at)).toBeNull();
     expect(parseRelativePeriod('Что я купил неделю назад?', at)).toBeNull();
-    expect(parseRelativePeriod('four weeks ago', new Date(Number.NaN))).toBeNull();
+    expect(parseRelativePeriod('what four weeks ago', new Date(Number.NaN))).toBeNull();
   });
 });
 

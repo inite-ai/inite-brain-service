@@ -37,7 +37,7 @@ export interface FacetPlan {
   windows: Array<QueryTimeRange | null>;
 }
 
-export function emptyFacetPlan(queries: string[]): FacetPlan {
+function emptyFacetPlan(queries: string[]): FacetPlan {
   return { queries, rankings: queries.map(() => []), windows: queries.map(() => null) };
 }
 
