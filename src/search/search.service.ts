@@ -31,11 +31,13 @@ import { expandViaEdges, buildNeighbourMap } from './internals/edge-expansion';
 import { buildEntityExpansionQuery } from './internals/query-expansion';
 import { queryFacets } from './internals/query-structure';
 import {
-  emptyFacetPlan,
+  facetPlanOf,
+  facetWhere,
   isFacetBest,
   markFacetBest,
   mergeFacetPass,
 } from './internals/facet-coverage';
+import { parseRelativePeriod } from './internals/relative-period';
 import { parseQueryTimeRange } from './internals/time-range';
 import { applyPprPrior } from './internals/ppr';
 import { shouldSkipRerankByMargin } from './internals/rerank-skip';
@@ -479,8 +481,14 @@ export class SearchService {
       degraded: new Set(),
       providerFailures: new Set(),
     };
-    const facets = profile.facetCoverage ? queryFacets(dto.query) : [];
-    if (facets.length >= 2) ctx.facets = emptyFacetPlan(facets);
+    const facets = profile.facetCoverage
+      ? facetPlanOf(dto.query, {
+          conjuncts: queryFacets(dto.query),
+          // A period named relative to when the question is asked: its asOf.
+          period: parseRelativePeriod(dto.query, asOf ?? new Date()),
+        })
+      : undefined;
+    if (facets) ctx.facets = facets;
     // Audit W4 #20: only the DB-touching stages run inside the scoped
     // connection; the cross-encoder pass and the external LLM rerank —
     // the pipeline's slowest awaits — run AFTER the 8-slot pool
@@ -897,7 +905,7 @@ export class SearchService {
       const pass = await this.retrieval.runRetrievalStage(
         db,
         { ...ctx, dto: { ...ctx.dto, query } },
-        baseWhere,
+        facetWhere(baseWhere, plan.windows[facet]),
       );
       added += mergeFacetPass(fused, plan, { facet, rows: pass });
     }

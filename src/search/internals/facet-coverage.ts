@@ -1,3 +1,4 @@
+import type { QueryTimeRange } from './scoring';
 import type { EntityBucket, FusedRow, ScoredRow } from './types';
 
 /**
@@ -26,10 +27,52 @@ export interface FacetPlan {
   queries: string[];
   /** Per facet, its own pass's row ids, best first. */
   rankings: string[][];
+  /**
+   * Per facet, the period its pass draws candidates from, or null for no
+   * restriction. The period facet (relative-period.ts) is the whole
+   * question again, its candidates only the facts that hold from inside
+   * the period it names: "what did I buy four weeks ago" ranks what was
+   * said four weeks ago, not what is closest to "buy" in all of memory.
+   */
+  windows: Array<QueryTimeRange | null>;
 }
 
 export function emptyFacetPlan(queries: string[]): FacetPlan {
-  return { queries, rankings: queries.map(() => []) };
+  return { queries, rankings: queries.map(() => []), windows: queries.map(() => null) };
+}
+
+/**
+ * The question's facets as one plan: its conjunct facets (two or more,
+ * else none) and, when it names a period relative to when it is asked,
+ * the period facet. Null when there is neither.
+ */
+export function facetPlanOf(
+  query: string,
+  { conjuncts, period }: { conjuncts: string[]; period: QueryTimeRange | null },
+): FacetPlan | undefined {
+  const plan = emptyFacetPlan(conjuncts.length >= 2 ? conjuncts : []);
+  if (period) {
+    plan.queries.push(query);
+    plan.rankings.push([]);
+    plan.windows.push(period);
+  }
+  return plan.queries.length > 0 ? plan : undefined;
+}
+
+/** The pass's filter: the base filter, narrowed to the facet's period when it has one. */
+export function facetWhere(
+  baseWhere: { sql: string; params: Record<string, unknown> },
+  window: QueryTimeRange | null | undefined,
+): { sql: string; params: Record<string, unknown> } {
+  if (!window) return baseWhere;
+  return {
+    sql: `${baseWhere.sql}\n        AND validFrom >= $facetFrom AND validFrom < $facetTo`,
+    params: {
+      ...baseWhere.params,
+      facetFrom: new Date(window.fromMs),
+      facetTo: new Date(window.toMs),
+    },
+  };
 }
 
 /**

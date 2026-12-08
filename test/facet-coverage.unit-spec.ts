@@ -1,5 +1,7 @@
 import {
   emptyFacetPlan,
+  facetPlanOf,
+  facetWhere,
   isFacetBest,
   markFacetBest,
   mergeFacetPass,
@@ -128,5 +130,42 @@ describe('a facet best fact survives the whole-question cuts', () => {
     pinned.breakdown.facet = 'influencer reach';
     const window = collectFactWindow([bucket('user', [pinned, scored('fb', 0.9)])], 64);
     expect(window.map((w) => w.row.row.id)).toEqual(['fb']);
+  });
+});
+
+describe('the period facet', () => {
+  const period = {
+    fromMs: Date.parse('2023-03-01T00:00:00Z'),
+    toMs: Date.parse('2023-03-08T00:00:00Z'),
+  };
+
+  it('joins the conjunct facets as the whole question with its window', () => {
+    const plan = facetPlanOf('Q', { conjuncts: ['a', 'b'], period });
+    expect(plan?.queries).toEqual(['a', 'b', 'Q']);
+    expect(plan?.windows).toEqual([null, null, period]);
+    expect(plan?.rankings).toEqual([[], [], []]);
+  });
+
+  it('stands alone when the question names no conjuncts; none of either → no plan', () => {
+    expect(facetPlanOf('Q', { conjuncts: ['only one'], period })?.queries).toEqual(['Q']);
+    expect(facetPlanOf('Q', { conjuncts: [], period: null })).toBeUndefined();
+    expect(facetPlanOf('Q', { conjuncts: ['a', 'b'], period: null })?.windows).toEqual([
+      null,
+      null,
+    ]);
+  });
+
+  it("narrows the pass's filter to the window, leaving the base filter as it is", () => {
+    const base = { sql: 'AND status = $s', params: { s: 'active' } };
+    expect(facetWhere(base, null)).toBe(base);
+    const w = facetWhere(base, period);
+    expect(w.sql).toContain('AND status = $s');
+    expect(w.sql).toContain('validFrom >= $facetFrom AND validFrom < $facetTo');
+    expect(w.params).toEqual({
+      s: 'active',
+      facetFrom: new Date(period.fromMs),
+      facetTo: new Date(period.toMs),
+    });
+    expect(base.params).toEqual({ s: 'active' });
   });
 });
