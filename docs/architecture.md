@@ -117,6 +117,15 @@ vector leg                  lexical leg
   "last/past week, weekend, month", "yesterday". The window only adds
   candidates; unlike an absolute period (`time-range.ts`) it multiplies
   no fact's score.
+- **What happened in a session reaches the answer as a scene**
+  (`src/synthesize/scene-lane.service.ts`, profile `sceneLane`, on in
+  the default `assistant_chat` genre). The three scenes whose enriched
+  summary best matches the question (BM25 over `enrichedGist` and
+  `gist`, dense over the gist vector) are rendered beside the facts:
+  "On 2023-03-10 the user had just returned from a family day hike at
+  Muir Woods …". A caller that names no user reads only the
+  tenant-shared scenes. A world built while the lane was off serves
+  after one composer re-run (`POST /v1/admin/maintenance/scenes`).
 - **A series is shown whole for an ordinal question.** "The chorus in
   the second song" keeps every retrieved value of a kept fact's
   entity + predicate beside it, oldest first, in the focus view

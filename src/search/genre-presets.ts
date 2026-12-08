@@ -67,12 +67,8 @@ export type GenrePreset = Partial<
     // every genre benchmark, so no preset sets it (inclusion rule 2):
     // it resolves false everywhere until a measured positive exists.
     | 'fragmentLane'
-    // Scene lane (the episodic plane's first serving reader) —
-    // preset-eligible but UNMEASURED on every genre benchmark, so no
-    // preset sets it (inclusion rule 2): it resolves false everywhere
-    // until a measured positive exists. Its substrate
-    // (SCENES_SEGMENTATION_ENABLED) was off when the genre benchmarks
-    // ran, so no genre has been measured with it yet.
+    // Scene lane (the episodic plane's first serving reader) — measured
+    // on assistant_chat only (LongMemEval-S, 2026-12-08), set there.
     | 'sceneLane'
     | 'timeFilter'
     | 'dateMath'
@@ -108,6 +104,13 @@ export const GENRE_PRESETS: Record<RetrievalGenre, GenrePreset> = {
     // + §7). Read-side render only — byte-identical against worlds
     // derived without the DERIVER_SCENE_TRACE stamp.
     sceneTraces: true,
+    // Scene lane over the enriched scene summaries: 64 of 70 against 60
+    // without it, LongMemEval-S harness (2026-12-08; same frozen stand,
+    // sonnet reader and judge, the seven differing questions judged three
+    // times each). It reached what no fact lane did: a cancelled FarmFresh
+    // subscription, a workshop date, a raised coffee limit, a stand-up
+    // comedy preference. Every other genre is unmeasured and stays off.
+    sceneLane: true,
     // The V9 verdict-decline win: +17.5pp on the abstention row, BEAM
     // first-person assistant chats (v10-audit-2026-08.md, test-pin
     // registry; "our 'verifier' arm at 0.85 is competitive with

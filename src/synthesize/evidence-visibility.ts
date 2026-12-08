@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mediaPiiAllowed } from '../common/media-pii';
-import { sceneVisibleToUser } from '../auth/segment-scope';
+import { sceneIsShared, sceneVisibleToUser } from '../auth/segment-scope';
 import { visibleUnderRun, type RunScopedRow } from '../auth/run-scope';
 import { actingRun } from '../auth/acting-run';
 
@@ -112,8 +112,9 @@ export interface SceneVisibilityRow {
 }
 
 /**
- * Scene-lane fence stack (SceneLaneService fences 2/3/5): scoped-user-only
- * (an unscoped request serves NO scene), the 0117 per-member gate, the
+ * Scene-lane fence stack (SceneLaneService fences 2/3/5): the 0117
+ * per-member gate for a scoped caller, tenant-shared scenes only for an
+ * unscoped one (sharedSceneGate), the
  * text-PII gate, and membership of the world the projection registry
  * marks LIVE. The world clause is what makes a version promotion close a
  * cached answer: promotion demotes the previous version to 'residual'
@@ -124,8 +125,9 @@ export function sceneVisible(
   caller: EvidenceCaller,
   world: Pick<EvidenceWorldState, 'sceneWorld'>,
 ): boolean {
-  if (caller.userId === undefined) return false;
-  if (!sceneVisibleToUser(row, caller.userId)) return false;
+  const member =
+    caller.userId === undefined ? sceneIsShared(row) : sceneVisibleToUser(row, caller.userId);
+  if (!member) return false;
   if (!textPiiVisible(row.piiClass, caller.callerScopes)) return false;
   const live = world.sceneWorld;
   if (typeof live !== 'string' || live === '') return false;

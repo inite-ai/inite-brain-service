@@ -5,9 +5,8 @@
  *
  *  - world selection: the lane reads the version the projection
  *    registry marks 'live'; no live row ⇒ EMPTY with NO scene query;
- *  - scoped-user fence: `userId === undefined` ⇒ EMPTY and NO query at
- *    all (deliberately stricter than the four segment seams, where an
- *    unscoped M2M read serves the tenant-global surface);
+ *  - user fence: a caller that names no user reads only tenant-shared
+ *    scenes (no owner, empty member set) — the rule facts follow;
  *  - WHERE composition: the 0117 per-member gate, the text PII gate,
  *    the version pin and the or_terms BM25 leg;
  *  - the 0117 fences matrix: a cross-user scene NEVER renders, a
@@ -15,7 +14,8 @@
  *    sees it, a non-member does not;
  *  - render: `[memory_episode:...] (<span> UTC) <gist>` with the
  *    notable-details clause from unexpectedDetails, occurredFrom
- *    ascending, 600-char gist cap, TOP_K = 2, byId = the rendered set;
+ *    ascending, 600-char gist cap, TOP_K = 3, byId = the rendered set;
+ *    the enriched summary rendered over the canonical gist;
  *  - degrade: a query failure degrades the lane to empty, never a throw;
  *  - the DENSE leg (PR3): fuses with BM25 by RRF when the 0106 gist
  *    vectors exist, and degrades to today's BM25-only ordering when they
@@ -40,6 +40,7 @@ interface SceneRowFixture {
   userIds?: string[] | undefined;
   sceneLabel: string;
   gist: string;
+  enrichedGist?: string | undefined;
   unexpectedDetails?: string[] | undefined;
   occurredFrom: string;
   occurredTo: string;
@@ -127,12 +128,22 @@ describe('SceneLaneService — world selection (the registry IS the activation r
 });
 
 describe('SceneLaneService — the fence stack', () => {
-  it('undefined userId ⇒ EMPTY and NO query is ever issued (scoped-user-only)', async () => {
-    const { surreal, calls } = surrealOf({ rows: [row({})] });
+  it('a caller naming no user reads tenant-shared scenes only (the rule facts follow)', async () => {
+    const shared = row({ id: 'memory_episode:shared', userId: undefined, userIds: [] });
+    const { surreal, calls } = surrealOf({
+      rows: [
+        shared,
+        // Rows the SQL fence would have excluded: the JS re-check must too.
+        row({ id: 'memory_episode:own', userId: 'u1', userIds: ['u1'] }),
+        row({ id: 'memory_episode:mixed', userId: undefined, userIds: ['u1', 'u2'] }),
+        row({ id: 'memory_episode:legacy', userId: undefined, userIds: undefined }),
+      ],
+    });
     const out = await new SceneLaneService(surreal).sceneLines({ ...baseOpts, userId: undefined });
-    expect(out.lines).toEqual([]);
-    expect(out.byId.size).toBe(0);
-    expect(calls).toEqual([]);
+    expect([...out.byId.keys()]).toEqual(['memory_episode:shared']);
+    const sql = sceneQueries(calls)[0]!.sql;
+    expect(sql).toContain('userId IS NONE AND userIds IS NOT NONE AND array::len(userIds) = 0');
+    expect(sql).not.toContain('$scopeUserId');
   });
 
   it('composes the 0117 per-member gate, the PII gate and the or_terms BM25 leg', async () => {
@@ -149,7 +160,9 @@ describe('SceneLaneService — the fence stack', () => {
     // The disjunctive BM25 leg over the 0106 gist FULLTEXT index — NOT a
     // phrase-shaped `@1@ $query` (AND-semantics would need the whole
     // question inside one gist).
-    expect(sql).toContain('gist @1@ $t0');
+    // The enriched summary first, the canonical gist beside it.
+    expect(sql).toContain('enrichedGist @1@ $t0');
+    expect(sql).toContain('gist @2@ $t0');
     expect(sql).toContain('math::sum(');
     expect(sceneQueries(calls)[0]!.params).toMatchObject({ scopeUserId: 'u1' });
   });
@@ -298,20 +311,42 @@ describe('SceneLaneService — render + degrade', () => {
     expect(out.lines[0]).toContain('(2026-07-01 10:00–2026-07-02 09:15 UTC)');
   });
 
-  it('orders by occurredFrom ascending and caps at SCENE_LANE_TOP_K = 2', async () => {
+  it('orders by occurredFrom ascending and caps at SCENE_LANE_TOP_K = 3', async () => {
     const { surreal } = surrealOf({
       rows: [
-        row({ id: 'memory_episode:c', occurredFrom: '2026-07-03T10:00:00.000Z', score: 3 }),
-        row({ id: 'memory_episode:a', occurredFrom: '2026-07-01T10:00:00.000Z', score: 2 }),
+        row({ id: 'memory_episode:c', occurredFrom: '2026-07-03T10:00:00.000Z', score: 4 }),
+        row({ id: 'memory_episode:a', occurredFrom: '2026-07-01T10:00:00.000Z', score: 3 }),
+        row({ id: 'memory_episode:d', occurredFrom: '2026-07-04T10:00:00.000Z', score: 2 }),
         row({ id: 'memory_episode:b', occurredFrom: '2026-07-02T10:00:00.000Z', score: 1 }),
       ],
     });
     const out = await new SceneLaneService(surreal).sceneLines(baseOpts);
-    // Top-2 by the DB's score order (c, a), then rendered oldest-first.
-    expect(out.lines).toHaveLength(2);
+    // Top-3 by the DB's score order (c, a, d), then rendered oldest-first.
+    expect(out.lines).toHaveLength(3);
     expect(out.lines[0]).toContain('[memory_episode:a]');
     expect(out.lines[1]).toContain('[memory_episode:c]');
-    expect([...out.byId.keys()].sort()).toEqual(['memory_episode:a', 'memory_episode:c']);
+    expect(out.lines[2]).toContain('[memory_episode:d]');
+    expect([...out.byId.keys()].sort()).toEqual([
+      'memory_episode:a',
+      'memory_episode:c',
+      'memory_episode:d',
+    ]);
+  });
+
+  it('renders the enriched summary over the canonical gist, the gist when there is none', async () => {
+    const enriched =
+      'On 2023-03-10 the user had just returned from a family day hike at Muir Woods.';
+    const { surreal } = surrealOf({
+      rows: [
+        row({ id: 'memory_episode:e', enrichedGist: enriched }),
+        row({ id: 'memory_episode:g', occurredFrom: '2026-07-02T10:00:00.000Z' }),
+      ],
+    });
+    const out = await new SceneLaneService(surreal).sceneLines(baseOpts);
+    expect(out.lines[0]).toContain(enriched);
+    expect(out.lines[0]).not.toContain(GIST);
+    expect(out.byId.get('memory_episode:e')!.excerpt).toBe(enriched);
+    expect(out.lines[1]).toContain(GIST);
   });
 
   it('caps the rendered gist at 600 chars', async () => {
@@ -417,10 +452,11 @@ describe('SceneLaneService — the dense leg (0106 gistEmbedding)', () => {
     const noEmbedder = twoLegSurreal({ bm25 });
     const lexOnly = await new SceneLaneService(noEmbedder.surreal).sceneLines(baseOpts);
     expect(fused.lines).toEqual(lexOnly.lines);
-    // And it IS the BM25 top-2 (c, a), rendered oldest-first.
-    expect(fused.lines).toHaveLength(2);
+    // And it IS the BM25 top-3 (c, a, b), rendered oldest-first.
+    expect(fused.lines).toHaveLength(3);
     expect(fused.lines[0]).toContain('[memory_episode:a]');
-    expect(fused.lines[1]).toContain('[memory_episode:c]');
+    expect(fused.lines[1]).toContain('[memory_episode:b]');
+    expect(fused.lines[2]).toContain('[memory_episode:c]');
     // Unwired ⇒ the dense probe is never issued at all.
     expect(denseQueries(noEmbedder.calls)).toEqual([]);
   });
@@ -512,8 +548,10 @@ describe('EvidenceCollectorService — scene lane gating (profile.sceneLane)', (
       },
     }) as unknown as SceneLaneService;
 
-  it('profile.sceneLane off (the default) ⇒ the lane is NEVER called', async () => {
-    const out = await collectorWith(throwingLane()).collect(collectArgs(profileWith({})));
+  it('profile.sceneLane off ⇒ the lane is NEVER called', async () => {
+    const out = await collectorWith(throwingLane()).collect(
+      collectArgs(profileWith({ sceneLane: false })),
+    );
     expect(out.sceneLines).toEqual([]);
     expect(out.scenesById).toBeUndefined();
   });

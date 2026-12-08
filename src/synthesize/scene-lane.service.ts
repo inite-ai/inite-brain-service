@@ -1,7 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
-import { sceneUserGate } from '../auth/segment-scope';
+import { sceneUserGate, sharedSceneGate } from '../auth/segment-scope';
 import { scopeFenceSql } from '../auth/scope-visibility';
 import { sceneStamp, sceneVisible, type EvidenceCaller } from './evidence-visibility';
 import { buildLexMatchLeg } from '../search/internals/lex-leg';
@@ -23,7 +23,7 @@ import type { CitableScene } from './scene-citations';
  * of four fragment lines; a third would start displacing fact lines,
  * which the section budget exists to prevent.
  */
-const SCENE_LANE_TOP_K = 2;
+const SCENE_LANE_TOP_K = 3;
 /** Rendered gist cap per line (the 600-char line-cap idiom). */
 const SCENE_GIST_MAX_CHARS = 600;
 /** Notable details rendered per line (the surprise payload is a list —
@@ -136,18 +136,16 @@ const EMPTY_RESULT: SceneLaneResult = { lines: [], byId: new Map() };
  *
  * FENCE ORDER (composed per read):
  *   1. tenant  — SurrealService.withCompany scoping;
- *   2. user    — SCOPED-USER-ONLY, fail-closed: `userId === undefined`
- *      ⇒ the lane is EMPTY, no query issued. DELIBERATE TIGHTENING vs
- *      the four segment seams, where an unscoped M2M credential reads
- *      the tenant-global surface: a scene gist quotes verbatim member
- *      text, and blending it into an unscoped agent ANSWER is a
- *      cross-user disclosure no serving lane should make silently (the
- *      belief lane's D4 precedent). Scoped: the 0117 per-member gate
- *      (sceneUserGate) — own rows, plus userId-NONE rows whose
- *      persisted `userIds` is [] or CONTAINS the caller, FAILING CLOSED
- *      on `userIds IS NONE`. That is verbatim the read contract
- *      scene-segmentation.ts:235-240 wrote for this lane before it
- *      existed;
+ *   2. user    — a caller that names no user reads only TENANT-SHARED
+ *      scenes (sharedSceneGate: no owner, an empty persisted member
+ *      set), never one that names a member: the rule facts follow when
+ *      the userId is omitted. (Until 2026-12-08 such a caller read no
+ *      scene at all; the maintainer opened the shared ones.) Scoped:
+ *      the 0117 per-member gate (sceneUserGate) — own rows, plus
+ *      userId-NONE rows whose persisted `userIds` is [] or CONTAINS the
+ *      caller, FAILING CLOSED on `userIds IS NONE`. That is verbatim
+ *      the read contract scene-segmentation.ts:235-240 wrote for this
+ *      lane before it existed;
  *   3. PII     — `piiClass IS NONE` unless the caller holds
  *      brain:read_pii (the segment-lane text-PII idiom; memory_episode
  *      folds piiClass from its member turns);
@@ -184,15 +182,13 @@ export class SceneLaneService {
      *  (fence 2 — scoped-user-only, see the class doc). */
     userId?: string | undefined;
   }): Promise<SceneLaneResult> {
-    // Fence 2: an unscoped request serves NO scenes — checked before any
-    // IO so the off-path issues zero queries.
-    if (opts.userId === undefined) return EMPTY_RESULT;
     const userId = opts.userId;
     const fetchK = Math.max(SCENE_LANE_TOP_K * 3, 6);
     // Fence 3: text PII (the segment-lane idiom).
     const piiGate = opts.callerScopes.includes('brain:read_pii') ? '' : 'AND piiClass IS NONE';
-    // Fence 2 (SQL half) + fence 4.
-    const gate = sceneUserGate(userId);
+    // Fence 2 (SQL half): the caller's own and shared scenes, or only the
+    // tenant-shared ones for a caller that names no user. Fence 4.
+    const gate = userId === undefined ? sharedSceneGate() : sceneUserGate(userId);
     const scope = scopeFenceSql(userId);
     try {
       const found = await this.surreal.withCompany(opts.companyId, async (db) => {
@@ -242,7 +238,9 @@ export class SceneLaneService {
         // The or_terms disjunctive BM25 leg (see the class doc) —
         // composed per request over the caller's query text.
         const lex = buildLexMatchLeg({
-          fields: ['gist'],
+          // The enriched summary carries what the scene is about; the
+          // canonical gist only its time, speakers and opening words.
+          fields: ['enrichedGist', 'gist'],
           topic: opts.query,
           mode: 'or_terms',
         });
@@ -296,7 +294,7 @@ export class SceneLaneService {
       // fresh (round-2 audit F1).
       if (!sceneVisible(row, caller, { sceneWorld: world })) continue;
       const sceneId = row.id === undefined ? '' : String(row.id);
-      const gist = typeof row.gist === 'string' ? row.gist : '';
+      const gist = sceneText(row);
       if (!sceneId || !gist.trim() || seen.has(sceneId)) continue;
       seen.add(sceneId);
       kept.push(row);
@@ -307,7 +305,7 @@ export class SceneLaneService {
     const byId = new Map<string, CitableScene>();
     for (const row of ordered) {
       const sceneId = String(row.id);
-      const excerpt = String(row.gist).slice(0, SCENE_GIST_MAX_CHARS);
+      const excerpt = sceneText(row).slice(0, SCENE_GIST_MAX_CHARS);
       const span = renderSpan(row.occurredFrom, row.occurredTo);
       const details = renderDetails(row.unexpectedDetails);
       lines.push(`[${sceneId}]${span ? ` (${span})` : ''} ${excerpt}${details}`);
@@ -321,6 +319,19 @@ export class SceneLaneService {
     }
     return { lines, byId };
   }
+}
+
+/**
+ * What a scene line says: the enriched summary when the enricher wrote
+ * one, the canonical gist otherwise. The canonical gist names only the
+ * time span, the speakers and the opening words; on LongMemEval-S
+ * (2026-12-08) the lane rendering it answered 60 of 70, the enriched
+ * summaries 64.
+ */
+function sceneText(row: SceneLaneRow): string {
+  const enriched = typeof row.enrichedGist === 'string' ? row.enrichedGist.trim() : '';
+  if (enriched) return enriched;
+  return typeof row.gist === 'string' ? row.gist : '';
 }
 
 function toMs(v: Date | string | undefined): number {
