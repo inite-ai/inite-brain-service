@@ -86,3 +86,22 @@ describe('the period facet query: the question without the words naming the peri
     expect(periodFacet('two weeks ago', at)).toBeNull();
   });
 });
+
+describe('"the past N units"', () => {
+  it('reaches back N units; the stripped question keeps its subject', () => {
+    const w = parseRelativePeriod(
+      'What is the order of the three trips I took in the past three months, from earliest to latest?',
+      at,
+    );
+    // past month = 45 days back, each further month +30: 105 days.
+    expect(w?.fromMs).toBe(at.getTime() - 105 * 86_400_000);
+    expect(
+      withoutRelativePeriod(
+        'What is the order of the three trips I took in the past three months, from earliest to latest?',
+      ),
+    ).toBe('What is the order of the three trips I took, from earliest to latest?');
+    expect(parseRelativePeriod('What did I do in the last 10 days?', at)?.fromMs).toBe(
+      at.getTime() - 11 * 86_400_000,
+    );
+  });
+});

@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { sceneUserGate, sharedSceneGate } from '../auth/segment-scope';
+import { withoutRelativePeriod } from '../search/internals/relative-period';
 import { scopeFenceSql } from '../auth/scope-visibility';
 import { sceneStamp, sceneVisible, type EvidenceCaller } from './evidence-visibility';
 import { buildLexMatchLeg } from '../search/internals/lex-leg';
@@ -241,7 +242,10 @@ export class SceneLaneService {
           // The enriched summary carries what the scene is about; the
           // canonical gist only its time, speakers and opening words.
           fields: ['enrichedGist', 'gist'],
-          topic: opts.query,
+          // Words naming a period ("in the past three months") match
+          // scenes that happen to say them, not the ones the question
+          // is about; the subject is what the leg scores.
+          topic: withoutRelativePeriod(opts.query) || opts.query,
           mode: 'or_terms',
         });
         const [hits] = await db.query<[SceneLaneRow[]]>(
