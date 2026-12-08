@@ -108,6 +108,15 @@ vector leg                  lexical leg
   ranked against the whole question, the facet the wording leans on
   took every slot. English coordinators only; anything else is
   untouched.
+- **A period named relative to the question is a facet too**
+  (`src/search/internals/relative-period.ts`). "What did I buy four
+  weeks ago?" asked as of 1 April is retrieved once more over the facts
+  that hold from inside 28 days back ± half a week, ranked by meaning
+  alone, with the words naming the period taken out; its top fact is
+  pinned like a conjunct facet's. Covered: "N days/weeks/months ago",
+  "last/past week, weekend, month", "yesterday". The window only adds
+  candidates; unlike an absolute period (`time-range.ts`) it multiplies
+  no fact's score.
 - **A series is shown whole for an ordinal question.** "The chorus in
   the second song" keeps every retrieved value of a kept fact's
   entity + predicate beside it, oldest first, in the focus view
