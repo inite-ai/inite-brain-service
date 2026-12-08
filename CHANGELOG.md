@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.22.0](https://github.com/inite-ai/inite-brain-service/compare/v2.21.0...v2.22.0) (2026-12-08)
+
+
+### Features
+
+* **synthesize:** what happened in a session reaches the answer, from the scene summaries memory already writes ([#1094](https://github.com/inite-ai/inite-brain-service/issues/1094)) ([c8e33a2](https://github.com/inite-ai/inite-brain-service/commit/c8e33a2dd4f3132d10347f61c266bfa8471bf9a7))
+
 ## [2.21.0](https://github.com/inite-ai/inite-brain-service/compare/v2.20.1...v2.21.0) (2026-12-08)
 
 
