@@ -160,9 +160,9 @@ describe('SceneLaneService — the fence stack', () => {
     // The disjunctive BM25 leg over the 0106 gist FULLTEXT index — NOT a
     // phrase-shaped `@1@ $query` (AND-semantics would need the whole
     // question inside one gist).
-    // The enriched summary first, the canonical gist beside it.
+    // The enriched summary only, never the canonical gist.
     expect(sql).toContain('enrichedGist @1@ $t0');
-    expect(sql).toContain('gist @2@ $t0');
+    expect(sql).not.toContain(' gist @');
     expect(sql).toContain('math::sum(');
     expect(sceneQueries(calls)[0]!.params).toMatchObject({ scopeUserId: 'u1' });
   });

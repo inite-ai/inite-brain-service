@@ -239,9 +239,15 @@ export class SceneLaneService {
         // The or_terms disjunctive BM25 leg (see the class doc) —
         // composed per request over the caller's query text.
         const lex = buildLexMatchLeg({
-          // The enriched summary carries what the scene is about; the
-          // canonical gist only its time, speakers and opening words.
-          fields: ['enrichedGist', 'gist'],
+          // The enriched summary only: it carries what the scene is
+          // about. Scored beside it, the canonical gist (time, speakers,
+          // opening words) put scenes in that merely opened with the
+          // question's words — on LongMemEval-S (2026-12-08) it pushed out
+          // the FarmFresh scene (gpt4_1916e0ea) and the kitchen-mat one
+          // (gpt4_ab202e7f) that the enriched-only leg ranked in. A scene
+          // the enricher has not reached yet waits for the scheduled pass
+          // (SCENES_LLM_ENRICHMENT, on by default) to become findable here.
+          fields: ['enrichedGist'],
           // Words naming a period ("in the past three months") match
           // scenes that happen to say them, not the ones the question
           // is about; the subject is what the leg scores.
