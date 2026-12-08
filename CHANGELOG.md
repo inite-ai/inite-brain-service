@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.21.0](https://github.com/inite-ai/inite-brain-service/compare/v2.20.1...v2.21.0) (2026-12-08)
+
+
+### Features
+
+* **search:** a question about "four weeks ago" also searches what was said four weeks ago ([#1092](https://github.com/inite-ai/inite-brain-service/issues/1092)) ([bd77932](https://github.com/inite-ai/inite-brain-service/commit/bd7793238e4f40e83a64ab5cab82a6896b51ed91))
+
 ## [2.20.1](https://github.com/inite-ai/inite-brain-service/compare/v2.20.0...v2.20.1) (2026-12-08)
 
 
