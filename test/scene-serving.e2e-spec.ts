@@ -161,7 +161,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
   });
 
   it('registry promotion: lane OFF ⇒ the world registers "built", never "live"', async () => {
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
     const run = await compose();
     expect(run).toMatchObject({ conversations: 1 });
     expect(run.scenes).toBeGreaterThanOrEqual(1);
@@ -176,7 +176,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     const rows = await projectionRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]!.status).toBe('live');
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
 
     // The scene the lane will serve — stamped to this user by the
     // composer's own scope fold (one user's turns ⇒ userId set).
@@ -200,7 +200,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
   });
 
   it('CONTROL — lane off: no episodic section, no evidenceCitations (byte-identical serving)', async () => {
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
     const state = mockSynthesizeOpenAi(f.app, [
       JSON.stringify({
         answer: `The flat lease was signed [${factId}].`,
@@ -251,7 +251,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     const verifyPrompt = state.calls[1]!.user;
     expect(verifyPrompt).toContain('Episodic record (scene summaries');
     expect(verifyPrompt).toContain(sceneGist);
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
   });
 
   it('FENCE — a CROSS-USER caller gets NO scene line and cannot cite the scene', async () => {
@@ -271,7 +271,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     expect(res.body.evidenceCitations).toBeUndefined();
     expect(state.calls[0]!.user).not.toContain('Episodic record');
     expect(state.calls[0]!.user).not.toContain(sceneId);
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
   });
 
   it('FENCE — an UNSCOPED caller gets NO scene line (scoped-user-only)', async () => {
@@ -287,7 +287,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     expect(res.status).toBe(201);
     expect(state.calls[0]!.user).not.toContain('Episodic record');
     expect(state.calls[0]!.user).not.toContain('[memory_episode:');
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
   });
 
   /**
@@ -339,7 +339,7 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     expect(state.calls[0]!.user).toContain(sceneGist);
     expect(res.body.evidenceCitations).toHaveLength(1);
     expect(res.body.evidenceCitations[0]).toMatchObject({ sceneId, excerpt: sceneGist });
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
     delete process.env.SCENES_GIST_EMBEDDING;
   });
 
@@ -359,6 +359,6 @@ describe('Scene serving lane e2e (the episodic plane’s first read)', () => {
     expect(res.status).toBe(201);
     expect(state.calls[0]!.user).not.toContain('Episodic record');
     expect(res.body.evidenceCitations).toBeUndefined();
-    delete process.env.RETRIEVAL_SCENE_LANE;
+    process.env.RETRIEVAL_SCENE_LANE = '0';
   });
 });

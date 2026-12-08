@@ -50,7 +50,14 @@ describe('memory_episode — shadow scenes substrate (e2e)', () => {
     // cuts would follow the stub embedder, not the text); the
     // fingerprint/coexistence case flips the fingerprint on for world B.
     // Restore whatever the environment had in afterAll.
-    for (const k of ['SCENES_VERSION_FINGERPRINT', 'SCENES_TOPIC_BOUNDARY']) {
+    // The scene lane is on by default (assistant_chat), and a world composed
+    // with it on registers 'live'; this substrate suite pins it off so its
+    // worlds register 'built' (promotion is scene-serving.e2e-spec's case).
+    for (const k of [
+      'SCENES_VERSION_FINGERPRINT',
+      'SCENES_TOPIC_BOUNDARY',
+      'RETRIEVAL_SCENE_LANE',
+    ]) {
       saved[k] = process.env[k];
       process.env[k] = '0';
     }

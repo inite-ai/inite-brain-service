@@ -209,8 +209,8 @@ describe('genre presets — full effective profile per genre (snapshot)', () => 
     factsAsKeysCap: 8,
     // MM-zoom PR2: unmeasured on every genre — no preset sets it.
     fragmentLane: true,
-    // Scene lane (episodic plane's first serving reader): unmeasured on
-    // every genre — no preset sets it.
+    // Scene lane (episodic plane's first serving reader): measured on
+    // assistant_chat only — no other preset sets it.
     sceneLane: false,
     timeFilter: true,
     dateMath: true,
@@ -261,6 +261,8 @@ describe('genre presets — full effective profile per genre (snapshot)', () => 
       sceneTraces: true,
       // preset: V9 verdict-decline win (+17.5pp abstention, BEAM)
       abstentionCalibration: 'verifier',
+      // preset: scene lane over enriched summaries (64/70 vs 60/70, LongMemEval-S)
+      sceneLane: true,
     };
     expect(wire(resolveRetrievalProfile(env({})))).toEqual(expected);
     expect(wire(resolveRetrievalProfile(env({ RETRIEVAL_GENRE: 'assistant_chat' })))).toEqual(
