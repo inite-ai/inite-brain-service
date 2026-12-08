@@ -112,10 +112,24 @@ describe('SceneLaneService — world selection (the registry IS the activation r
     expect(registry).toHaveLength(1);
     expect(registry[0]!.sql).toContain("name = 'scenes'");
     expect(registry[0]!.sql).toContain("status = 'live'");
+    // Two lexical reads (enriched summaries, then unenriched gists), both
+    // pinned to the live world.
     const scenes = sceneQueries(calls);
-    expect(scenes).toHaveLength(1);
-    expect(scenes[0]!.sql).toContain('segmenterVersion = $world');
-    expect(scenes[0]!.params).toMatchObject({ world: 'scene-segmenter-v1+ab12cd34' });
+    expect(scenes).toHaveLength(2);
+    for (const q of scenes) {
+      expect(q.sql).toContain('segmenterVersion = $world');
+      expect(q.params).toMatchObject({ world: 'scene-segmenter-v1+ab12cd34' });
+    }
+  });
+
+  it('scores an enriched scene by its summary, an unenriched one by its gist, enriched first', async () => {
+    const { surreal, calls } = surrealOf({ rows: [row({})] });
+    await new SceneLaneService(surreal).sceneLines(baseOpts);
+    const [enriched, unenriched] = sceneQueries(calls);
+    expect(enriched!.sql).toContain('enrichedGist @1@ $t0');
+    expect(enriched!.sql).not.toContain(' gist @');
+    expect(unenriched!.sql).toContain('gist @1@ $t0');
+    expect(unenriched!.sql).toContain('AND enrichedGist IS NONE');
   });
 
   it('NO live world ⇒ EMPTY, and the scene table is never queried (fail-closed)', async () => {
@@ -160,7 +174,7 @@ describe('SceneLaneService — the fence stack', () => {
     // The disjunctive BM25 leg over the 0106 gist FULLTEXT index — NOT a
     // phrase-shaped `@1@ $query` (AND-semantics would need the whole
     // question inside one gist).
-    // The enriched summary only, never the canonical gist.
+    // The first read scores the enriched summary only.
     expect(sql).toContain('enrichedGist @1@ $t0');
     expect(sql).not.toContain(' gist @');
     expect(sql).toContain('math::sum(');
