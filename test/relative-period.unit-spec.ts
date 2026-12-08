@@ -1,4 +1,8 @@
-import { parseRelativePeriod } from '../src/search/internals/relative-period';
+import {
+  parseRelativePeriod,
+  periodFacet,
+  withoutRelativePeriod,
+} from '../src/search/internals/relative-period';
 
 /**
  * The period a question names relative to when it is asked
@@ -60,5 +64,26 @@ describe('parseRelativePeriod', () => {
     expect(parseRelativePeriod('a few days ago I said something', at)).toBeNull();
     expect(parseRelativePeriod('Что я купил неделю назад?', at)).toBeNull();
     expect(parseRelativePeriod('four weeks ago', new Date(Number.NaN))).toBeNull();
+  });
+});
+
+describe('the period facet query: the question without the words naming the period', () => {
+  it.each([
+    [
+      'I mentioned an investment for a competition four weeks ago? What did I buy?',
+      'I mentioned an investment for a competition? What did I buy?',
+    ],
+    [
+      'How many dinner parties have I attended in the past month?',
+      'How many dinner parties have I attended?',
+    ],
+    ['What did I eat yesterday?', 'What did I eat?'],
+    ['Which bike did I fixed or serviced the past weekend?', 'Which bike did I fixed or serviced?'],
+  ])('%s', (q, rest) => expect(withoutRelativePeriod(q)).toBe(rest));
+
+  it('periodFacet: window and words together; nothing left or no period → null', () => {
+    expect(periodFacet('What did I buy two weeks ago?', at)?.query).toBe('What did I buy?');
+    expect(periodFacet('What did I buy?', at)).toBeNull();
+    expect(periodFacet('two weeks ago', at)).toBeNull();
   });
 });

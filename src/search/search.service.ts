@@ -37,7 +37,7 @@ import {
   markFacetBest,
   mergeFacetPass,
 } from './internals/facet-coverage';
-import { parseRelativePeriod } from './internals/relative-period';
+import { periodFacet } from './internals/relative-period';
 import { parseQueryTimeRange } from './internals/time-range';
 import { applyPprPrior } from './internals/ppr';
 import { shouldSkipRerankByMargin } from './internals/rerank-skip';
@@ -482,11 +482,7 @@ export class SearchService {
       providerFailures: new Set(),
     };
     const facets = profile.facetCoverage
-      ? facetPlanOf(dto.query, {
-          conjuncts: queryFacets(dto.query),
-          // A period named relative to when the question is asked: its asOf.
-          period: parseRelativePeriod(dto.query, asOf ?? new Date()),
-        })
+      ? facetPlanOf({ conjuncts: queryFacets(dto.query), period: periodFacet(dto.query, asOf) })
       : undefined;
     if (facets) ctx.facets = facets;
     // Audit W4 #20: only the DB-touching stages run inside the scoped

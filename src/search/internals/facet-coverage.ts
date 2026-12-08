@@ -46,15 +46,19 @@ export function emptyFacetPlan(queries: string[]): FacetPlan {
  * else none) and, when it names a period relative to when it is asked,
  * the period facet. Null when there is neither.
  */
-export function facetPlanOf(
-  query: string,
-  { conjuncts, period }: { conjuncts: string[]; period: QueryTimeRange | null },
-): FacetPlan | undefined {
+export function facetPlanOf({
+  conjuncts,
+  period,
+}: {
+  conjuncts: string[];
+  /** The period's window and the question without the words naming it. */
+  period: { window: QueryTimeRange; query: string } | null;
+}): FacetPlan | undefined {
   const plan = emptyFacetPlan(conjuncts.length >= 2 ? conjuncts : []);
   if (period) {
-    plan.queries.push(query);
+    plan.queries.push(period.query);
     plan.rankings.push([]);
-    plan.windows.push(period);
+    plan.windows.push(period.window);
   }
   return plan.queries.length > 0 ? plan : undefined;
 }

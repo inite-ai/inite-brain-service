@@ -80,3 +80,40 @@ export function parseRelativePeriod(query: string, at: Date): QueryTimeRange | n
   if (YESTERDAY_RE.test(query)) return { fromMs: now - 2 * DAY_MS, toMs: now };
   return null;
 }
+
+/**
+ * The question with its relative period taken out, for the period
+ * facet's own pass: the window already carries the time, and its words
+ * left in only match facts that happen to say them — on 6e984302 the
+ * pass over the four-week window ranked "Step 4: define design
+ * principles" first, by "four", over the sculpting tools.
+ */
+export function withoutRelativePeriod(query: string): string {
+  return query
+    .replace(new RegExp(AGO_RE.source, 'gi'), ' ')
+    .replace(
+      new RegExp(
+        String.raw`\b(?:in\s+|during\s+|over\s+)?(?:the\s+)?` + SPAN_RE.source.slice(2),
+        'gi',
+      ),
+      ' ',
+    )
+    .replace(new RegExp(YESTERDAY_RE.source, 'gi'), ' ')
+    .replace(/\s+([?.!,])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The period facet of a question asked at `asOf` (now when absent — a
+ * period named relative to when it is asked): its window and its words
+ * without the period, or null.
+ */
+export function periodFacet(
+  query: string,
+  asOf: Date | null,
+): { window: QueryTimeRange; query: string } | null {
+  const window = parseRelativePeriod(query, asOf ?? new Date());
+  const rest = window ? withoutRelativePeriod(query) : '';
+  return window && rest ? { window, query: rest } : null;
+}

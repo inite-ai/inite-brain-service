@@ -140,19 +140,18 @@ describe('the period facet', () => {
   };
 
   it('joins the conjunct facets as the whole question with its window', () => {
-    const plan = facetPlanOf('Q', { conjuncts: ['a', 'b'], period });
+    const plan = facetPlanOf({ conjuncts: ['a', 'b'], period: { window: period, query: 'Q' } });
     expect(plan?.queries).toEqual(['a', 'b', 'Q']);
     expect(plan?.windows).toEqual([null, null, period]);
     expect(plan?.rankings).toEqual([[], [], []]);
   });
 
   it('stands alone when the question names no conjuncts; none of either → no plan', () => {
-    expect(facetPlanOf('Q', { conjuncts: ['only one'], period })?.queries).toEqual(['Q']);
-    expect(facetPlanOf('Q', { conjuncts: [], period: null })).toBeUndefined();
-    expect(facetPlanOf('Q', { conjuncts: ['a', 'b'], period: null })?.windows).toEqual([
-      null,
-      null,
-    ]);
+    expect(
+      facetPlanOf({ conjuncts: ['only one'], period: { window: period, query: 'Q' } })?.queries,
+    ).toEqual(['Q']);
+    expect(facetPlanOf({ conjuncts: [], period: null })).toBeUndefined();
+    expect(facetPlanOf({ conjuncts: ['a', 'b'], period: null })?.windows).toEqual([null, null]);
   });
 
   it("narrows the pass's filter to the window, leaving the base filter as it is", () => {
