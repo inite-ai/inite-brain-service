@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.22.1](https://github.com/inite-ai/inite-brain-service/compare/v2.22.0...v2.22.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **synthesize:** the scene lane finds scenes by their enriched summary only, and by what the question is about ([#1096](https://github.com/inite-ai/inite-brain-service/issues/1096)) ([6bd6876](https://github.com/inite-ai/inite-brain-service/commit/6bd6876313a7526aaf50cd85ad44041c2bd1ca69))
+
 ## [2.22.0](https://github.com/inite-ai/inite-brain-service/compare/v2.21.0...v2.22.0) (2026-12-08)
 
 
