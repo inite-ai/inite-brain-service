@@ -54,9 +54,15 @@ const UNITS: Record<string, [number, number]> = {
 
 const AGO_RE =
   /\b(\d{1,3}|a couple of|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(day|week|month)s?\s+ago\b/i;
-/** "last week", "the past month", "last weekend" → days reached back. */
-const SPAN_RE = /\b(?:last|past)\s+(weekend|week|month)\b/i;
-const SPAN_DAYS: Record<string, number> = { weekend: 9, week: 14, month: 45 };
+/**
+ * "last week", "the past month", "last weekend", "the past three months",
+ * "the last 10 days" → days reached back.
+ */
+const SPAN_RE =
+  /\b(?:last|past)\s+(?:(\d{1,3}|a couple of|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+)?(weekend|week|month|day)s?\b/i;
+const SPAN_DAYS: Record<string, number> = { weekend: 9, week: 14, month: 45, day: 2 };
+/** Per extra unit of "the past N units". */
+const UNIT_DAYS: Record<string, number> = { week: 7, month: 30, day: 1 };
 const YESTERDAY_RE = /\byesterday\b/i;
 
 /** The window the question names relative to `at`, or null. */
@@ -74,8 +80,14 @@ function parseRelativePeriod(query: string, at: Date): QueryTimeRange | null {
   }
   const span = SPAN_RE.exec(query);
   if (span) {
-    const days = SPAN_DAYS[(span[1] ?? '').toLowerCase()];
-    return days ? { fromMs: now - days * DAY_MS, toMs: now } : null;
+    const unit = (span[2] ?? '').toLowerCase();
+    const word = (span[1] ?? '').toLowerCase();
+    const n = !word ? 1 : /^\d+$/.test(word) ? Number(word) : (NUMBER_WORDS[word] ?? 0);
+    const base = SPAN_DAYS[unit];
+    if (!base || !n) return null;
+    // One unit reaches back its usual span; each further unit adds its length.
+    const days = base + (n - 1) * (UNIT_DAYS[unit] ?? 0);
+    return { fromMs: now - days * DAY_MS, toMs: now };
   }
   if (YESTERDAY_RE.test(query)) return { fromMs: now - 2 * DAY_MS, toMs: now };
   return null;
@@ -86,9 +98,12 @@ function parseRelativePeriod(query: string, at: Date): QueryTimeRange | null {
  * facet's own pass: the window already carries the time, and its words
  * left in only match facts that happen to say them — on 6e984302 the
  * pass over the four-week window ranked "Step 4: define design
- * principles" first, by "four", over the sculpting tools.
+ * principles" first, by "four", over the sculpting tools. The scene
+ * lane's lexical leg reads it too: "the three trips I took in the past
+ * three months" pulled the scenes about fitness classes "for the past
+ * three months" (gpt4_7f6b06db, 2026-12-08).
  */
-function withoutRelativePeriod(query: string): string {
+export function withoutRelativePeriod(query: string): string {
   return query
     .replace(new RegExp(AGO_RE.source, 'gi'), ' ')
     .replace(

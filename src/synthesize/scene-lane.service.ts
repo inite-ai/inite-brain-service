@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { SurrealService } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
 import { sceneUserGate, sharedSceneGate } from '../auth/segment-scope';
+import { withoutRelativePeriod } from '../search/internals/relative-period';
 import { scopeFenceSql } from '../auth/scope-visibility';
 import { sceneStamp, sceneVisible, type EvidenceCaller } from './evidence-visibility';
 import { buildLexMatchLeg } from '../search/internals/lex-leg';
@@ -237,25 +238,37 @@ export class SceneLaneService {
           : [[] as SceneLaneRow[]];
         // The or_terms disjunctive BM25 leg (see the class doc) —
         // composed per request over the caller's query text.
-        const lex = buildLexMatchLeg({
-          // The enriched summary carries what the scene is about; the
-          // canonical gist only its time, speakers and opening words.
-          fields: ['enrichedGist', 'gist'],
-          topic: opts.query,
-          mode: 'or_terms',
-        });
-        const [hits] = await db.query<[SceneLaneRow[]]>(
-          `SELECT ${select}, ${lex.score} AS score
-               FROM memory_episode
-              WHERE ${lex.where}
-                ${fences}
-              ORDER BY score DESC
-              LIMIT $k`,
-          { ...lex.params, ...gate.params, ...scope.params, world, k: fetchK },
-        );
+        // Words naming a period ("in the past three months") match scenes
+        // that happen to say them, not the ones the question is about; the
+        // subject is what the lexical leg scores.
+        const topic = withoutRelativePeriod(opts.query) || opts.query;
+        const lexOver = async (field: 'enrichedGist' | 'gist', only: string) => {
+          const lex = buildLexMatchLeg({ fields: [field], topic, mode: 'or_terms' });
+          const [rows] = await db.query<[SceneLaneRow[]]>(
+            `SELECT ${select}, ${lex.score} AS score
+                 FROM memory_episode
+                WHERE ${lex.where} ${only}
+                  ${fences}
+                ORDER BY score DESC
+                LIMIT $k`,
+            { ...lex.params, ...gate.params, ...scope.params, world, k: fetchK },
+          );
+          return rows ?? [];
+        };
+        // An enriched scene is scored by its summary only: scored by the
+        // canonical gist too (time, speakers, opening words), scenes that
+        // merely opened with the question's words came in — on
+        // LongMemEval-S (2026-12-08) they pushed out the FarmFresh scene
+        // (gpt4_1916e0ea) and the kitchen-mat one (gpt4_ab202e7f). A scene
+        // the enricher has not reached yet is scored by its gist, and only
+        // fills what the enriched matches leave: one list, enriched first.
+        const hits = [
+          ...(await lexOver('enrichedGist', '')),
+          ...(await lexOver('gist', 'AND enrichedGist IS NONE')),
+        ];
         // RRF (the house fusion): with an empty dense list this is the
-        // BM25 ordering, unchanged.
-        return { world, rows: rrfFuse([dense ?? [], hits ?? []]) };
+        // lexical ordering, unchanged.
+        return { world, rows: rrfFuse([dense ?? [], hits]) };
       });
       if (found.rows.length === 0) return EMPTY_RESULT;
       return this.render(found.rows, { callerScopes: opts.callerScopes, userId }, found.world);
