@@ -35,14 +35,23 @@ export const RESOLUTION_CANDIDATES = 6;
 /** New facts per judged batch (one model call, or one harness batch). */
 export const RESOLUTION_FACTS_PER_BATCH = 8;
 
-const RESOLUTION_VERDICTS = ['same', 'replaces', 'contradicts', 'unrelated'] as const;
+const RESOLUTION_VERDICTS = [
+  'same',
+  'fuller',
+  'narrower',
+  'replaces',
+  'contradicts',
+  'unrelated',
+] as const;
 export type ResolutionVerdict = (typeof RESOLUTION_VERDICTS)[number];
 
 /** The judge's instructions — the server model's and the harness agent's. */
 export const FACT_RESOLUTION_SYSTEM = `You compare a NEW fact about an entity with facts already in memory about the same entity, and name how each memory fact relates to the new one.
 
 For each memory fact answer exactly one of:
-- same — it states the same thing as the new fact, possibly worded differently or less completely (a paraphrase, a confirmation).
+- same — it states the same thing as the new fact and no more or less: a paraphrase, a confirmation.
+- fuller — it states the same thing as the new fact AND more: a detail the new fact lacks (what was done to it, with whom, when, what it replaced). "replaced the worn-out mat with a new IKEA mat" is fuller than "has a new IKEA mat".
+- narrower — it states the same thing as the new fact but LESS: the new fact adds such a detail.
 - replaces — it is the same attribute of the same subject at a DIFFERENT time: one value succeeded the other (moved from X to Y, switched from A to B, the date moved, the plan changed). Do not decide which one is newer; only that they are successive values of one attribute.
 - contradicts — the same attribute of the same subject at the same time, and the two values cannot both be true, with nothing saying one replaced the other (two sources disagree).
 - unrelated — anything else: a different attribute, compatible details, a reason or a plan ABOUT the attribute rather than its value, two separate occurrences of the same kind of thing (two visits, two payments).
@@ -191,6 +200,13 @@ export function keepRecordSlots(
  * holds from the EARLIER valid time closes, whichever arrived first — the
  * bitemporal reading; an equal valid time falls back to arrival order.
  * `same`: the later-learned row corroborates the earlier one.
+ * `fuller` / `narrower`: the statement that says less corroborates the
+ * one that says more. Before these two, `same` covered "less completely"
+ * too and kept the EARLIER row: on the LongMemEval-S harness (2026-12-08)
+ * "replaced the worn-out kitchen mat" was hidden behind "has a new kitchen
+ * mat", and "a day hike to Muir Woods with my family" behind "hiked the
+ * Dipsea Trail at Muir Woods" — two of four misses in a 22-question
+ * sample, each the richer fact read correctly and then lost here.
  * `contradicts`: both stand, competing.
  */
 export function resolutionActions(
@@ -214,6 +230,15 @@ export function resolutionActions(
         out.push({ kind: 'corroborate', incumbent: incumbent.id, younger: younger.id });
         break;
       }
+      // One statement of the same thing says more: it is the one that
+      // stays readable, whichever was learned first — corroborating hides
+      // the other row from retrieval.
+      case 'fuller':
+        out.push({ kind: 'corroborate', incumbent: c.id, younger: fact.id });
+        break;
+      case 'narrower':
+        out.push({ kind: 'corroborate', incumbent: fact.id, younger: c.id });
+        break;
       case 'contradicts':
         out.push({ kind: 'compete', a: c.id, b: fact.id });
         break;
