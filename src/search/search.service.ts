@@ -33,6 +33,7 @@ import { queryFacets } from './internals/query-structure';
 import {
   facetPlanOf,
   facetWhere,
+  periodPassMode,
   isFacetBest,
   markFacetBest,
   mergeFacetPass,
@@ -898,10 +899,11 @@ export class SearchService {
     // scoped connection; a question has at most MAX_FACETS of them.
     let added = 0;
     for (const [facet, query] of plan.queries.entries()) {
+      const window = plan.windows[facet];
       const pass = await this.retrieval.runRetrievalStage(
         db,
-        { ...ctx, dto: { ...ctx.dto, query } },
-        facetWhere(baseWhere, plan.windows[facet]),
+        { ...ctx, mode: periodPassMode(ctx.mode, window), dto: { ...ctx.dto, query } },
+        facetWhere(baseWhere, window),
       );
       added += mergeFacetPass(fused, plan, { facet, rows: pass });
     }

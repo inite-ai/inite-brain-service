@@ -2,6 +2,7 @@ import {
   emptyFacetPlan,
   facetPlanOf,
   facetWhere,
+  periodPassMode,
   isFacetBest,
   markFacetBest,
   mergeFacetPass,
@@ -166,5 +167,14 @@ describe('the period facet', () => {
       facetTo: new Date(period.toMs),
     });
     expect(base.params).toEqual({ s: 'active' });
+  });
+});
+
+describe('periodPassMode', () => {
+  const w = { fromMs: 0, toMs: 1 };
+  it('a windowed pass ranks by meaning; the others and a lexical caller keep their mode', () => {
+    expect(periodPassMode('hybrid', w)).toBe('vector');
+    expect(periodPassMode('hybrid', null)).toBe('hybrid');
+    expect(periodPassMode('lexical', w)).toBe('lexical');
   });
 });

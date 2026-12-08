@@ -142,3 +142,19 @@ export function markFacetBest(
 export function isFacetBest(row: ScoredRow): boolean {
   return row.breakdown.facet !== undefined;
 }
+
+/**
+ * The period facet's pass ranks its window by meaning alone. Within a few
+ * days of memory the lexical leg scores the question's leftover function
+ * words: on 6e984302 the window's top three were "tell the assistant
+ * what…", "how long to bake…" and "Step 4: define design principles
+ * answering what, why, and how" (fused ~0.6), and the three sculpting
+ * tools sat below 0.25; dense-only put a sculpting tool first. A caller
+ * that asked for lexical search keeps it.
+ */
+export function periodPassMode<M extends string>(
+  mode: M,
+  window: QueryTimeRange | null | undefined,
+): M | 'vector' {
+  return window && mode !== 'lexical' ? 'vector' : mode;
+}
