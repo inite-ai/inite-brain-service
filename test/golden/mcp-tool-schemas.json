@@ -1380,47 +1380,34 @@
         "maxLength": 200
       },
       "queryPlan": {
-        "description": "Your plan of the question, when it names several things or a period (\"a week ago\", \"since Easter\"): facets, period bounds, subject",
+        "description": "Your plan of the question: facets (one question per thing it asks), period it names (from/to, resolved against asOf), subject (the question minus period words)",
         "type": "object",
         "properties": {
           "facets": {
-            "description": "The question once per separate thing it asks about (2–4), each self-contained",
-            "maxItems": 4,
             "type": "array",
             "items": {
-              "type": "string",
-              "maxLength": 500
+              "type": "string"
             }
           },
           "period": {
-            "description": "The period the question names, resolved against asOf (ISO bounds)",
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "from": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "to": {
-                    "type": "string",
-                    "format": "date-time"
-                  }
-                },
-                "required": [
-                  "from",
-                  "to"
-                ]
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time"
               },
-              {
-                "type": "null"
+              "to": {
+                "type": "string",
+                "format": "date-time"
               }
+            },
+            "required": [
+              "from",
+              "to"
             ]
           },
           "subject": {
-            "description": "The question without the words that name its period",
-            "type": "string",
-            "maxLength": 500
+            "type": "string"
           }
         }
       },
@@ -1648,47 +1635,34 @@
         "maxLength": 200
       },
       "queryPlan": {
-        "description": "Your plan of the question, when it names several things or a period (\"a week ago\", \"since Easter\"): facets, period bounds, subject",
+        "description": "Your plan of the question: facets (one question per thing it asks), period it names (from/to, resolved against asOf), subject (the question minus period words)",
         "type": "object",
         "properties": {
           "facets": {
-            "description": "The question once per separate thing it asks about (2–4), each self-contained",
-            "maxItems": 4,
             "type": "array",
             "items": {
-              "type": "string",
-              "maxLength": 500
+              "type": "string"
             }
           },
           "period": {
-            "description": "The period the question names, resolved against asOf (ISO bounds)",
-            "anyOf": [
-              {
-                "type": "object",
-                "properties": {
-                  "from": {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  "to": {
-                    "type": "string",
-                    "format": "date-time"
-                  }
-                },
-                "required": [
-                  "from",
-                  "to"
-                ]
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date-time"
               },
-              {
-                "type": "null"
+              "to": {
+                "type": "string",
+                "format": "date-time"
               }
+            },
+            "required": [
+              "from",
+              "to"
             ]
           },
           "subject": {
-            "description": "The question without the words that name its period",
-            "type": "string",
-            "maxLength": 500
+            "type": "string"
           }
         }
       },
