@@ -1379,6 +1379,51 @@
         "type": "string",
         "maxLength": 200
       },
+      "queryPlan": {
+        "description": "Your plan of the question, when it names several things or a period (\"a week ago\", \"since Easter\"): facets, period bounds, subject",
+        "type": "object",
+        "properties": {
+          "facets": {
+            "description": "The question once per separate thing it asks about (2–4), each self-contained",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "period": {
+            "description": "The period the question names, resolved against asOf (ISO bounds)",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "description": "The question without the words that name its period",
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      },
       "detail": {
         "description": "focus (default): the retrieved facts laid out by day, each as the fact or its source turn, whichever is shorter. compact: every fact of the matched entities, with entity ids. full: adds ids, scores, trust keys",
         "type": "string",
@@ -1601,6 +1646,51 @@
         "description": "Per-user memory scope: tenant-global plus this user's personal facts; omit for tenant-global only",
         "type": "string",
         "maxLength": 200
+      },
+      "queryPlan": {
+        "description": "Your plan of the question, when it names several things or a period (\"a week ago\", \"since Easter\"): facets, period bounds, subject",
+        "type": "object",
+        "properties": {
+          "facets": {
+            "description": "The question once per separate thing it asks about (2–4), each self-contained",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          },
+          "period": {
+            "description": "The period the question names, resolved against asOf (ISO bounds)",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                },
+                "required": [
+                  "from",
+                  "to"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "description": "The question without the words that name its period",
+            "type": "string",
+            "maxLength": 500
+          }
+        }
       },
       "run": {
         "type": "object",

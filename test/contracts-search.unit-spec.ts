@@ -29,6 +29,7 @@ const fullSearchRequest: Required<SearchDto> = {
   predicates: ['complained_about'],
   entityIds: ['knowledge_entity:cuid_abc'],
   asOf: '2026-09-01T00:00:00.000Z',
+  queryPlan: { facets: ['rent in May', 'gas in May'], period: null, subject: 'spend' },
   userId: 'user_42',
   minConfidence: 0.2,
   includeContested: true,

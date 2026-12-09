@@ -1,4 +1,5 @@
 import {
+  IsObject,
   IsString,
   IsOptional,
   IsNumber,
@@ -10,6 +11,7 @@ import {
   Max,
   MaxLength,
 } from 'class-validator';
+import type { QueryPlan } from '../internals/query-plan';
 
 export type SearchMode = 'vector' | 'lexical' | 'hybrid';
 
@@ -56,6 +58,16 @@ export class SearchDto {
   @IsOptional()
   @IsISO8601()
   asOf?: string;
+
+  /**
+   * The caller's plan of the question (#1098): its separate facets, the
+   * period it names (ISO bounds, resolved against asOf), and its subject
+   * without the period words. Validated in code (parseQueryPlan); a
+   * malformed part is dropped. Absent → the English parsers guess.
+   */
+  @IsOptional()
+  @IsObject()
+  queryPlan?: QueryPlan;
 
   /**
    * Per-user scope (migration 0055). When set, results include the

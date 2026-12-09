@@ -5790,6 +5790,47 @@
           "queryLang": {
             "type": "string"
           },
+          "queryPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "facets": {
+                "items": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "period": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "subject": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "requireProvenance": {
             "type": "boolean"
           },
@@ -8348,6 +8389,47 @@
           },
           "queryLang": {
             "type": "string"
+          },
+          "queryPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "facets": {
+                "items": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "period": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "subject": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
           "requireProvenance": {
             "type": "boolean"
@@ -11143,6 +11225,47 @@
           },
           "queryLang": {
             "type": "string"
+          },
+          "queryPlan": {
+            "additionalProperties": false,
+            "properties": {
+              "facets": {
+                "items": {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "period": {
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "from": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "from",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "subject": {
+                "maxLength": 500,
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
           "requireProvenance": {
             "type": "boolean"
