@@ -140,8 +140,12 @@ describe('MCP tool profiles over HTTP', () => {
     // Experience memory (#1059, listed in full and not in core): three
     // tools, ~580, published as bare shapes, so the ceiling moved by that
     // much. Core is unchanged.
+    // The caller's query plan (#1098) rides on search_knowledge and
+    // synthesize — both in core — as one bare described object, ~105
+    // tokens each: full 10 865 (under its ceiling), core ~2 590 → 2 796,
+    // so the core ceiling moved by those two arguments' worth.
     expect(full).toBeLessThan(10_900);
-    expect(core).toBeLessThan(2_600);
+    expect(core).toBeLessThan(2_850);
   });
 
   it('rejects a typo instead of quietly serving everything', async () => {
