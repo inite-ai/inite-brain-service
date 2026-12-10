@@ -3,6 +3,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { SearchService, SearchHit } from '../search/search.service';
 import type { LaneId, RetrievalProfile } from '../search/retrieval-profile';
 import type { SearchDto } from '../search/dto/search.dto';
+import { parseQueryPlan } from '../search/internals/query-plan';
 import { getAbortSignal } from '../common/request-context';
 import { withSpan } from '../common/tracing';
 import { extractStandingInstructions } from './answer-router';
@@ -384,17 +385,20 @@ export class EvidenceCollectorService {
     query,
     callerScopes,
     userId,
+    dto,
   }: {
     profile: RetrievalProfile;
     companyId: string;
     query: string;
     callerScopes: string[];
     userId?: string | undefined;
+    dto?: SearchDto | undefined;
   }): Promise<{ lines: string[]; byId: ReadonlyMap<string, CitableScene> }> {
     const empty = { lines: [], byId: new Map<string, CitableScene>() };
     if (!profile.sceneLane || !this.sceneLane) return empty;
     if (getAbortSignal()?.aborted) return empty;
-    return this.sceneLane.sceneLines({ companyId, query, callerScopes, userId });
+    const subject = parseQueryPlan(dto?.queryPlan)?.subject ?? undefined;
+    return this.sceneLane.sceneLines({ companyId, query, callerScopes, userId, subject });
   }
 
   /**

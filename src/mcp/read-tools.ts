@@ -2,6 +2,7 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { z } from 'zod';
 import { isoDateTime } from './iso-datetime';
 import { userScopeArg } from './user-scope-arg';
+import { queryPlanArg } from './query-plan-arg';
 import { envFlagNotDisabled } from '../common/env-validation';
 import type { SearchService } from '../search/search.service';
 import type { EntitiesService } from '../entities/entities.service';
@@ -161,6 +162,7 @@ function registerSearchTools({ server, companyId, scopes, deps }: RegisterReadTo
           ),
         minConfidence: z.number().min(0).max(1).optional(),
         userId: userScopeArg,
+        queryPlan: queryPlanArg,
         detail: z
           .enum(['focus', 'compact', 'full'])
           .optional()
@@ -180,6 +182,7 @@ function registerSearchTools({ server, companyId, scopes, deps }: RegisterReadTo
           ...(args.asOf !== undefined ? { asOf: args.asOf } : {}),
           ...(args.minConfidence !== undefined ? { minConfidence: args.minConfidence } : {}),
           ...(args.userId !== undefined ? { userId: args.userId } : {}),
+          ...(args.queryPlan !== undefined ? { queryPlan: args.queryPlan } : {}),
         },
         scopes,
       );
@@ -336,6 +339,7 @@ function registerSynthesizeTool({
           .describe(
             "Per-user memory scope: tenant-global plus this user's personal facts; omit for tenant-global only",
           ),
+        queryPlan: queryPlanArg,
         run: RUN_ARG,
       },
     },
@@ -353,6 +357,7 @@ function registerSynthesizeTool({
             ? { synthesisGuardrails: args.synthesisGuardrails }
             : {}),
           ...(args.userId !== undefined ? { userId: args.userId } : {}),
+          ...(args.queryPlan !== undefined ? { queryPlan: args.queryPlan } : {}),
         },
         callerScopes: scopes,
         onProgress: reporter,
