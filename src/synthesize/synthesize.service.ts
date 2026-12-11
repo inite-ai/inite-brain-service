@@ -29,7 +29,12 @@ import {
 import { applyEvidenceUnion } from './evidence-union';
 import type { LaneId } from './answer-router';
 import { runLaneProbe } from './lane-probe';
-import { getActiveRetrievalProfile, type RetrievalProfile } from '../search/retrieval-profile';
+import {
+  getActiveRetrievalProfile,
+  resolveSearchTuning,
+  type RetrievalProfile,
+} from '../search/retrieval-profile';
+import { withCrossEncoderBudget } from '../common/request-context';
 import { buildFactIndex, type Citation } from './fact-index';
 import { fragmentCitationsEnabled } from '../common/evidence-flags';
 import {
@@ -236,7 +241,12 @@ export class SynthesizeService {
     return servingBoundary(
       { metrics: this.metrics, decisions: this.decisions },
       opts.companyId,
-      (ctx) => this.synthesizeGrounded(opts, ctx),
+      // An answer read: the cross-encoder gets the answer budget for every
+      // read this request makes (search, lanes, the noise filter).
+      (ctx) =>
+        withCrossEncoderBudget(resolveSearchTuning().stageBudgets.crossEncoderAnswer, () =>
+          this.synthesizeGrounded(opts, ctx),
+        ),
     );
   }
 

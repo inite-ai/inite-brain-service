@@ -56,6 +56,61 @@ describe('resolutionActions — valid-time precedence', () => {
     ]);
   });
 
+  it('fuller / narrower: the statement that says more stays readable, whichever came first', () => {
+    // LongMemEval-S gpt4_ab202e7f (harness, 2026-12-08): the replacement was
+    // learned first, then "has a new mat" was judged against it.
+    const mat = (id: string, predicate: string, object: string, recordedAt: string) => ({
+      ...f(id, object, '2023-05-21T00:00:00Z', recordedAt),
+      predicate,
+    });
+    const replaced = mat(
+      'knowledge_fact:replaced',
+      'replaced_item',
+      'worn-out kitchen mat, replaced with a new IKEA mat',
+      '2026-12-07T10:00:00Z',
+    );
+    const owns = mat(
+      'knowledge_fact:owns',
+      'owns_kitchen_item',
+      'new kitchen mat from IKEA',
+      '2026-12-07T11:00:00Z',
+    );
+    expect(resolutionActions(owns, [replaced], new Map([[0, 'fuller']]))).toEqual([
+      { kind: 'corroborate', incumbent: 'knowledge_fact:replaced', younger: 'knowledge_fact:owns' },
+    ]);
+    // The other way round: the richer fact is the new one, the poorer was first.
+    const ownsFirst = { ...owns, recordedAt: '2026-12-07T09:00:00Z' };
+    expect(resolutionActions(replaced, [ownsFirst], new Map([[0, 'narrower']]))).toEqual([
+      { kind: 'corroborate', incumbent: 'knowledge_fact:replaced', younger: 'knowledge_fact:owns' },
+    ]);
+  });
+
+  it('the judge may answer fuller and narrower', () => {
+    expect(
+      parseResolution({
+        items: [
+          {
+            item: 'r1',
+            verdicts: [
+              { candidate: 'c1', verdict: 'fuller' },
+              { candidate: 'c2', verdict: 'narrower' },
+            ],
+          },
+        ],
+      }),
+    ).toEqual(
+      new Map([
+        [
+          0,
+          new Map([
+            [0, 'fuller'],
+            [1, 'narrower'],
+          ]),
+        ],
+      ]),
+    );
+  });
+
   it('contradicts: both stand, competing; unrelated and missing verdicts change nothing', () => {
     const other = f('knowledge_fact:x', 'Kafka', '2026-03-18T10:00:00Z', '2026-10-29T12:00:00Z');
     expect(

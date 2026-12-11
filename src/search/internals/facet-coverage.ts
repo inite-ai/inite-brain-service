@@ -1,3 +1,4 @@
+import type { QueryTimeRange } from './scoring';
 import type { EntityBucket, FusedRow, ScoredRow } from './types';
 
 /**
@@ -26,10 +27,56 @@ export interface FacetPlan {
   queries: string[];
   /** Per facet, its own pass's row ids, best first. */
   rankings: string[][];
+  /**
+   * Per facet, the period its pass draws candidates from, or null for no
+   * restriction. The period facet (relative-period.ts) is the whole
+   * question again, its candidates only the facts that hold from inside
+   * the period it names: "what did I buy four weeks ago" ranks what was
+   * said four weeks ago, not what is closest to "buy" in all of memory.
+   */
+  windows: Array<QueryTimeRange | null>;
 }
 
-export function emptyFacetPlan(queries: string[]): FacetPlan {
-  return { queries, rankings: queries.map(() => []) };
+function emptyFacetPlan(queries: string[]): FacetPlan {
+  return { queries, rankings: queries.map(() => []), windows: queries.map(() => null) };
+}
+
+/**
+ * The question's facets as one plan: its conjunct facets (two or more,
+ * else none) and, when it names a period relative to when it is asked,
+ * the period facet. Null when there is neither.
+ */
+export function facetPlanOf({
+  conjuncts,
+  period,
+}: {
+  conjuncts: string[];
+  /** The period's window and the question without the words naming it. */
+  period: { window: QueryTimeRange; query: string } | null;
+}): FacetPlan | undefined {
+  const plan = emptyFacetPlan(conjuncts.length >= 2 ? conjuncts : []);
+  if (period) {
+    plan.queries.push(period.query);
+    plan.rankings.push([]);
+    plan.windows.push(period.window);
+  }
+  return plan.queries.length > 0 ? plan : undefined;
+}
+
+/** The pass's filter: the base filter, narrowed to the facet's period when it has one. */
+export function facetWhere(
+  baseWhere: { sql: string; params: Record<string, unknown> },
+  window: QueryTimeRange | null | undefined,
+): { sql: string; params: Record<string, unknown> } {
+  if (!window) return baseWhere;
+  return {
+    sql: `${baseWhere.sql}\n        AND validFrom >= $facetFrom AND validFrom < $facetTo`,
+    params: {
+      ...baseWhere.params,
+      facetFrom: new Date(window.fromMs),
+      facetTo: new Date(window.toMs),
+    },
+  };
 }
 
 /**
@@ -94,4 +141,20 @@ export function markFacetBest(
 /** Whether a scored row is a facet's best fact (markFacetBest). */
 export function isFacetBest(row: ScoredRow): boolean {
   return row.breakdown.facet !== undefined;
+}
+
+/**
+ * The period facet's pass ranks its window by meaning alone. Within a few
+ * days of memory the lexical leg scores the question's leftover function
+ * words: on 6e984302 the window's top three were "tell the assistant
+ * what…", "how long to bake…" and "Step 4: define design principles
+ * answering what, why, and how" (fused ~0.6), and the three sculpting
+ * tools sat below 0.25; dense-only put a sculpting tool first. A caller
+ * that asked for lexical search keeps it.
+ */
+export function periodPassMode<M extends string>(
+  mode: M,
+  window: QueryTimeRange | null | undefined,
+): M | 'vector' {
+  return window && mode !== 'lexical' ? 'vector' : mode;
 }
