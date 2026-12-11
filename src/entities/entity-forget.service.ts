@@ -17,6 +17,7 @@ import {
   type TxBuilder,
 } from '../db/surreal.service';
 import { EmbedderService } from '../ai/embedder.service';
+import { addCommunityForgetLeg } from '../communities/community-forget';
 import {
   DocumentCascadePlan,
   planDocumentCascade,
@@ -388,6 +389,10 @@ export class EntityForgetService {
         );
         tx.add(`LET $sweepDel = (DELETE $sweepIds RETURN BEFORE)`);
         this.addDocSceneCascade(tx);
+        // Communities (#1101): a community's summary is text about its
+        // members, so one that held this entity goes whole — before the
+        // entity row its member edges point at.
+        addCommunityForgetLeg(tx);
         tx.add(`LET $docsDel = (DELETE $purgeDocs RETURN BEFORE)`);
         // Cascade hard-delete. Embedding columns die with the rows.
         tx.add(`DELETE knowledge_fact WHERE entityId = $ent`);

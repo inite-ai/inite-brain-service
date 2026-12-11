@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.23.0](https://github.com/inite-ai/inite-brain-service/compare/v2.22.1...v2.23.0) (2026-12-10)
+
+
+### Features
+
+* **search:** a caller can hand over its plan of the question — facets, period, subject — in any language ([#1100](https://github.com/inite-ai/inite-brain-service/issues/1100)) ([8988f1b](https://github.com/inite-ai/inite-brain-service/commit/8988f1b41f76ae2839524915673ed498e5537d1e))
+
 ## [2.22.1](https://github.com/inite-ai/inite-brain-service/compare/v2.22.0...v2.22.1) (2026-12-08)
 
 

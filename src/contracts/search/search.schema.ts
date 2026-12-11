@@ -42,6 +42,18 @@ export const SearchRequestSchema = z.strictObject({
   /** ISO-8601 world-time anchor (bitemporal slice). */
   asOf: z.string().optional(),
   /**
+   * The caller's plan of the question (#1098): facets, the named period
+   * (ISO bounds resolved against asOf) and the subject without the period
+   * words. A malformed part is dropped. Absent → the read path guesses.
+   */
+  queryPlan: z
+    .object({
+      facets: z.array(z.string().max(500)).max(4).optional(),
+      period: z.object({ from: z.string(), to: z.string() }).nullable().optional(),
+      subject: z.string().max(500).optional(),
+    })
+    .optional(),
+  /**
    * Per-user memory scope (migration 0055): results become
    * tenant-global PLUS this user's personal rows. Omitted =
    * tenant-global only (fail-closed).

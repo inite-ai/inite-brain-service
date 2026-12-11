@@ -179,9 +179,11 @@ export class SceneLaneService {
     companyId: string;
     query: string;
     callerScopes: string[];
-    /** Scope key of the asking end-user; omitted → the lane is EMPTY
-     *  (fence 2 — scoped-user-only, see the class doc). */
+    /** Scope key of the asking end-user; omitted → tenant-shared scenes
+     *  only (fence 2, see the class doc). */
     userId?: string | undefined;
+    /** The question's subject from the caller's plan (#1098), when it sent one. */
+    subject?: string | undefined;
   }): Promise<SceneLaneResult> {
     const userId = opts.userId;
     const fetchK = Math.max(SCENE_LANE_TOP_K * 3, 6);
@@ -241,7 +243,7 @@ export class SceneLaneService {
         // Words naming a period ("in the past three months") match scenes
         // that happen to say them, not the ones the question is about; the
         // subject is what the lexical leg scores.
-        const topic = withoutRelativePeriod(opts.query) || opts.query;
+        const topic = opts.subject || withoutRelativePeriod(opts.query) || opts.query;
         const lexOver = async (field: 'enrichedGist' | 'gist', only: string) => {
           const lex = buildLexMatchLeg({ fields: [field], topic, mode: 'or_terms' });
           const [rows] = await db.query<[SceneLaneRow[]]>(

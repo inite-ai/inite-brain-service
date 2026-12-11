@@ -39,6 +39,7 @@ import {
   mergeFacetPass,
 } from './internals/facet-coverage';
 import { periodFacet } from './internals/relative-period';
+import { facetsFromPlan, parseQueryPlan } from './internals/query-plan';
 import { parseQueryTimeRange } from './internals/time-range';
 import { applyPprPrior } from './internals/ppr';
 import { shouldSkipRerankByMargin } from './internals/rerank-skip';
@@ -482,9 +483,7 @@ export class SearchService {
       degraded: new Set(),
       providerFailures: new Set(),
     };
-    const facets = profile.facetCoverage
-      ? facetPlanOf({ conjuncts: queryFacets(dto.query), period: periodFacet(dto.query, asOf) })
-      : undefined;
+    const facets = profile.facetCoverage ? facetPlanOf(planFacetsOf(dto, asOf)) : undefined;
     if (facets) ctx.facets = facets;
     // Audit W4 #20: only the DB-touching stages run inside the scoped
     // connection; the cross-encoder pass and the external LLM rerank —
@@ -1000,4 +999,14 @@ function addAbsentBuckets(
   extra: Map<string, EntityBucket>,
 ): void {
   for (const [id, bucket] of extra) if (!byEntity.has(id)) byEntity.set(id, bucket);
+}
+
+/**
+ * The question's facet inputs: from the caller's plan when it sent one
+ * (#1098 — any language, any phrasing), else from the English parsers.
+ */
+function planFacetsOf(dto: SearchDto, asOf: Date | null): Parameters<typeof facetPlanOf>[0] {
+  const plan = parseQueryPlan(dto.queryPlan);
+  if (plan) return facetsFromPlan(plan, dto.query);
+  return { conjuncts: queryFacets(dto.query), period: periodFacet(dto.query, asOf) };
 }

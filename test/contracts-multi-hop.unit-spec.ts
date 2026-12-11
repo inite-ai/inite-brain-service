@@ -51,6 +51,7 @@ const fullRequest: Required<MultiHopDto> = {
   predicates: ['complained_about'],
   entityIds: [],
   asOf: '2026-09-01T00:00:00.000Z',
+  queryPlan: { facets: ['rent in May', 'gas in May'], period: null, subject: 'spend' },
   userId: 'user_42',
   minConfidence: 0.2,
   includeContested: false,

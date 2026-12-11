@@ -93,6 +93,14 @@ export interface RequestContext {
    * connection — a generator call after retrieval — to it.
    */
   companyId?: string;
+  /**
+   * The cross-encoder stage budget this request's reads run under, the
+   * way a gRPC deadline rides the call context. An answer read
+   * (synthesize) sets the longer answer budget so the local reranker can
+   * score its whole window; a hit list leaves it unset and keeps the
+   * stage default.
+   */
+  crossEncoderBudgetMs?: number;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -136,4 +144,21 @@ export function getPolicyContext(): import('../policy/policy.types').PolicyConte
 export function getPolicyRowRecorder():
   ((summary: import('../policy/row-filter').RowDecisionSummary) => void) | undefined {
   return storage.getStore()?.recordPolicyRows;
+}
+
+/** The cross-encoder budget the current request set, if any. */
+export function getCrossEncoderBudgetMs(): number | undefined {
+  return storage.getStore()?.crossEncoderBudgetMs;
+}
+
+/**
+ * Run `fn` with a cross-encoder budget on the request context, keeping
+ * everything else the request already carries.
+ */
+export function withCrossEncoderBudget<T>(budgetMs: number, fn: () => T): T {
+  const outer = storage.getStore();
+  return storage.run(
+    { ...(outer ?? { correlationId: 'internal' }), crossEncoderBudgetMs: budgetMs },
+    fn,
+  );
 }

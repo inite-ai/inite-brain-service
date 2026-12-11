@@ -593,6 +593,15 @@ export const CATALOG_PART_06: ConfigCatalogSpec[] = [
       'July A3: cross-encoder rescoring of the fused FACT pool before the fact-centric budget cut. The entity-bucket cross-encoder pass reorders buckets, but the global fact window slices by fused score alone — the measured dominant LoCoMo miss class (gold sitting in the derived facts, lost to selection). Rescoring the top SEARCH_FACT_RERANK_WINDOW facts with the joint encoder fills the budget by relevance. Rank-preserving score remap: window/tail boundary and the top-1 score value are unchanged, so abstention gates read the same numbers. Default off pending a paired leg.',
   },
   {
+    key: 'SEARCH_STAGE_BUDGET_CROSS_ENCODER_ANSWER_MS',
+    category: 'pipeline',
+    defaultValue: '8000',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      'Cross-encoder stage budget (ms) for an answer read — synthesize sets it on the request context for every read it makes; a hit list (search) keeps SEARCH_STAGE_BUDGET_CROSS_ENCODER_MS. The local reranker scores ~110 ms/pair on a 2-vCPU host, so the 2 s search budget covered ~18 of the 64-fact window; LongMemEval-S (70 questions, majority-of-3 judge) went 58/70 → 63/70 with the window scored.',
+  },
+  {
     key: 'SEARCH_FACT_RERANK_WINDOW',
     category: 'pipeline',
     defaultValue: '64',
