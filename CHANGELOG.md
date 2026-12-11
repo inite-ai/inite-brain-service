@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.24.0](https://github.com/inite-ai/inite-brain-service/compare/v2.23.0...v2.24.0) (2026-12-11)
+
+
+### Features
+
+* **synthesize:** an answer read gives the cross-encoder time to score its whole window ([#1106](https://github.com/inite-ai/inite-brain-service/issues/1106)) ([fc4b6ca](https://github.com/inite-ai/inite-brain-service/commit/fc4b6ca96146d423011c6ca8a3863c33b355b401))
+
+
+### Bug Fixes
+
+* **forget:** forgetting an entity or a user takes the communities that summarised them ([#1104](https://github.com/inite-ai/inite-brain-service/issues/1104)) ([9b45b33](https://github.com/inite-ai/inite-brain-service/commit/9b45b33e29ad1d3d6465003060475e4f4e4f3409)), closes [#1101](https://github.com/inite-ai/inite-brain-service/issues/1101)
+* **mcp:** an agent's session warms the idle-unloaded models, and workspace_status says which are cold ([#1107](https://github.com/inite-ai/inite-brain-service/issues/1107)) ([76f216b](https://github.com/inite-ai/inite-brain-service/commit/76f216b7ff4913a7ab15f25e195a343d3fec0621))
+* **source-plane:** the private-egress opt-in refuses the metadata range in every IPv6 spelling ([#1102](https://github.com/inite-ai/inite-brain-service/issues/1102)) ([cf28c9a](https://github.com/inite-ai/inite-brain-service/commit/cf28c9a76eda8293b61807bd45ce5b458be80640))
+
 ## [2.23.0](https://github.com/inite-ai/inite-brain-service/compare/v2.22.1...v2.23.0) (2026-12-10)
 
 
