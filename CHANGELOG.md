@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.23.0](https://github.com/inite-ai/inite-brain-service/compare/v2.22.1...v2.23.0) (2026-12-10)
+
+
+### Features
+
+* **search:** a caller can hand over its plan of the question — facets, period, subject — in any language ([#1100](https://github.com/inite-ai/inite-brain-service/issues/1100)) ([8988f1b](https://github.com/inite-ai/inite-brain-service/commit/8988f1b41f76ae2839524915673ed498e5537d1e))
+
+## [2.22.1](https://github.com/inite-ai/inite-brain-service/compare/v2.22.0...v2.22.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **synthesize:** the scene lane finds scenes by their enriched summary only, and by what the question is about ([#1096](https://github.com/inite-ai/inite-brain-service/issues/1096)) ([6bd6876](https://github.com/inite-ai/inite-brain-service/commit/6bd6876313a7526aaf50cd85ad44041c2bd1ca69))
+
+## [2.22.0](https://github.com/inite-ai/inite-brain-service/compare/v2.21.0...v2.22.0) (2026-12-08)
+
+
+### Features
+
+* **synthesize:** what happened in a session reaches the answer, from the scene summaries memory already writes ([#1094](https://github.com/inite-ai/inite-brain-service/issues/1094)) ([c8e33a2](https://github.com/inite-ai/inite-brain-service/commit/c8e33a2dd4f3132d10347f61c266bfa8471bf9a7))
+
+## [2.21.0](https://github.com/inite-ai/inite-brain-service/compare/v2.20.1...v2.21.0) (2026-12-08)
+
+
+### Features
+
+* **search:** a question about "four weeks ago" also searches what was said four weeks ago ([#1092](https://github.com/inite-ai/inite-brain-service/issues/1092)) ([bd77932](https://github.com/inite-ai/inite-brain-service/commit/bd7793238e4f40e83a64ab5cab82a6896b51ed91))
+
+## [2.20.1](https://github.com/inite-ai/inite-brain-service/compare/v2.20.0...v2.20.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **dreams:** when two facts say the same thing and one says more, the fuller one stays readable ([#1089](https://github.com/inite-ai/inite-brain-service/issues/1089)) ([a651dbd](https://github.com/inite-ai/inite-brain-service/commit/a651dbddffa7be3521104dc81ecb53662828f88b))
+
 ## [2.20.0](https://github.com/inite-ai/inite-brain-service/compare/v2.19.0...v2.20.0) (2026-12-07)
 
 

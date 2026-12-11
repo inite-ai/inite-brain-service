@@ -97,12 +97,15 @@ function segmentOwnerGate(userId: string | undefined): {
  *     window to be lenient about. Fail-closed on `userIds IS NONE` is
  *     therefore the ONLY branch, exactly as scene-segmentation.ts's
  *     read contract binds future readers.
- *  2. SCOPED-USER-ONLY: an unscoped caller (M2M / tenant-wide
- *     authority) gets NO scenes at all rather than the tenant-global
- *     surface segmentUserGate hands it. Callers must enforce this
- *     BEFORE issuing any query — this function throws no opinion on an
- *     absent userId, it simply has no clause to build (see the
- *     lane's fence 2, which returns EMPTY without a single query).
+ *  2. An unscoped caller (M2M / tenant-wide authority) gets only the
+ *     TENANT-SHARED scenes: no owner and a persisted, EMPTY member set
+ *     (`sharedSceneGate`). Never a scene that names a member, so a turn
+ *     some user said is not handed to a caller that names no user. The
+ *     same rule facts follow: omitting the userId returns the
+ *     tenant-global surface only (AGENTS.md rule 2). Until 2026-12-08
+ *     an unscoped caller got no scenes at all; the maintainer opened
+ *     the shared ones (LongMemEval-S tenants, whose every scene is
+ *     shared, read none of their scene summaries).
  *
  * A scene is a multi-turn window of verbatim-derived text, so the
  * consent unit is the same as a segment's: a scene holding A's turn was
@@ -118,6 +121,25 @@ export function sceneUserGate(userId: string): {
       'AND (userId = $scopeUserId OR (userId IS NONE AND userIds IS NOT NONE AND (array::len(userIds) = 0 OR userIds CONTAINS $scopeUserId)))',
     params: { scopeUserId: userId },
   };
+}
+
+/**
+ * The scene fence for a caller that names no user: tenant-shared scenes
+ * only — no owner, and a persisted member set that is empty. A scene
+ * with members, or with `userIds IS NONE` (the 0117 legacy row), stays
+ * hidden: fail-closed, like sceneUserGate.
+ */
+export function sharedSceneGate(): { clause: string; params: Record<string, unknown> } {
+  return {
+    clause: 'AND userId IS NONE AND userIds IS NOT NONE AND array::len(userIds) = 0',
+    params: {},
+  };
+}
+
+/** JS re-check of `sharedSceneGate`, fail-closed. */
+export function sceneIsShared(row: SceneScopeStamp): boolean {
+  if (row.userId !== undefined && row.userId !== null) return false;
+  return Array.isArray(row.userIds) && row.userIds.length === 0;
 }
 
 /** One scene row's user-scope stamp, as the JS re-check reads it. */

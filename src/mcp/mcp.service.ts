@@ -110,6 +110,9 @@ const HEALTH_TOOLS = [
  * `registerXxxTools(server, companyId, deps)` free function. This file owns
  * the DI seam, the health probe, and the scope-gated wiring in buildServer.
  */
+/** The models an agent's first read needs warm: query embedding and rerank. */
+const SESSION_MODELS = ['embed', 'rerank'] as const;
+
 @Injectable()
 export class McpService {
   private readonly logger = new Logger(McpService.name);
@@ -728,6 +731,10 @@ export class McpService {
       name: 'inite-brain-service',
       version: MCP_SERVER_VERSION,
     });
+    // An agent's session just started: load the idle-unloaded models now,
+    // so its first query does not search lexical-only while the embedder
+    // loads (~20 s on the model host after a 30-minute idle unload).
+    server.server.oninitialized = () => this.catalogue.workspace.models?.warm(SESSION_MODELS);
     // A resource read resolves to its equivalent read tool's action, so a
     // grant/policy over get_entity_profile governs the brain://entity/<id>
     // resource identically. An unmapped resource name falls through to
@@ -861,7 +868,7 @@ export class McpService {
           named,
           ...(caller?.userId !== undefined ? { userId: caller.userId } : {}),
         },
-        deps: { workspaceStatus },
+        deps: { workspaceStatus, models: this.catalogue.workspace.models },
       });
     }
     if (scopes.includes('brain:write')) {

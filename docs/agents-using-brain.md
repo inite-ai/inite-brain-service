@@ -261,6 +261,14 @@ and the date table. Answer from it as that generator would. A workspace that has
 daily model budget (`LLM_TENANT_DAILY_TOKEN_BUDGET`) gets the same shape with
 `reason: model_budget` until the next UTC day.
 
+When a question names several things or a period, pass your own plan of it
+as `queryPlan` to `search_knowledge` or `synthesize`: `facets` (the question
+once per thing it asks about), `period` (`{ from, to }`, ISO bounds you
+resolved against `asOf`: "a week ago", "since Easter") and `subject` (the
+question without the period words). Brain then retrieves each facet and the
+facts from that period, in any language. Without a plan it guesses from
+English wording only.
+
 ## When the server's models are unavailable
 
 If the server's model provider refuses a call (no credit, a revoked key, a

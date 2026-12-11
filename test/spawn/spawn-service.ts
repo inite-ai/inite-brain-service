@@ -14,6 +14,8 @@ export interface SpawnedService {
   extras: BrainKeySpec[];
   companyId: string;
   stop: () => Promise<void>;
+  /** The service's last log lines, to print when a run fails. */
+  recentLog: () => string;
 }
 
 export interface SpawnOptions {
@@ -109,5 +111,6 @@ export async function spawnService(opts: SpawnOptions = {}): Promise<SpawnedServ
     extras,
     companyId,
     stop: () => manager.stop(),
+    recentLog: () => manager.recentLog(),
   };
 }

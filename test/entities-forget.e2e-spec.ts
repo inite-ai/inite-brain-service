@@ -1,3 +1,4 @@
+import { StringRecordId } from 'surrealdb';
 /**
  * GDPR forget cascade e2e (audit P0 #5: no e2e on
  * /v1/entities/:id/forget).
@@ -372,6 +373,52 @@ describe('POST /v1/entities/:id/forget — GDPR cascade', () => {
       return (rows as any[]).length;
     });
     expect(tombCount).toBe(1);
+  });
+
+  it('takes the communities that summarised the entity, whole, and keeps the unrelated ones (#1101)', async () => {
+    const forgotten = await seedEntity('comm_subj', 'Community Person');
+    const neighbour = await seedEntity('comm_peer', 'Community Peer');
+    const bystander = await seedEntity('comm_other', 'Unrelated Person');
+    const surreal = f.app.get(SurrealService);
+    const rec = (id: string) => new StringRecordId(id);
+
+    const ids = await surreal.withCompany(f.companyId, async (db) => {
+      const [held] = await db.query<any[][]>(
+        `CREATE community_node CONTENT { label: 'Community Person and peer', summary: 'tier gold to platinum', memberCount: 2 } RETURN id`,
+      );
+      const [kept] = await db.query<any[][]>(
+        `CREATE community_node CONTENT { label: 'Unrelated', summary: 'other', memberCount: 1 } RETURN id`,
+      );
+      const heldId = (held as any[])[0].id;
+      const keptId = (kept as any[])[0].id;
+      await db.query(`RELATE $c->community_member->$e`, { c: heldId, e: rec(forgotten) });
+      await db.query(`RELATE $c->community_member->$e`, { c: heldId, e: rec(neighbour) });
+      await db.query(`RELATE $c->community_member->$e`, { c: keptId, e: rec(bystander) });
+      return { heldId, keptId };
+    });
+
+    const r = await f.http
+      .post(`/v1/entities/${encodeURIComponent(forgotten)}/forget`)
+      .set(auth())
+      .send({ reason: 'gdpr_request', requestId: 'comm-1' });
+    expect([200, 201]).toContain(r.status);
+
+    await surreal.withCompany(f.companyId, async (db) => {
+      const [held] = await db.query<any[][]>(`SELECT id FROM $id`, { id: ids.heldId });
+      expect((held as any[]).length).toBe(0);
+      const [heldMembers] = await db.query<any[][]>(
+        `SELECT id FROM community_member WHERE in = $c`,
+        { c: ids.heldId },
+      );
+      expect((heldMembers as any[]).length).toBe(0);
+      const [kept] = await db.query<any[][]>(`SELECT id FROM $id`, { id: ids.keptId });
+      expect((kept as any[]).length).toBe(1);
+      const [keptMembers] = await db.query<any[][]>(
+        `SELECT id FROM community_member WHERE in = $c`,
+        { c: ids.keptId },
+      );
+      expect((keptMembers as any[]).length).toBe(1);
+    });
   });
 
   it('atomic erase: a mid-transaction failure rolls the whole erase back (nothing partially erased)', async () => {

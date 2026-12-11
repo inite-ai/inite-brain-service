@@ -84,7 +84,15 @@ describe('Quality eval (real OpenAI, multi-vertical scenarios)', () => {
     }
     const scenarios: Scenario[] = [...allScenarios, ...directoryScenarios];
 
-    const report = await runner.run(scenarios);
+    let report: Awaited<ReturnType<typeof runner.run>>;
+    try {
+      report = await runner.run(scenarios);
+    } catch (e) {
+      // The service's own log says why a request failed; the client only
+      // sees the status. Print its tail so a red night names its cause.
+      console.error(`[quality] run failed; service log tail:\n${svc.recentLog()}`);
+      throw e;
+    }
 
     const reporter = new Reporter();
     console.log('\n' + reporter.render(report) + '\n');

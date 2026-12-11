@@ -5,7 +5,7 @@ import {
   EgressDeniedError,
 } from '../../common/egress-guard';
 import { sourceEgressAllowPrivate } from '../../common/source-plane-flags';
-import { pinnedRequest } from './pinned-request';
+import { pinnedRequest, refusedAddress } from './pinned-request';
 
 /**
  * The one outbound HTTP path of the network connectors. Every hop —
@@ -148,18 +148,15 @@ export async function assertConnectableHost(
 
 async function refuseLinkLocal(rawUrl: string): Promise<void> {
   const host = new URL(rawUrl).hostname.replace(/^\[|\]$/g, '');
-  let addrs: Array<{ address: string }>;
+  let addrs: Array<{ address: string; family: number }>;
   try {
     addrs = await dns.lookup(host, { all: true });
   } catch {
     return; // unresolvable: fetch itself will fail
   }
-  for (const { address } of addrs) {
-    const v4 = address.startsWith('::ffff:') ? address.slice(7) : address;
-    if (/^169\.254\./.test(v4)) {
-      throw new EgressDeniedError(
-        `"${rawUrl}" resolves to the link-local metadata range — refused`,
-      );
+  for (const { address, family } of addrs) {
+    if (refusedAddress('not-link-local', address, family)) {
+      throw new EgressDeniedError(`"${rawUrl}" resolves to a link-local address — refused`);
     }
   }
 }
