@@ -1,10 +1,10 @@
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import type { LookupFunction } from 'node:net';
+import { isIPv4, type LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-import { EgressDeniedError, isNonPublicAddress } from '../../common/egress-guard';
+import { EgressDeniedError, embeddedIPv4, isNonPublicAddress } from '../../common/egress-guard';
 
 /**
  * One HTTP request whose socket can only reach an address the egress
@@ -34,8 +34,11 @@ const LINK_LOCAL_V4 = /^169\.254\./;
 /** Is this resolved address one the policy refuses? */
 export function refusedAddress(policy: EgressPolicy, address: string, family: number): boolean {
   if (policy === 'public') return isNonPublicAddress(address, family);
-  const v4 = address.toLowerCase().startsWith('::ffff:') ? address.slice(7) : address;
-  return LINK_LOCAL_V4.test(v4) || /^fe[89ab][0-9a-f]:/i.test(address);
+  // The metadata range in any spelling: a plain IPv4, or the IPv4 an
+  // IPv4-mapped / translated / NAT64 / 6to4 IPv6 address carries. A dotted
+  // quad is one rendering of that IPv4, not the only one a URL can carry.
+  const v4 = isIPv4(address) ? address : embeddedIPv4(address);
+  return (v4 !== null && LINK_LOCAL_V4.test(v4)) || /^fe[89ab][0-9a-f]:/i.test(address);
 }
 
 /** A `lookup` for `net.connect` that refuses, at connect time, every address the policy bars. */
