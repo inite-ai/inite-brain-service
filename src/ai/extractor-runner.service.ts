@@ -326,15 +326,15 @@ export class ExtractorRunnerService {
       });
     }
     if (dropped.length > 0) {
+      // Counts, predicates and reasons only: the claimed values and the
+      // input are memory content (ground rule 6).
+      const summary = dropped.map((d) => `${d.predicate} (${d.reason})`);
       this.logger.warn(
-        `extractor dropped ${dropped.length} fact(s) that failed span-grounding: ${dropped
-          .map((d) => `${d.predicate}="${d.claimedValueSpan}" (${d.reason})`)
-          .join('; ')}`,
+        `extractor dropped ${dropped.length} fact(s) that failed span-grounding: ${summary.join('; ')}`,
       );
       traceArtifact('extractor.invalid_value_span', {
         droppedCount: dropped.length,
-        dropped,
-        normalizedInputPreview: trimmed.slice(0, 200),
+        dropped: summary,
       });
     }
     if (clauses.length > 0) traceArtifact('extractor.clauses', clauses);
@@ -378,13 +378,14 @@ export class ExtractorRunnerService {
         toEntityIndex: remap.get(e.toEntityIndex) as number,
       }));
     if (entities.length < parsedEntities.length) {
-      const droppedNames = parsedEntities.filter((_, i) => !groundedMask[i]).map((e) => e.name);
+      // Count and types only: entity names are memory content (ground rule 6).
+      const droppedTypes = parsedEntities.filter((_, i) => !groundedMask[i]).map((e) => e.type);
       this.logger.warn(
-        `extractor dropped ${droppedNames.length} entity(ies) that failed span-grounding: ${droppedNames.join('; ')}`,
+        `extractor dropped ${droppedTypes.length} entity(ies) that failed span-grounding: ${droppedTypes.join(', ')}`,
       );
       traceArtifact('extractor.ungrounded_entities', {
-        droppedCount: droppedNames.length,
-        names: droppedNames,
+        droppedCount: droppedTypes.length,
+        types: droppedTypes,
       });
     }
     if (edges.length > 0) traceArtifact('extractor.edges', edges);
