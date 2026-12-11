@@ -12,6 +12,7 @@ import { MetricsService } from '../../metrics/metrics.service';
 import {
   MODEL_KINDS,
   MODEL_PRIORITY_HEADER,
+  modelPath,
   type ModelHostReadiness,
   type ModelKind,
   type ModelPriority,
@@ -31,6 +32,9 @@ const WARN_THROTTLE_MS = 30_000;
  * per model — about one per cold spell instead of one per call.
  */
 const COLD_WARN_THROTTLE_MS = 5 * 60_000;
+/** One warm per model per window, however many sessions start in it. */
+const WARM_THROTTLE_MS = 30_000;
+const WARM_TIMEOUT_MS = 5_000;
 /** First wait after a background call met a full queue (429); doubles, capped. */
 const BACKPRESSURE_BASE_MS = 100;
 const BACKPRESSURE_MAX_MS = 2_000;
@@ -91,6 +95,7 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
   private lastError: string | undefined;
   private lastWarnAt = 0;
   private readonly coldWarnedAt = new Map<ModelKind, number>();
+  private readonly warmedAt = new Map<ModelKind, number>();
   private pollTimer: NodeJS.Timeout | null = null;
   private stopped = false;
   /** request (api, all) or background (worker), from PROCESS_ROLE. */
@@ -190,6 +195,24 @@ export class ModelServiceClient implements OnModuleInit, OnModuleDestroy {
     if (last !== undefined && now - last < COLD_WARN_THROTTLE_MS) return false;
     this.coldWarnedAt.set(kind, now);
     return true;
+  }
+
+  /**
+   * Ask the host to load the idle-unloaded models among `kinds` now, so a
+   * request that is about to come finds them warm. Fire-and-forget: a
+   * failure only means the first call warms the model the usual way.
+   * Throttled per model so a burst of sessions sends one warm.
+   */
+  warm(kinds: readonly ModelKind[]): void {
+    if (!this.baseUrl) return;
+    const now = Date.now();
+    for (const kind of kinds) {
+      const s = this.status(kind);
+      if (!s?.enabled || s.state === 'warm' || s.loading) continue;
+      if (now - (this.warmedAt.get(kind) ?? 0) < WARM_THROTTLE_MS) continue;
+      this.warmedAt.set(kind, now);
+      this.post(`${modelPath(kind)}/warm`, {}, WARM_TIMEOUT_MS).catch(() => undefined);
+    }
   }
 
   /** Why the host is not usable, for the health surfaces. */

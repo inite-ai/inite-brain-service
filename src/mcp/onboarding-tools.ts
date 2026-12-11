@@ -3,9 +3,16 @@ import { z } from 'zod';
 import type { WorkspaceStatusService } from './workspace-status.service';
 import { asStructuredContent } from './structured';
 import { serverModelsStatus } from '../ai/provider-health';
+import type { ModelServiceClient } from '../ai/model-service/model-service.client';
+import { modelHostState, type ModelHostState } from './model-host-state';
+
+const withModelHost = (m: ModelHostState | null): { modelHost?: ModelHostState } =>
+  m ? { modelHost: m } : {};
 
 export interface OnboardingToolDeps {
   workspaceStatus: WorkspaceStatusService;
+  /** The model host, when there is one: its per-model state is reported. */
+  models?: ModelServiceClient | undefined;
 }
 
 export interface OnboardingToolContext {
@@ -43,7 +50,7 @@ export function registerOnboardingTools(opts: {
     {
       title: 'What this connection is attached to, and what is left to set up',
       description:
-        'The tenant this credential writes to (companyId, its display name, whether it is a personal workspace), what is already in its memory (entities, active facts, facts recorded in the last 7 days), how many Domain Packs are installed, for a user-bound connection who the user is in this memory (`user.name` — the name the memory has learned from them, null until it has), and `nextSteps` — the setup actions that would actually change something, derived from that state rather than a stored checklist (including asking the user how to address them, once, and recording it). Also `serverModels`: whether the server\'s own models (embeddings, chat) are available right now, with a notice when they are not. Answers "which workspace am I writing to?" and explains why memory answers may look emptier than expected.',
+        'The tenant this credential writes to (companyId, its display name, whether it is a personal workspace), what is already in its memory (entities, active facts, facts recorded in the last 7 days), how many Domain Packs are installed, for a user-bound connection who the user is in this memory (`user.name` — the name the memory has learned from them, null until it has), and `nextSteps` — the setup actions that would actually change something, derived from that state rather than a stored checklist (including asking the user how to address them, once, and recording it). Also `serverModels`: whether the server\'s own models (embeddings, chat) are available right now, with a notice when they are not; `modelHost`: whether the embedder and reranker are warm, loading or cold. Answers "which workspace am I writing to?" and explains why memory answers may look emptier than expected.',
       inputSchema: {},
     },
     async () => {
@@ -58,6 +65,10 @@ export function registerOnboardingTools(opts: {
       const out = {
         ...(await deps.workspaceStatus.status(input)),
         serverModels: serverModelsStatus(input.companyId),
+        // Which models are loaded right now (seen on co_admin, 10.12): an
+        // idle-unloaded embedder is "available" yet the next query is
+        // lexical-only while it loads.
+        ...withModelHost(modelHostState(deps.models)),
       };
       return {
         content: [{ type: 'text', text: JSON.stringify(out) }],

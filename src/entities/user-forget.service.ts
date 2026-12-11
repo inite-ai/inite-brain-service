@@ -11,6 +11,7 @@ import {
   type QueryHandle,
 } from '../documents/document-purge.util';
 import { recordUserTombstone } from '../common/user-tombstone';
+import { forgetCommunitiesOf } from '../communities/community-forget';
 import { experienceOwnerCondition, sharedStrategiesCiting } from '../auth/experience-scope';
 import { planSharedStrategyForget, type ForgetPlan } from '../strategy/client-strategy';
 
@@ -255,6 +256,9 @@ export class UserForgetService {
       // linkages, dead once the facts die.
       const { purgedSourceChunks, docRows } = await this.cascadeDocuments(db, userId);
 
+      // Communities (#1101) summarise their members, so any that held one
+      // of this user's entities goes before the entities do.
+      await forgetCommunitiesOf(db, entityIdRows as unknown[] | undefined);
       await db.query(`DELETE knowledge_fact WHERE userId = $u`, { u: userId });
       await db.query(`DELETE knowledge_entity WHERE userId = $u`, {
         u: userId,
