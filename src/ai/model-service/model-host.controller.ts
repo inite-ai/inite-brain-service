@@ -50,6 +50,13 @@ export class ModelHostController {
     return report;
   }
 
+  @Post('internal/:kind/warm')
+  @HttpCode(200)
+  @UseGuards(ModelHostAuthGuard)
+  warm(@Param('kind') kind: string): unknown {
+    return this.host.warm(kind);
+  }
+
   @Post('internal/:kind')
   @HttpCode(200)
   @UseGuards(ModelHostAuthGuard)
