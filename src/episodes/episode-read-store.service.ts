@@ -220,8 +220,15 @@ export class EpisodeReadStoreService {
      * recall-first disjunction.
      */
     lex?: { where: string; score: string; params: Record<string, string>; prelude?: string };
+    /**
+     * The question's point in time: no turn after it. A question asked
+     * "as of March" must not be answered from April's conversation; the
+     * fact legs already honour asOf, the verbatim lanes did not.
+     */
+    asOf?: Date | undefined;
     db?: EpisodeDb;
   }): Promise<Array<EpisodeQuoteRow & { score?: number }>> {
+    const asOfGate = opts.asOf ? 'AND occurredAt <= $asOf' : '';
     const speakerGate = opts.speakerSuffix
       ? 'AND string::ends_with(string::lowercase(speaker), $speakerSuffix)'
       : '';
@@ -241,12 +248,13 @@ export class EpisodeReadStoreService {
          SELECT id, conversationId, speaker, text, occurredAt, piiClass, userId,
                 ${lex.score} AS score
            FROM episode
-          WHERE ${lex.where} ${this.piiGate(opts.includePii)} ${this.userGate(opts.userId)} ${scope.clause} ${speakerGate}
+          WHERE ${lex.where} ${this.piiGate(opts.includePii)} ${this.userGate(opts.userId)} ${scope.clause} ${speakerGate} ${asOfGate}
           ORDER BY score DESC
           LIMIT $k`,
         {
           ...lex.params,
           k: opts.limit,
+          ...(opts.asOf ? { asOf: opts.asOf } : {}),
           ...this.userParams(opts.userId),
           ...scope.params,
           ...speakerParams,
