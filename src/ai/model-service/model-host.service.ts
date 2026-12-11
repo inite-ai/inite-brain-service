@@ -194,6 +194,22 @@ export class ModelHostService implements OnApplicationBootstrap, OnModuleDestroy
     };
   }
 
+  /**
+   * Start loading `kind` if it is idle-unloaded, without serving a call:
+   * a caller that knows a request is coming (an agent's session just
+   * started) warms the model so the first query does not degrade while it
+   * loads. Counts as use (pushes back the idle clock). Returns the state.
+   */
+  warm(kind: string): ModelStatus {
+    const slot = isModelKind(kind) ? this.slots.get(kind) : undefined;
+    if (!slot) throw new NotFoundException();
+    const status = this.observe(slot);
+    if (!status.enabled) return status;
+    slot.life.touch();
+    if (status.state !== 'warm' && !slot.life.isLoading) void slot.life.load();
+    return status;
+  }
+
   async serve(kind: string, body: unknown, opts: ServeOptions = {}): Promise<unknown> {
     const slot = isModelKind(kind) ? this.slots.get(kind) : undefined;
     if (!slot) throw new NotFoundException();
