@@ -14,6 +14,16 @@
 const DEFAULT_STAGE_BUDGET_MS = {
   rerank: 4000,
   crossEncoder: 2000,
+  /**
+   * The cross-encoder's budget when the read answers a question
+   * (synthesize) rather than lists hits. The local bge-reranker scores a
+   * pair in ~110 ms on a 2-vCPU host, so 2 s covers ~18 of the 64-fact
+   * window and the rest keeps fusion order. Measured on LongMemEval-S
+   * (70 questions, majority-of-3 judge): 58/70 at 2 s, 63/70 with the
+   * whole window scored. An answer already costs seconds of model time;
+   * a hit list stays on the 2 s budget.
+   */
+  crossEncoderAnswer: 8000,
 } as const;
 
 export type StageBudgets = Record<keyof typeof DEFAULT_STAGE_BUDGET_MS, number>;
@@ -35,6 +45,10 @@ export function resolveStageBudgets(env: NodeJS.ProcessEnv): StageBudgets {
     crossEncoder: fromEnv(
       'SEARCH_STAGE_BUDGET_CROSS_ENCODER_MS',
       DEFAULT_STAGE_BUDGET_MS.crossEncoder,
+    ),
+    crossEncoderAnswer: fromEnv(
+      'SEARCH_STAGE_BUDGET_CROSS_ENCODER_ANSWER_MS',
+      DEFAULT_STAGE_BUDGET_MS.crossEncoderAnswer,
     ),
   };
 }
