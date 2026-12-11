@@ -132,30 +132,61 @@ function isBlockedIPv4(ip: string): boolean {
 function isBlockedIPv6(ip: string): boolean {
   const bare = ip.toLowerCase().split('%')[0] ?? '';
   if (!isIPv6(bare)) return true; // unparseable → fail closed
-  const mapped = bare.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isBlockedIPv4(mapped[1] ?? '');
   const embedded = embeddedIPv4(bare);
   if (embedded !== null) return isBlockedIPv4(embedded);
   return SPECIAL_PURPOSE.check(bare, 'ipv6');
 }
 
-/** The IPv4 inside a NAT64 or 6to4 address, or null. */
-function embeddedIPv4(ip: string): string | null {
+/**
+ * The IPv4 address an IPv4-mapped, IPv4-translated, NAT64 or 6to4 IPv6
+ * address carries, in dotted form, or null. An address arrives as a
+ * string, so the mapped forms are matched in every spelling —
+ * `::ffff:a.b.c.d`, `::ffff:7f00:1` and the fully expanded
+ * `0:0:0:0:0:ffff:a.b.c.d` — not only the dotted quad. Exported for the
+ * link-local fence (`pinned-request.ts`), which judges a narrower range
+ * than the public policy but on the same address.
+ */
+export function embeddedIPv4(ip: string): string | null {
   const words = expandIPv6(ip);
   if (!words) return null;
   const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`;
-  if (words[0] === 0x64 && words[1] === 0xff9b) return v4(words[6]!, words[7]!);
-  if (words[0] === 0x2002) return v4(words[1]!, words[2]!);
+  const [w0, w1, w2, w3, w4, w5, w6, w7] = words;
+  if (w0 === 0x64 && w1 === 0xff9b) return v4(w6!, w7!);
+  if (w0 === 0x2002) return v4(w1!, w2!);
+  // ::ffff:a.b.c.d (mapped) and ::ffff:0:a.b.c.d (translated).
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0xffff) {
+    return v4(w6!, w7!);
+  }
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0xffff && w5 === 0) {
+    return v4(w6!, w7!);
+  }
+  // ::a.b.c.d (deprecated IPv4-compatible form).
+  if (w0 === 0 && w1 === 0 && w2 === 0 && w3 === 0 && w4 === 0 && w5 === 0) {
+    return v4(w6!, w7!);
+  }
   return null;
 }
 
-/** The eight 16-bit words of an IPv6 address (no embedded dotted quad), or null. */
+/** The eight 16-bit words of an IPv6 address, with a dotted IPv4 tail allowed, or null. */
 function expandIPv6(ip: string): number[] | null {
-  if (ip.includes('.')) return null;
-  const [head, tail] = ip.split('::');
+  let hex = ip;
+  if (hex.includes('.')) {
+    const colon = hex.lastIndexOf(':');
+    if (colon < 0) return null;
+    const octets = hex.slice(colon + 1).split('.');
+    if (octets.length !== 4 || octets.some((o) => !/^\d{1,3}$/.test(o))) return null;
+    const n = octets.map(Number);
+    if (!n.every((x) => x >= 0 && x <= 255)) return null;
+    hex = `${hex.slice(0, colon)}:${((n[0]! << 8) | n[1]!).toString(16)}:${(
+      (n[2]! << 8) |
+      n[3]!
+    ).toString(16)}`;
+  }
+  const [head, tail] = hex.split('::');
   const h = head ? head.split(':') : [];
   const t = tail !== undefined && tail !== '' ? tail.split(':') : [];
-  const fill = ip.includes('::') ? 8 - h.length - t.length : 0;
+  const fill = hex.includes('::') ? 8 - h.length - t.length : 0;
+  if (fill < 0) return null;
   const words = [...h, ...Array<string>(fill).fill('0'), ...t].map((w) => parseInt(w, 16));
   return words.length === 8 && words.every((w) => Number.isInteger(w)) ? words : null;
 }

@@ -36,10 +36,16 @@ describe('egress guard — special-purpose addresses', () => {
     await expect(assertPublicHost(addr)).rejects.toThrow(EgressDeniedError);
   });
 
-  it.each(['93.184.215.14', '2606:4700::6810:85e5', '64:ff9b::5db8:d70e', '2002:5db8:d70e::1'])(
-    'admits %s',
-    async (addr) => {
-      await expect(assertPublicHost(addr)).resolves.toBeUndefined();
-    },
-  );
+  it.each([
+    '93.184.215.14',
+    '2606:4700::6810:85e5',
+    '64:ff9b::5db8:d70e',
+    '2002:5db8:d70e::1',
+    // The same public IPv4 in the mapped spellings the fence now parses;
+    // the mapping is judged by the host it carries, not refused wholesale.
+    '::ffff:5db8:d70e',
+    '0:0:0:0:0:ffff:5db8:d70e',
+  ])('admits %s', async (addr) => {
+    await expect(assertPublicHost(addr)).resolves.toBeUndefined();
+  });
 });
