@@ -54,6 +54,23 @@ const FAIL_RETRY_MS = 5 * 60_000;
  */
 const SCORE_MARGIN_MS = 250;
 
+/**
+ * How long a score RPC may pend before the worker counts as wedged. This
+ * is a LIVENESS check, not the caller's deadline: the stage budget
+ * (withStageBudget) already hands the caller its fallback on time, and
+ * the scoring loop stops at the score's own deadline. What the loop
+ * cannot stop is a chunk it already started, and a chunk of four
+ * 512-token pairs (an entity label with its facts) runs for seconds on a
+ * busy host. With the old 2 s slack a normal, slightly late chunk read as
+ * a wedge and latched the reranker off for FAIL_RETRY_MS: on the
+ * LongMemEval stand that dropped the rerank for five minutes of every
+ * run. Twice the score's span plus a fixed margin still catches a worker
+ * that never answers.
+ */
+export function scoreRpcTimeoutMs(defaultMs: number, stopAt: number | undefined, now: number) {
+  return 2 * Math.max(defaultMs, (stopAt ?? 0) - now) + 5_000;
+}
+
 export class LocalCrossEncoderProvider extends CrossEncoderScorer {
   readonly modelId: string;
   private readonly logger = new Logger(LocalCrossEncoderProvider.name);
@@ -130,7 +147,7 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
       deadlineAt === undefined ? Date.now() + this.scoreTimeoutMs : deadlineAt - SCORE_MARGIN_MS;
     try {
       if (this.useWorker) {
-        return await this.rpc<number[]>('score', { query, documents, deadlineAt: stopAt });
+        return await this.rpc<number[]>('score', { query, documents, deadlineAt: stopAt }, stopAt);
       }
       return await scorePairs(this.scorer as PairScorer, { query, documents, deadlineAt: stopAt });
     } catch (e) {
@@ -237,14 +254,17 @@ export class LocalCrossEncoderProvider extends CrossEncoderScorer {
     this.pending.clear();
   }
 
-  private rpc<R>(kind: 'warmup' | 'score', payload: unknown): Promise<R> {
+  private rpc<R>(kind: 'warmup' | 'score', payload: unknown, stopAt?: number): Promise<R> {
     if (!this.worker) {
       return Promise.reject(new Error('cross-encoder worker not initialised'));
     }
     const id = this.nextReqId++;
     // Warmup loads ~279MB from disk/network; a score call is bounded by its
     // own deadline plus slack so a wedged worker can't pend forever.
-    const timeoutMs = kind === 'warmup' ? WORKER_WARMUP_TIMEOUT_MS : this.scoreTimeoutMs + 2_000;
+    const timeoutMs =
+      kind === 'warmup'
+        ? WORKER_WARMUP_TIMEOUT_MS
+        : scoreRpcTimeoutMs(this.scoreTimeoutMs, stopAt, Date.now());
     return new Promise<R>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.pending.delete(id)) {

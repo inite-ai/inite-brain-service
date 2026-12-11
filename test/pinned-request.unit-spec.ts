@@ -35,9 +35,20 @@ describe('refusedAddress', () => {
   it('the private opt-in still refuses the metadata range, and only it', () => {
     expect(refusedAddress('not-link-local', '169.254.169.254', 4)).toBe(true);
     expect(refusedAddress('not-link-local', '::ffff:169.254.169.254', 6)).toBe(true);
+    // The same metadata address in its hex and fully expanded spellings: the
+    // dotted quad is one rendering, not the only one a URL can carry.
+    expect(refusedAddress('not-link-local', '::ffff:a9fe:a9fe', 6)).toBe(true);
+    expect(refusedAddress('not-link-local', '::ffff:a9fe:101', 6)).toBe(true);
+    expect(refusedAddress('not-link-local', '::ffff:0:a9fe:a9fe', 6)).toBe(true);
+    expect(refusedAddress('not-link-local', '::a9fe:a9fe', 6)).toBe(true);
+    expect(refusedAddress('not-link-local', '0:0:0:0:0:ffff:a9fe:a9fe', 6)).toBe(true);
+    expect(refusedAddress('not-link-local', '0:0:0:0:0:ffff:169.254.169.254', 6)).toBe(true);
     expect(refusedAddress('not-link-local', 'fe80::1', 6)).toBe(true);
     expect(refusedAddress('not-link-local', '127.0.0.1', 4)).toBe(false);
     expect(refusedAddress('not-link-local', '192.168.1.5', 4)).toBe(false);
+    // A private-but-not-link-local mapped address stays reachable under the
+    // opt-in; the fix narrows what the policy refuses, it does not widen it.
+    expect(refusedAddress('not-link-local', '::ffff:0a00:0001', 6)).toBe(false);
   });
 });
 
@@ -46,6 +57,14 @@ describe('guardedLookup', () => {
     const lookup = guardedLookup('public');
     const err = await new Promise<Error | null>((resolve) =>
       lookup('localhost', { all: true }, (e) => resolve(e)),
+    );
+    expect(err).toBeInstanceOf(EgressDeniedError);
+  });
+
+  it('refuses a hex-spelled IPv4-mapped metadata address under the private opt-in', async () => {
+    const lookup = guardedLookup('not-link-local');
+    const err = await new Promise<Error | null>((resolve) =>
+      lookup('::ffff:a9fe:a9fe', { all: true }, (e) => resolve(e)),
     );
     expect(err).toBeInstanceOf(EgressDeniedError);
   });
