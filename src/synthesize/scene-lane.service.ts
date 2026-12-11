@@ -184,6 +184,8 @@ export class SceneLaneService {
     userId?: string | undefined;
     /** The question's subject from the caller's plan (#1098), when it sent one. */
     subject?: string | undefined;
+    /** The question's point in time: no scene that began after it. */
+    asOf?: Date | undefined;
   }): Promise<SceneLaneResult> {
     const userId = opts.userId;
     const fetchK = Math.max(SCENE_LANE_TOP_K * 3, 6);
@@ -207,8 +209,12 @@ export class SceneLaneService {
         if (typeof world !== 'string' || world === '') return { world: '', rows: [] };
         // Fences 2/3/4/5, identical for BOTH legs — the dense leg must
         // never be a way around a gate the lexical leg applies.
+        // The question's point in time (bitemporal coherence with the fact
+        // legs): a scene that began after asOf is not yet known.
+        const asOfGate = opts.asOf ? 'AND (occurredFrom IS NONE OR occurredFrom <= $asOf)' : '';
         const fences = `AND segmenterVersion = $world
-                ${piiGate} ${gate.clause} ${scope.clause}`;
+                ${piiGate} ${gate.clause} ${scope.clause} ${asOfGate}`;
+        const asOfParams = opts.asOf ? { asOf: opts.asOf } : {};
         const select = `id, userId, userIds, sceneLabel, gist, unexpectedDetails,
                     occurredFrom, occurredTo, piiClass, segmenterVersion,
                     enrichedGist`;
@@ -235,7 +241,7 @@ export class SceneLaneService {
                   ${fences}
                 ORDER BY score DESC
                 LIMIT $k`,
-              { ...gate.params, ...scope.params, q: queryVector, world, k: fetchK },
+              { ...gate.params, ...scope.params, ...asOfParams, q: queryVector, world, k: fetchK },
             )
           : [[] as SceneLaneRow[]];
         // The or_terms disjunctive BM25 leg (see the class doc) —
@@ -253,7 +259,7 @@ export class SceneLaneService {
                   ${fences}
                 ORDER BY score DESC
                 LIMIT $k`,
-            { ...lex.params, ...gate.params, ...scope.params, world, k: fetchK },
+            { ...lex.params, ...gate.params, ...scope.params, ...asOfParams, world, k: fetchK },
           );
           return rows ?? [];
         };

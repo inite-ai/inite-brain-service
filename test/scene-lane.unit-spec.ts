@@ -201,6 +201,28 @@ describe('SceneLaneService — the fence stack', () => {
   });
 });
 
+describe("SceneLaneService — the question's point in time", () => {
+  it('an asOf read fences both legs to scenes that began by then', async () => {
+    const asOf = new Date('2026-06-30T00:00:00Z');
+    const { surreal, calls } = surrealOf({ rows: [] });
+    await new SceneLaneService(surreal).sceneLines({ ...baseOpts, asOf });
+    const scenes = calls.filter((c) => c.sql.includes('FROM memory_episode'));
+    expect(scenes.length).toBeGreaterThan(0);
+    for (const q of scenes) {
+      expect(q.sql).toContain('occurredFrom <= $asOf');
+      expect(q.params).toMatchObject({ asOf });
+    }
+  });
+
+  it('without asOf, no time fence is added', async () => {
+    const { surreal, calls } = surrealOf({ rows: [] });
+    await new SceneLaneService(surreal).sceneLines(baseOpts);
+    for (const q of calls.filter((c) => c.sql.includes('FROM memory_episode'))) {
+      expect(q.sql).not.toContain('$asOf');
+    }
+  });
+});
+
 describe('SceneLaneService — the fences matrix (JS re-check, fail-closed)', () => {
   const render = async (rows: SceneRowFixture[], userId = 'u1') => {
     const { surreal } = surrealOf({ rows });

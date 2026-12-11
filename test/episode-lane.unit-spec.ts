@@ -105,6 +105,27 @@ describe('EpisodeLaneService (P2)', () => {
   });
 });
 
+describe("EpisodeLaneService — the question's point in time", () => {
+  const base = { companyId: 'co_x', query: 'Where did I live?', callerScopes: [], limit: 8 };
+
+  it('an asOf read asks for no turn after it, on the transcript and assistant lanes', async () => {
+    const asOf = new Date('2023-03-31T23:59:59Z');
+    const { svc, queries } = makeLane([]);
+    await svc.transcriptLines({ ...base, asOf });
+    await svc.assistantTurns({ ...base, asOf, match: 'assistant' });
+    for (const q of queries) {
+      expect(q.sql).toContain('occurredAt <= $asOf');
+      expect(q.params).toMatchObject({ asOf });
+    }
+  });
+
+  it('without asOf, no time fence is added', async () => {
+    const { svc, queries } = makeLane([]);
+    await svc.transcriptLines(base);
+    expect(queries[0]!.sql).not.toContain('$asOf');
+  });
+});
+
 describe('EpisodeLaneService.sourceExcerpts (A1 provenance lane)', () => {
   function makeProvLane(perQuery: Array<Array<Record<string, unknown>>>): {
     svc: EpisodeLaneService;
