@@ -11,13 +11,18 @@ import { fetchNeighbours, type Neighbour } from './internals/neighbours';
 import { shouldSkipRerankByMargin } from './internals/rerank-skip';
 import { collectFactWindow, remapWindowScores, type WindowedFact } from './internals/fact-rerank';
 import { PipelineContext } from './pipeline-context';
+import { getCrossEncoderBudgetMs } from '../common/request-context';
 
 /**
  * Stage budgets from the request's tuning snapshot; partial-cast test
  * contexts fall back to a fresh bootstrap resolution.
  */
 function budgetsOf(ctx: PipelineContext): StageBudgets {
-  return ctx.tuning?.stageBudgets ?? resolveSearchTuning().stageBudgets;
+  const budgets = ctx.tuning?.stageBudgets ?? resolveSearchTuning().stageBudgets;
+  // An answer read (synthesize) gives the cross-encoder its longer budget
+  // through the request context; a hit list keeps the stage default.
+  const answerBudget = getCrossEncoderBudgetMs();
+  return answerBudget === undefined ? budgets : { ...budgets, crossEncoder: answerBudget };
 }
 
 /**
@@ -279,7 +284,7 @@ export class SearchRerankService {
         withStageBudget({
           stage: 'crossEncoder',
           budgetMs: budgetsOf(ctx).crossEncoder,
-          fn: () => this.crossEncoder.relevance(ctx.dto.query, inputs),
+          fn: () => this.crossEncoder.relevance(ctx.dto.query, inputs, budgetsOf(ctx).crossEncoder),
           fallback: unscored,
           logger: this.logger,
           onFallback: () => {
@@ -353,7 +358,7 @@ export class SearchRerankService {
         withStageBudget({
           stage: 'crossEncoder',
           budgetMs: budgets.crossEncoder,
-          fn: () => this.crossEncoder.rerank(query, xInputs),
+          fn: () => this.crossEncoder.rerank(query, xInputs, budgets.crossEncoder),
           fallback: identityPerm,
           logger: this.logger,
           onFallback: () => {

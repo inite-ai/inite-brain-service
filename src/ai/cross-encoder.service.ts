@@ -10,6 +10,7 @@ import { Semaphore } from '../common/semaphore';
 import { CrossEncoderScorer } from './cross-encoder/cross-encoder-scorer';
 import { serverModelsRefused } from '../common/model-source';
 import { roleWarmsAtBoot } from '../common/process-role';
+import { getCrossEncoderBudgetMs } from '../common/request-context';
 
 /**
  * Cross-encoder reranker via Cohere Rerank v3.5.
@@ -138,9 +139,13 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
    * `[0..candidates.length)` in descending-relevance order. Identity
    * fallback on any failure — caller does not need to catch.
    */
-  async rerank(query: string, candidates: CrossEncoderCandidate[]): Promise<number[]> {
+  async rerank(
+    query: string,
+    candidates: CrossEncoderCandidate[],
+    budgetMs?: number,
+  ): Promise<number[]> {
     const identity = candidates.map((_, i) => i);
-    const scores = await this.relevance(query, candidates);
+    const scores = await this.relevance(query, candidates, budgetMs);
     if (scores.every((v) => v === undefined)) return identity;
     // Unscored candidates (a deadline stopped the local loop) keep their
     // input order below every scored one; `|| a - b` keeps ties stable.
@@ -157,16 +162,26 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
    * fused score (0.5 × cosine when BM25 is silent). Cohere returns a
    * relevance_score; the local bge-reranker returns a logit, mapped
    * through the sigmoid as its authors do (FlagEmbedding `normalize`).
+   * `budgetMs` is the caller's stage budget (the answer path gives the
+   * local scorer more time than a hit list); without it the local loop
+   * stops at SEARCH_STAGE_BUDGET_CROSS_ENCODER_MS.
    */
   async relevance(
     query: string,
     candidates: CrossEncoderCandidate[],
+    budgetMs?: number,
   ): Promise<Array<number | undefined>> {
     const none = candidates.map((): number | undefined => undefined);
     if (candidates.length === 0 || !query.trim()) return none;
     const documents = candidates.map((c) => (c.body ? `${c.label}\n${c.body}` : c.label));
     if (!this.cohereConfigured()) {
-      return this.local ? this.relevanceLocal(query, documents, none) : none;
+      return this.local
+        ? this.relevanceLocal(
+            query,
+            documents,
+            budgetMs ?? getCrossEncoderBudgetMs() ?? this.localDeadlineMs,
+          )
+        : none;
     }
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), this.timeoutMs).unref();
@@ -217,13 +232,14 @@ export class CrossEncoderService implements OnApplicationBootstrap, OnApplicatio
   private async relevanceLocal(
     query: string,
     documents: string[],
-    none: Array<number | undefined>,
+    budgetMs: number,
   ): Promise<Array<number | undefined>> {
+    const none = documents.map((): number | undefined => undefined);
     // The deadline is absolute and taken BEFORE the limiter: time spent
     // waiting for a slot is time the caller's stage budget is already
     // spending, and the provider's loop must stop inside that budget,
     // not inside a fresh one that starts when the slot frees.
-    const deadlineAt = Date.now() + this.localDeadlineMs;
+    const deadlineAt = Date.now() + budgetMs;
     try {
       const logits = await this.limiter.run(() => this.local!.score(query, documents, deadlineAt));
       if (logits.length !== documents.length) return none;
