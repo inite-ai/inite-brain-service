@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.24.1](https://github.com/inite-ai/inite-brain-service/compare/v2.24.0...v2.24.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **code-memory:** count distinct rationales in topic recall ([#1113](https://github.com/inite-ai/inite-brain-service/issues/1113)) ([38d3649](https://github.com/inite-ai/inite-brain-service/commit/38d36493738ab08d4d38a3506b1d73643dc4fe08))
+
 ## [2.24.0](https://github.com/inite-ai/inite-brain-service/compare/v2.23.0...v2.24.0) (2026-12-11)
 
 
