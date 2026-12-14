@@ -96,6 +96,37 @@ describe('read fences — REST profile userId, recall_decisions (real SurrealDB)
     expect(other.map((d) => d.text)).not.toContain(text);
   });
 
+  it('recalls one imported rationale with only the visible file anchors', async () => {
+    const text = 'A shared change separates the draft and delivery stages';
+    for (const id of ['draft.ts', 'send.ts', 'private.ts']) {
+      const res = await f.http
+        .post('/v1/ingest/fact')
+        .set(auth())
+        .send({
+          entityRef: { vertical: 'code', id },
+          predicate: 'code_memory__because',
+          object: text,
+          validFrom: '2026-03-02T00:00:00Z',
+          confidence: 0.9,
+          source: { vertical: 'code', recorder: 'brain-feed', eventId: 'change-42' },
+          ...(id === 'private.ts' ? { userId: 'u_fence' } : {}),
+        });
+      expect([200, 201]).toContain(res.status);
+    }
+    const recall = f.app.get(CodeMemorySearchService);
+    const results = await recall.recall({
+      companyId: f.companyId,
+      query: text,
+      scopes: ['brain:read'],
+    });
+    const shared = results.filter((r) => r.text === text);
+    expect(shared).toHaveLength(1);
+    expect([shared[0]?.anchor, ...(shared[0]?.otherAnchors ?? [])].sort()).toEqual([
+      'draft.ts',
+      'send.ts',
+    ]);
+  });
+
   it("a fact with no user written under a team scope carries the team's tag", async () => {
     const team = 'team:gl1:eng';
     const dto = {

@@ -295,6 +295,14 @@ with `degraded` (`generator` or `verifier`) and a `notice` whose `code` is
 
 ## Memory semantics you must know
 
+When an import records one rationale on several files, `recall_decisions`
+returns its best matching `anchor` once and lists other visible paths from
+the same event in the optional `otherAnchors` array. The limit counts
+decisions. Only identical reasons from the same recorder, event and effective
+time are grouped. The candidate window is bounded, so a large import can
+still yield fewer results than requested. Use `why` for a specific file's
+history.
+
 - **Facts vs episodes.** Brain ingests raw conversation/document _episodes_
   and derives typed _facts_ (entity, predicate, object, confidence) from
   them. Reads serve facts; provenance points back at the raw source.
