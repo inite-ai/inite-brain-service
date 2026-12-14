@@ -9,6 +9,8 @@ import { makeRowPolicyFilter, type PolicyFilterableRow } from '../policy/row-fil
 
 export interface RecalledDecision {
   anchor: string;
+  /** Other visible files carrying this exact rationale in the same source event. */
+  otherAnchors?: string[];
   kind: string;
   text: string;
   score: number;
@@ -70,6 +72,7 @@ export class CodeMemorySearchService {
       const rows = await queryRows<RecallRow>(
         db,
         `SELECT
+             id,
              predicate,
              object,
              validFrom,
@@ -86,7 +89,7 @@ export class CodeMemorySearchService {
              AND validFrom <= time::now()
              AND (validUntil IS NONE OR validUntil > time::now())
              AND ${fence.clause}
-           ORDER BY score DESC
+           ORDER BY score DESC, id ASC
            LIMIT $limit`,
         {
           embedding,
@@ -96,7 +99,9 @@ export class CodeMemorySearchService {
           // U+FFFF upper-bounds the prefix range.
           prefix: this.prefix,
           prefixEnd: `${this.prefix}￿`,
-          limit,
+          // One import can write the same explanation on dozens of files.
+          // Bound the candidate window even for a very large change.
+          limit: Math.min(200, Math.max(64, limit * 5)),
           ...fence.params,
         },
       );
@@ -110,13 +115,7 @@ export class CodeMemorySearchService {
       });
       const visible = rows.filter((r) => rowPolicy.filter(r));
       rowPolicy.finish();
-      return visible.map((r) => ({
-        anchor: anchorOf(r.refs),
-        kind: codeMemoryKindOf(String(r.predicate)),
-        text: String(r.object),
-        score: typeof r.score === 'number' ? r.score : 0,
-        validFrom: r.validFrom ? new Date(r.validFrom).toISOString() : '',
-      }));
+      return distinctDecisions(visible, limit);
     });
   }
 }
@@ -129,4 +128,46 @@ function anchorOf(refs: Record<string, string> | undefined | null): string {
     if (k.startsWith('code__')) return String(v);
   }
   return '';
+}
+
+/** Group only after the user and policy checks. Never expose a hidden file
+ * through another file's provenance. A matching sentence alone is not an event. */
+function distinctDecisions(rows: RecallRow[], limit: number): RecalledDecision[] {
+  const result: RecalledDecision[] = [];
+  const groups = new Map<string, RecalledDecision>();
+  for (const r of rows) {
+    const anchor = anchorOf(r.refs);
+    const kind = codeMemoryKindOf(String(r.predicate));
+    const text = String(r.object);
+    const validFrom = r.validFrom ? new Date(r.validFrom).toISOString() : '';
+    const source = r.source as { recorder?: unknown; eventId?: unknown; vertical?: unknown } | null;
+    const key =
+      kind === 'because' &&
+      validFrom &&
+      anchor &&
+      typeof source?.eventId === 'string' &&
+      source.eventId &&
+      typeof source.recorder === 'string' &&
+      source.recorder
+        ? JSON.stringify([source.vertical, source.recorder, source.eventId, validFrom, text])
+        : null;
+    const existing = key ? groups.get(key) : undefined;
+    if (existing) {
+      if (existing.anchor !== anchor && !existing.otherAnchors?.includes(anchor)) {
+        (existing.otherAnchors ??= []).push(anchor);
+      }
+      continue;
+    }
+    if (result.length >= limit) continue;
+    const decision = {
+      anchor,
+      kind,
+      text,
+      validFrom,
+      score: typeof r.score === 'number' ? r.score : 0,
+    };
+    result.push(decision);
+    if (key) groups.set(key, decision);
+  }
+  return result;
 }
