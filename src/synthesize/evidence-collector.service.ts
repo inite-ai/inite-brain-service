@@ -240,6 +240,17 @@ export function emptyCollectedEvidence(
   };
 }
 
+/**
+ * The question's point in time for the verbatim and scene lanes, or none.
+ * An unparseable asOf degrades to no time fence, as on the fact legs
+ * (search.service.ts).
+ */
+function asOfOf(dto: SearchDto | undefined): Date | undefined {
+  if (!dto?.asOf) return undefined;
+  const ms = Date.parse(dto.asOf);
+  return Number.isNaN(ms) ? undefined : new Date(ms);
+}
+
 @Injectable()
 export class EvidenceCollectorService {
   private readonly logger = new Logger(EvidenceCollectorService.name);
@@ -398,7 +409,14 @@ export class EvidenceCollectorService {
     if (!profile.sceneLane || !this.sceneLane) return empty;
     if (getAbortSignal()?.aborted) return empty;
     const subject = parseQueryPlan(dto?.queryPlan)?.subject ?? undefined;
-    return this.sceneLane.sceneLines({ companyId, query, callerScopes, userId, subject });
+    return this.sceneLane.sceneLines({
+      companyId,
+      query,
+      callerScopes,
+      userId,
+      subject,
+      asOf: asOfOf(dto),
+    });
   }
 
   /**
@@ -653,6 +671,7 @@ export class EvidenceCollectorService {
       callerScopes,
       factIds,
       userId,
+      dto,
     }: {
       profile: RetrievalProfile;
       companyId: string;
@@ -660,9 +679,11 @@ export class EvidenceCollectorService {
       callerScopes: string[];
       factIds: string[];
       userId?: string | undefined;
+      dto?: SearchDto | undefined;
     },
     timelineActive: boolean,
   ): Promise<string[]> {
+    const asOf = asOfOf(dto);
     const active = wantsVerbatimEvidence(profile, query);
     if (getAbortSignal()?.aborted) return [];
     // V9 §2: under timelineEvidence='scan' the ordering dispatch is
@@ -688,6 +709,7 @@ export class EvidenceCollectorService {
       active
         ? this.episodeLane
             ?.transcriptLines({
+              asOf,
               companyId,
               query,
               callerScopes,
@@ -755,6 +777,7 @@ export class EvidenceCollectorService {
       profile.assistantLane
         ? this.episodeLane
             ?.assistantTurns({
+              asOf,
               companyId,
               query,
               callerScopes,
