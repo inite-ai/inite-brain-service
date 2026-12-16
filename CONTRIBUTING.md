@@ -35,9 +35,14 @@ AGENTS.md matches CI — please fix this one.
 
 ## Setting up locally
 
+For the Brain service, use Node.js 24.9 or newer (CI uses Node 24),
+pnpm 10.15.0 as pinned in `package.json`, and Docker with Compose for the
+local SurrealDB service. The public clone below does not require GitHub SSH
+credentials.
+
 ```bash
 # Clone + install
-git clone git@github.com:inite-ai/inite-brain-service.git
+git clone https://github.com/inite-ai/inite-brain-service.git
 cd inite-brain-service
 pnpm install --frozen-lockfile
 
