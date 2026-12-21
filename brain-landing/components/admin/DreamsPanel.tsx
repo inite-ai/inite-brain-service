@@ -213,7 +213,7 @@ export function DreamsPanel() {
                 </div>
               )}
             </section>
-          )
+          )}
 
           <section className="rounded-md border border-[var(--border)] p-3 bg-[var(--bg-elevated)]">
             <div className="text-sm font-semibold text-[var(--text)] mb-2 flex items-center gap-2">
