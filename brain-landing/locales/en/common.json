@@ -389,6 +389,15 @@
     }
   },
   "admin": {
+    "dreamOutcomes": {
+      "coverage": "Measured runs in the last 30 days (latest 100 runs)",
+      "changedRuns": "Memory changed",
+      "unchangedRuns": "No changes",
+      "incompleteRuns": "Incomplete",
+      "summariesCreated": "Summaries created",
+      "factsCompacted": "Facts compacted",
+      "llmJudgements": "Model judgments"
+    },
     "common": {
       "refresh": "refresh",
       "auto": "auto",

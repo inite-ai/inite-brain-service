@@ -3,6 +3,8 @@
 /* eslint-disable react/jsx-no-literals -- TODO i18n migration: pre-Phase-J component, queued for separate pass. New code MUST go through getMessages(lang). */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useParams } from 'next/navigation'
+import { getMessages } from '../../lib/i18n'
 import { useLoader } from '../../hooks/useLoader'
 import {
   ArrowRightLeft,
@@ -42,6 +44,13 @@ interface DreamEmit {
 interface Summary {
   runs: JobRow[]
   aggregates30d: {
+    measuredRuns?: number
+    changedRuns?: number
+    unchangedRuns?: number
+    incompleteRuns?: number
+    summariesCreated?: number
+    factsCompacted?: number
+    llmJudgements?: number
     totalRuns: number
     failed: number
     identityLinksCreated: number
@@ -53,6 +62,7 @@ const OPS = ['dedup', 'resolve', 'summarize'] as const
 type Op = (typeof OPS)[number]
 
 export function DreamsPanel() {
+  const t = getMessages(useParams<{ lang: string }>()?.lang).admin.dreamOutcomes
   const [summary, setSummary] = useState<Summary | null>(null)
   // Emits are keyed by the run they belong to: selecting another run shows
   // the drill-down as loading instead of the previous run's rows, and a
@@ -192,6 +202,18 @@ export function DreamsPanel() {
               hint="competing-fact judgments"
             />
           </section>
+          {summary.aggregates30d.measuredRuns !== undefined && (
+            <section className="space-y-2">
+              <p className="text-sm">{t.coverage} {summary.aggregates30d.measuredRuns} / {summary.aggregates30d.totalRuns}</p>
+              {summary.aggregates30d.measuredRuns > 0 && (
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                  {(['changedRuns', 'unchangedRuns', 'incompleteRuns', 'summariesCreated', 'factsCompacted', 'llmJudgements'] as const).map(key => (
+                    <Stat key={key} label={t[key]} value={summary.aggregates30d[key]?.toString() ?? '—'} />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
 
           <section className="rounded-md border border-[var(--border)] p-3 bg-[var(--bg-elevated)]">
             <div className="text-sm font-semibold text-[var(--text)] mb-2 flex items-center gap-2">

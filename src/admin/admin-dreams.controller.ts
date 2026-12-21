@@ -1,3 +1,4 @@
+import { aggregateDreams } from '../dreams/dream-result';
 import {
   Body,
   Controller,
@@ -125,27 +126,9 @@ export class AdminDreamsController {
         ? {}
         : { companyId: req.brainAuth.companyId }),
     });
-    let identityLinks = 0;
-    let resolutions = 0;
-    let totalRuns = 0;
-    let failed = 0;
-    const since = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
-    for (const r of runs) {
-      if (r.startedAt < since) continue;
-      totalRuns += 1;
-      if (r.status === 'failed') failed += 1;
-      const res = r.result as Record<string, number> | null;
-      identityLinks += Number(res?.identityLinksCreated ?? 0);
-      resolutions += Number(res?.resolutionsApplied ?? 0);
-    }
     return {
       runs,
-      aggregates30d: {
-        totalRuns,
-        failed,
-        identityLinksCreated: identityLinks,
-        resolutionsApplied: resolutions,
-      },
+      aggregates30d: aggregateDreams(runs),
     } satisfies DreamsSummaryResponse;
   }
 }

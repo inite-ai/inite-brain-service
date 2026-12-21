@@ -75,14 +75,14 @@ describe('DreamsService', () => {
     } as unknown as DreamsResolverService;
   }
 
-  function makeCompaction(throws = false): CompactionService {
+  function makeCompaction(throws = false, summariesCreated = 0): CompactionService {
     return {
       compactCompany: async () => {
         if (throws) throw new Error('compaction boom');
         return {
           companyId: 'co_x',
           factsCompacted: 0,
-          summariesCreated: 0,
+          summariesCreated,
           bytesFreed: 0,
         };
       },
@@ -181,7 +181,23 @@ describe('DreamsService', () => {
     );
     const out = await svc.runForTenant('co_a', ['summarize']);
     expect(out.summarized).toBe(true);
-    expect(metrics.countDreamsEmitted).toHaveBeenCalledWith('summary', 1);
+    expect(metrics.countDreamsEmitted).not.toHaveBeenCalledWith('summary', expect.anything());
+  });
+
+  it('counts each created summary', async () => {
+    const { metrics } = makeMetrics();
+    const svc = new DreamsService(
+      makeSurreal(),
+      makeApiKeys(['co_a']),
+      makeDedup({ enabled: false }),
+      makeResolver({ enabled: false }),
+      makeCompaction(false, 2),
+      makeConfig({}),
+      metrics as never,
+    );
+    const out = await svc.runForTenant('co_a', ['summarize']);
+    expect(out.summarized).toBe(true);
+    expect(metrics.countDreamsEmitted).toHaveBeenCalledWith('summary', 2);
   });
 
   it('summarize failure does NOT throw — flagged as summarized=false', async () => {
