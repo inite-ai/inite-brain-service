@@ -389,6 +389,15 @@
     }
   },
   "admin": {
+    "dreamOutcomes": {
+      "coverage": "Запуски с измерениями за 30 дней (из последних 100)",
+      "changedRuns": "Память изменилась",
+      "unchangedRuns": "Без изменений",
+      "incompleteRuns": "Неполные запуски",
+      "summariesCreated": "Создано сводок",
+      "factsCompacted": "Сжато фактов",
+      "llmJudgements": "Оценки модели"
+    },
     "common": {
       "refresh": "обновить",
       "auto": "авто",

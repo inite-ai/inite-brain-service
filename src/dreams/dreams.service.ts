@@ -1,3 +1,4 @@
+import { dreamResult } from './dream-result';
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
@@ -34,12 +35,8 @@ export interface DreamsTenantStats {
   resolve?: ResolverResult;
   /** Fuzzy cross-source corroboration — present when the corroborate op ran. */
   corroborate?: CorroborateResult;
-  /**
-   * The summarize op delegates to CompactionService.compactCompany,
-   * which uses the injected SUMMARY_GENERATOR. We surface a flag
-   * here just so callers know it ran; the full compaction stats
-   * stay accessible via the existing /metrics surface.
-   */
+  compaction?: Awaited<ReturnType<CompactionService['compactCompany']>>;
+  /** Legacy operation success flag, independent of actual output. */
   summarized?: boolean;
   /** Topic-community (re)build stats — present when the communities op ran. */
   communities?: CommunityBuildResult;
@@ -259,14 +256,7 @@ export class DreamsService implements OnModuleInit {
       opts: { skipJobRowLifecycle: true, abortSignal: ctx.abortSignal },
     });
     this.throwIfAborted(ctx);
-    return {
-      durationSeconds: stats.durationSeconds,
-      identityLinksCreated: stats.dedup?.identityLinksCreated ?? 0,
-      resolutionsApplied: stats.resolve?.resolutionsApplied ?? 0,
-      corroborationsApplied: stats.corroborate?.corroborationsApplied ?? 0,
-      summarized: stats.summarized ?? false,
-      communitiesBuilt: stats.communities?.communitiesBuilt ?? 0,
-    };
+    return dreamResult(stats);
   }
 
   private throwIfAborted(ctx: JobContext): void {
@@ -509,9 +499,13 @@ export class DreamsService implements OnModuleInit {
   ): Promise<void> {
     this.assertNotAborted(signal);
     try {
-      await withSpan('dreams.summarize', () => this.compaction.compactCompany(companyId), {
-        'dreams.tenant': companyId,
-      });
+      stats.compaction = await withSpan(
+        'dreams.summarize',
+        () => this.compaction.compactCompany(companyId),
+        {
+          'dreams.tenant': companyId,
+        },
+      );
       stats.summarized = true;
     } catch (err) {
       this.logger.warn(`Dreams summarize failed for ${companyId}: ${(err as Error).message}`);
@@ -531,8 +525,8 @@ export class DreamsService implements OnModuleInit {
     if (stats.corroborate) {
       this.metrics?.countDreamsEmitted('corroboration', stats.corroborate.corroborationsApplied);
     }
-    if (stats.summarized) {
-      this.metrics?.countDreamsEmitted('summary', 1);
+    if (stats.compaction?.summariesCreated) {
+      this.metrics?.countDreamsEmitted('summary', stats.compaction.summariesCreated);
     }
   }
 
@@ -545,13 +539,7 @@ export class DreamsService implements OnModuleInit {
     if (!jobRow) return;
     await this.jobs?.finish(jobRow, {
       status: 'succeeded',
-      result: {
-        durationSeconds: stats.durationSeconds,
-        identityLinksCreated: stats.dedup?.identityLinksCreated ?? 0,
-        resolutionsApplied: stats.resolve?.resolutionsApplied ?? 0,
-        corroborationsApplied: stats.corroborate?.corroborationsApplied ?? 0,
-        summarized: stats.summarized ?? false,
-      },
+      result: dreamResult(stats),
     });
   }
 

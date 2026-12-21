@@ -626,3 +626,13 @@ ruleId}`. Enforce-denied MCP tools disappear from `tools/list` entirely.
 - [Operations](operations.md) — the env flags that gate whole endpoint families.
 - [Domain Packs](domain-packs.md) — pack manifest + registry + marketplace semantics.
 - [External indexer protocol](indexer-protocol.md) — the work API end to end.
+
+### Dreams outcome coverage
+
+GET `/v1/admin/dreams/summary` reports the last 30 days within the latest 100 visible runs.
+`measuredRuns` counts completed runs with outcome telemetry. Older runs remain unclassified.
+`changedRuns` counts reported writes, including compaction and community builds.
+`unchangedRuns` completed without writes. A caught compaction failure counts as
+`incompleteRuns` even when another step wrote data. The legacy `summarized` flag
+records successful execution. Use `summariesCreated` to count actual summaries.
+These are activity measures. Measure retrieval accuracy separately with held-out questions.
