@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.24.2](https://github.com/inite-ai/inite-brain-service/compare/v2.24.1...v2.24.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **admin:** close the measured coverage section ([e07f53a](https://github.com/inite-ai/inite-brain-service/commit/e07f53a2266064116f97fd4a5eaab824268e105e))
+* **dreams:** count actual summaries and report run outcomes ([1f3653d](https://github.com/inite-ai/inite-brain-service/commit/1f3653debd39384c53faba018146adaf270ca1cc))
+* **dreams:** measure actual writes and distinguish empty runs ([42db071](https://github.com/inite-ai/inite-brain-service/commit/42db071ce2ca7ac373fbd4578a2c42e6aa71157d))
+
 ## [2.24.1](https://github.com/inite-ai/inite-brain-service/compare/v2.24.0...v2.24.1) (2026-12-14)
 
 
