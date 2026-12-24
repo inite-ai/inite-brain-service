@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { ApiKeyRecord, BrainScope } from './api-key.types';
@@ -11,6 +11,7 @@ import {
   extractPackIds,
   extractPolicyNames,
   extractScopes,
+  isPersonWithoutOrganisation,
   resolveTokenIdentity,
 } from './claim-parsers';
 import { acceptedAudiences, acceptedIssuers, audienceAccepted } from './token-audience';
@@ -32,12 +33,18 @@ const VALID_SCOPES: ReadonlySet<BrainScope> = new Set([
   'brain:tenants',
 ]);
 
+/** What a person in no organisation is told: who they are is known, a tenant is not. */
+export const NO_TENANT_MESSAGE =
+  'This account belongs to no organisation, so it has no Brain tenant. ' +
+  'Create or join an organisation, then sign in again.';
+
 /**
  * JWT verification against the @inite/auth-service JWKS endpoint.
  *
  * When AUTH_SERVICE_JWKS_URL is set, Bearer tokens shaped like JWTs are
  * verified against that URL's keys. Tenant = `org` (user-bound token,
- * end-user = `sub`) or `sub` (M2M token, no `org`). Scopes come from
+ * end-user = `sub`) or `sub` (a machine token, no `org`); a person token
+ * without `org` has no tenant and is refused. Scopes come from
  * `scopes` (array) or `scope` (space-delimited string). `iss` and `aud`
  * follow the INITE Triad token contract (see token-audience.ts).
  *
@@ -122,9 +129,24 @@ export class JwksService implements OnModuleInit {
   }
 
   /**
+   * `aud` names this service. Without a tenant only the deployment-wide
+   * audiences count: the per-tenant resource belongs to its own tenant.
+   */
+  private audienceOk(aud: unknown, companyId?: string): boolean {
+    if (this.audiences.length === 0) return true;
+    return audienceAccepted(aud, {
+      accepted: this.audiences,
+      publicUrl: companyId === undefined ? undefined : this.publicUrl,
+      companyId: companyId ?? '',
+    });
+  }
+
+  /**
    * Verify a Bearer token as a JWT and return an ApiKeyRecord shape if it
    * passes signature, expiry, issuer, and audience checks. Returns null on
    * any verification failure — the guard then falls back to static lookup.
+   * One refusal is not a null: a verified person token that names no
+   * organisation throws 403, because the caller is known and has no tenant.
    * The CAEP deny-list is NOT applied here: CredentialResolverService
    * applies it (subjectDenied) once, to every credential source.
    */
@@ -153,10 +175,17 @@ export class JwksService implements OnModuleInit {
     }
 
     // Tenant/user split (auth-service claim model):
-    //   `org` present → user-bound token: tenant = org, end-user = sub
-    //   `org` absent  → M2M token: tenant = sub, no end-user
+    //   `org` present                 → user-bound token: tenant = org, end-user = sub
+    //   `org` absent, a machine token → M2M token: tenant = sub, no end-user
+    //   `org` absent, a person token  → no tenant (403 below)
     const identity = resolveTokenIdentity(payload);
     if (!identity) {
+      // A person the issuer vouches for, on a token meant for this service,
+      // but in no organisation: say so instead of "invalid credentials".
+      if (isPersonWithoutOrganisation(payload) && this.audienceOk(payload.aud)) {
+        this.logger.debug('JWT refused: a person token without an organisation');
+        throw new ForbiddenException(NO_TENANT_MESSAGE);
+      }
       this.logger.debug('JWT rejected: no valid tenant identity in org/sub');
       return null;
     }
@@ -164,14 +193,7 @@ export class JwksService implements OnModuleInit {
       this.logger.debug('JWT rejected: demo tenant');
       return null;
     }
-    if (
-      this.audiences.length > 0 &&
-      !audienceAccepted(payload.aud, {
-        accepted: this.audiences,
-        publicUrl: this.publicUrl,
-        companyId: identity.companyId,
-      })
-    ) {
+    if (!this.audienceOk(payload.aud, identity.companyId)) {
       this.logger.debug('JWT verification failed: unexpected "aud" claim value');
       return null;
     }
