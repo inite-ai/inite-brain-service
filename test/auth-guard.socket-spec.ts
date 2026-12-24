@@ -18,6 +18,7 @@ import { ApiKeyService } from '../src/auth/api-key.service';
 import { CredentialResolverService } from '../src/auth/credential-resolver.service';
 import { JwksService } from '../src/auth/jwks.service';
 import { RevocationCacheService } from '../src/auth/revocation-cache.service';
+import { DEMO_ORG_ID } from '../src/demo/demo-tenant';
 
 const ISSUER = 'https://auth.test';
 const AUDIENCE = 'brain';
@@ -168,6 +169,22 @@ describe('ApiKeyGuard — JWKS verification', () => {
     const auth = req.brainAuth as { companyId: string; userId?: string };
     expect(auth.companyId).toBe('co_acme');
     expect(auth.userId).toBe('did:key:z6MkUser');
+  });
+
+  it.each([
+    ['the demo claim', { org: 'co_acme', demo: true }],
+    ['the demo organisation as org', { org: DEMO_ORG_ID }],
+    ['the demo organisation as org_id', { org: 'co_acme', org_id: DEMO_ORG_ID }],
+  ])('rejects a demo session token: %s (401)', async (_name, extraClaims) => {
+    const token = await mintJwt({ sub: 'did:key:z6MkDemo', extraClaims });
+    const { ctx } = makeMockContext({ authorization: `Bearer ${token}` });
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('rejects a token whose subject is the demo tenant (401)', async () => {
+    const token = await mintJwt({ sub: DEMO_ORG_ID });
+    const { ctx } = makeMockContext({ authorization: `Bearer ${token}` });
+    await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
   it('rejects a user-bound token whose org fails the tenant charset (401)', async () => {

@@ -28,16 +28,16 @@ vi.mock('server-only', () => ({}))
 const VALID = new Set<string>()
 vi.mock('@/lib/jwt-verify', () => ({
   verifyAccessToken: vi.fn(async (token: string) =>
-    VALID.has(token) ? { sub: 'alice', email: 'alice@test.com', roles: ['admin'] } : null,
+    VALID.has(token) ? { sub: 'alice', email: 'alice@test.com', platform_role: 'superadmin' } : null,
   ),
-  isAdminFromToken: (d: { roles?: string[] }) => d.roles?.includes('admin') === true,
+  isAdminFromToken: (d: { platform_role?: string }) => d.platform_role === 'superadmin',
 }))
 // The middleware verifies with jose directly; make it recognise the same tokens.
 vi.mock('jose', () => ({
   createRemoteJWKSet: () => ({}),
   jwtVerify: async (token: string) => {
     if (!VALID.has(token)) throw new Error('bad token')
-    return { payload: { sub: 'alice', roles: ['admin'] } }
+    return { payload: { sub: 'alice', platform_role: 'superadmin' } }
   },
 }))
 

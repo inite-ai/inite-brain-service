@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { jwtVerify, createRemoteJWKSet } from 'jose'
 import { refreshAccessToken, setSessionCookies } from '@/lib/token-refresh'
 import { acceptedIssuers } from '@/lib/auth-issuer'
+import { claimsToBeDemo, isAdminFromToken, isDemoToken, isLiveSession } from '@/lib/token-claims'
 
 /**
  * Edge guard for /(en|ru)/admin/** and /(en|ru)/app/**.
@@ -49,21 +50,22 @@ function loginRedirect(req: NextRequest): NextResponse {
 
 async function verifyToken(
   token: string,
-): Promise<{ valid: boolean; isAdmin: boolean }> {
+): Promise<{ valid: boolean; isAdmin: boolean; demo: boolean }> {
   try {
     const { payload } = await jwtVerify(token, JWKS, {
       audience: EXPECTED_AUDIENCE,
       issuer: acceptedIssuers(),
       algorithms: ['RS256'],
     })
-    const roles = (payload.roles as string[] | undefined) ?? []
-    const metadataIsAdmin =
-      (payload.metadata as { isAdmin?: boolean } | undefined)?.isAdmin === true
-    // A demo persona (`demo: true`, /api/auth/demo) is never an admin.
-    const demo = payload.demo === true
-    return { valid: true, isAdmin: !demo && (roles.includes('admin') || metadataIsAdmin) }
+    // `platform_role` only; a demo persona or demo-tenant token is never an admin.
+    // A demo token is a session for 30 minutes from its `iat`, not for its `exp`.
+    return {
+      valid: isLiveSession(payload),
+      isAdmin: isAdminFromToken(payload),
+      demo: isDemoToken(payload),
+    }
   } catch {
-    return { valid: false, isAdmin: false }
+    return { valid: false, isAdmin: false, demo: claimsToBeDemo(token) }
   }
 }
 
@@ -86,7 +88,17 @@ export async function middleware(req: NextRequest) {
   }
 
   const token = req.cookies.get('access_token')?.value
-  const current = token ? await verifyToken(token) : { valid: false, isAdmin: false }
+  const current = token
+    ? await verifyToken(token)
+    : { valid: false, isAdmin: false, demo: false }
+  const refreshToken = req.cookies.get('refresh_token')?.value
+  if (current.demo) {
+    // A demo session is never an admin and is never renewed: a refresh token
+    // found beside it is dropped, not presented to auth.
+    const res = current.valid && !isAdminPath ? NextResponse.next() : loginRedirect(req)
+    if (refreshToken) res.cookies.set('refresh_token', '', { path: '/', maxAge: 0 })
+    return res
+  }
   if (current.valid) {
     // /app/** needs any valid session; /admin/** additionally needs admin.
     return isAdminPath && !current.isAdmin ? loginRedirect(req) : NextResponse.next()
@@ -95,11 +107,11 @@ export async function middleware(req: NextRequest) {
   // The access token is gone or expired; the refresh token outlives it
   // by a week. Renew silently and carry the new cookies on this very
   // response, so the page loads instead of bouncing to a consent screen.
-  const refreshToken = req.cookies.get('refresh_token')?.value
   const renewed = refreshToken ? await refreshAccessToken(refreshToken) : null
   if (!renewed) return loginRedirect(req)
   const fresh = await verifyToken(renewed.access_token)
-  if (!fresh.valid || (isAdminPath && !fresh.isAdmin)) {
+  // A renewal never starts a demo session: only the demo door does.
+  if (!fresh.valid || fresh.demo || (isAdminPath && !fresh.isAdmin)) {
     return loginRedirect(req)
   }
   const res = NextResponse.next()

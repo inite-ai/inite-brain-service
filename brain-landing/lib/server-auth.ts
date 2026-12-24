@@ -6,6 +6,7 @@
 import 'server-only'
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyAccessToken, isAdminFromToken } from './jwt-verify'
+import { claimsToBeDemo, isDemoToken } from './token-claims'
 import { renewSession, setSessionCookies, type RefreshedTokens } from './token-refresh'
 
 export interface AdminSession {
@@ -73,10 +74,13 @@ async function verifiedSession(request: NextRequest): Promise<{
   if (decoded) return { decoded, renewed: null }
   // A bearer header is the caller's own credential — never refreshed.
   if (request.headers.get('authorization')?.startsWith('Bearer ')) return null
+  // A demo session is never renewed: it ends, and the visitor opens it again.
+  if (claimsToBeDemo(token)) return null
   const renewed = await renewSession(request)
   if (!renewed) return null
   const fresh = await verifyAccessToken(renewed.access_token)
-  return fresh ? { decoded: fresh, renewed } : null
+  // Nor does a renewal ever start one: only the demo door does.
+  return fresh && !isDemoToken(fresh) ? { decoded: fresh, renewed } : null
 }
 
 async function getAdminSessionWithRenewal(
@@ -89,7 +93,7 @@ async function getAdminSessionWithRenewal(
   if (!verified) return null
   const { decoded, renewed } = verified
   // A demo persona is never an admin, whatever its token says.
-  if (decoded.demo === true || !isAdminFromToken(decoded)) return null
+  if (!isAdminFromToken(decoded)) return null
 
   return {
     session: {
@@ -120,8 +124,8 @@ async function getUserSessionWithRenewal(
     session: {
       userId: decoded.sub,
       email: (decoded.email as string) ?? null,
-      isAdmin: decoded.demo !== true && isAdminFromToken(decoded),
-      demo: decoded.demo === true,
+      isAdmin: isAdminFromToken(decoded),
+      demo: isDemoToken(decoded),
     },
     renewed,
   }

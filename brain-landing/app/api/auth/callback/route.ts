@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { claimsToBeDemo } from '@/lib/token-claims'
 
 /**
  * GET /api/auth/callback?code=...&state=...
@@ -88,6 +89,11 @@ export async function GET(request: NextRequest) {
     access_token: string
     refresh_token?: string
     expires_in?: number
+  }
+
+  // A demo session starts at the demo door and nowhere else.
+  if (claimsToBeDemo(tokens.access_token)) {
+    return fail(request, 'demo_door_only')
   }
 
   const origin = appOrigin(request)

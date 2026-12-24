@@ -6,16 +6,16 @@
  *   - app/api/auth/me/route.ts — session probe
  *   - app/api/auth/callback/route.ts — token-from-OAuth-callback verify
  *
- * Audience defaults to 'brain-landing'. The auth service is expected
- * to mint admin tokens with at least `metadata.isAdmin === true` or
- * `roles.includes('admin')`. Brain backend itself sees a separate
- * static service-key (BRAIN_SERVICE_KEY) so cross-service identity
- * never has to be threaded through this layer.
+ * Audience defaults to 'brain-landing'. An admin token is one with
+ * `platform_role: "superadmin"` (lib/token-claims.ts). Brain backend
+ * itself sees a separate static service-key (BRAIN_SERVICE_KEY) so
+ * cross-service identity never has to be threaded through this layer.
  */
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 import { acceptedIssuers } from './auth-issuer'
-import { isDemoOrgId } from './demo-tenant'
+import { isLiveSession } from './token-claims'
+export { isAdminFromToken, isDemoTenantToken, isDemoToken } from './token-claims'
 
 const AUTH_DOMAIN =
   process.env.AUTH_SERVICE_URL ||
@@ -35,12 +35,10 @@ export interface VerifiedToken extends JWTPayload {
   sub: string
   email?: string
   name?: string
-  roles?: string[]
-  metadata?: { isAdmin?: boolean }
-  /** Set by auth's demo grant (`/api/auth/demo`): a read-only demo persona. */
   demo?: boolean
   org_id?: string
   org_role?: string
+  platform_role?: string
 }
 
 export async function verifyAccessToken(
@@ -53,31 +51,12 @@ export async function verifyAccessToken(
       algorithms: ['RS256'],
     })
     if (!payload.sub) return null
+    // A demo token is a session for 30 minutes from its `iat`, not for its `exp`.
+    if (!isLiveSession(payload)) return null
     return payload as VerifiedToken
   } catch (err) {
      
     console.error('[jwt-verify] Failed:', (err as Error).message)
     return null
   }
-}
-
-/**
- * A demo persona's token: `demo: true` from auth's demo grant. Read-only
- * everywhere and never an admin, whatever else it carries.
- */
-export function isDemoToken(decoded: Pick<VerifiedToken, 'demo'>): boolean {
-  return decoded.demo === true
-}
-
-/** A demo token of the family's demo tenant — the only one the demo door accepts. */
-export function isDemoTenantToken(decoded: Pick<VerifiedToken, 'demo' | 'org_id'>): boolean {
-  return isDemoToken(decoded) && isDemoOrgId(decoded.org_id)
-}
-
-export function isAdminFromToken(decoded: VerifiedToken): boolean {
-  if (isDemoToken(decoded)) return false
-  return (
-    decoded.roles?.includes('admin') === true ||
-    decoded.metadata?.isAdmin === true
-  )
 }

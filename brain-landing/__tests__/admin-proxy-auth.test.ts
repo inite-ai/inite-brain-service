@@ -3,7 +3,7 @@
  * refused token exchange, exactly like the end-user proxy
  * (app-proxy-auth.test.ts). Before this, a refused exchange fell back to the
  * client_credentials token: brain:admin + brain:read_pii on brain-landing's
- * own tenant. `withAdmin` admits any token whose `roles` include `admin`,
+ * own tenant. `withAdmin` admits any token whose `platform_role` is `superadmin`,
  * and the auth-service stamps that role on admins scoped to other companies
  * too, so the fallback handed them this tenant.
  *
@@ -16,7 +16,7 @@ import { NextRequest } from 'next/server'
 vi.mock('server-only', () => ({}))
 
 vi.mock('@/lib/jwt-verify', () => ({
-  verifyAccessToken: vi.fn(async () => ({ sub: 'did:key:scoped-admin', roles: ['admin'] })),
+  verifyAccessToken: vi.fn(async () => ({ sub: 'did:key:scoped-admin', platform_role: 'superadmin' })),
   isAdminFromToken: () => true,
 }))
 

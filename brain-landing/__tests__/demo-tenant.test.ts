@@ -2,7 +2,7 @@
  * The demo tenant's ids are the family's (inite-auth-service
  * src/organizations/demo-tenant.ts, inite-shared @inite/auth/demo). This
  * public repo pins them in lib/demo-tenant.ts; the engine pins the same in
- * src/demo/demo-tenant.ts. A drift points the demo at a tenant nobody signs
+ * src/common/demo-tenant.ts. A drift points the demo at a tenant nobody signs
  * in to.
  */
 import { describe, it, expect } from 'vitest'
@@ -27,7 +27,7 @@ describe('demo tenant pin', () => {
   })
 
   it('the engine pins the same id', () => {
-    const engine = fs.readFileSync(path.join(process.cwd(), '..', 'src', 'demo', 'demo-tenant.ts'), 'utf8')
+    const engine = fs.readFileSync(path.join(process.cwd(), '..', 'src', 'common', 'demo-tenant.ts'), 'utf8')
     expect(engine).toContain(`'${DEMO_ORG_ID}'`)
   })
 

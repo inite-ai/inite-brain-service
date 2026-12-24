@@ -10,6 +10,7 @@ import {
   MAX_ACTIVE_KEYS_PER_TENANT,
 } from '../auth/api-key-store.service';
 import { ApiKeyRecord, BrainScope } from '../auth/api-key.types';
+import { isDemoCompanyId } from '../common/demo-tenant';
 import { issuableFor } from './issuable-scopes';
 
 /** What the caller asked for, before any narrowing. */
@@ -53,6 +54,11 @@ export class KeysService {
 
   async issue(auth: ApiKeyRecord, request: IssueRequest) {
     this.requireStore();
+    // The demo tenant is public and reset: nothing standing is minted in it,
+    // whichever credential asks.
+    if (isDemoCompanyId(auth.companyId)) {
+      throw new ForbiddenException('The demo workspace cannot issue API keys.');
+    }
     const allowed = new Set<string>(this.issuableScopes(auth));
     const scopes = request.scopes.filter((scope) => allowed.has(scope)) as BrainScope[];
     if (scopes.length === 0) {
