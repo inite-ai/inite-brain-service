@@ -15,7 +15,8 @@ import * as http from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import { mapIntrospectionRecord } from '../src/auth/introspection.client';
-import { JwksService } from '../src/auth/jwks.service';
+import { ForbiddenException } from '@nestjs/common';
+import { JwksService, NO_TENANT_MESSAGE } from '../src/auth/jwks.service';
 import { RevocationCacheService } from '../src/auth/revocation-cache.service';
 
 const ISSUER = 'https://auth-api.triad.test';
@@ -230,9 +231,101 @@ describe('Triad token contract — brain verifier', () => {
       expect(await verifier().verify(token)).toBeNull();
     });
 
-    it('a user token without org (auth RBAC_TOKEN_CLAIMS_ENABLED off): a DID is not a tenant', async () => {
-      const token = await mint(userAccessClaims('brain:read', false), { aud: `${BRAIN_URL}/mcp` });
-      expect(await verifier().verify(token)).toBeNull();
+    describe('a person token without an organisation is not a tenant', () => {
+      // buildAccessToken for a person with no membership and no personal
+      // workspace: every person claim, no `org`.
+      const refused = async (token: string, env: Record<string, string> = {}) => {
+        const attempt = verifier(env).verify(token);
+        await expect(attempt).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(attempt).rejects.toThrow(NO_TENANT_MESSAGE);
+      };
+
+      it('refused with 403 when sub is the person DID', async () => {
+        await refused(
+          await mint(userAccessClaims('brain:read brain:write', false), {
+            aud: `${BRAIN_URL}/mcp`,
+          }),
+        );
+      });
+
+      it('refused with 403 when sub would pass as a tenant id', async () => {
+        // The rule is the kind of token, not the charset of its subject.
+        const claims = {
+          ...userAccessClaims('brain:read brain:write', false),
+          sub: '5f0c7a8e-3b7e-4d0a-9c55-2d3f1f6b9e10',
+        };
+        await refused(await mint(claims, { aud: 'brain' }));
+      });
+
+      it('refused when it also carries a scopes array', async () => {
+        const claims = {
+          ...userAccessClaims('brain:read', false),
+          sub: 'user_5f0c7a8e',
+          scopes: ['brain:read'],
+        };
+        await refused(await mint(claims, { aud: 'brain' }));
+      });
+
+      it('an exchanged one (roles carried over, no org) is refused too', async () => {
+        const claims = {
+          sub: 'user_5f0c7a8e',
+          client_id: 'acme-bff',
+          act: { sub: 'acme-bff' },
+          scopes: ['brain:read'],
+          scope: 'brain:read',
+          roles: ['user'],
+        };
+        await refused(await mint(claims, { aud: 'brain', exp: '5m' }));
+      });
+
+      it('for another resource it stays a plain rejection (no 403)', async () => {
+        const token = await mint(userAccessClaims('brain:read', false), {
+          aud: 'https://billing.triad.test/mcp',
+        });
+        expect(await verifier().verify(token)).toBeNull();
+      });
+
+      it("another tenant's per-tenant resource is no audience for it", async () => {
+        const token = await mint(userAccessClaims('brain:read', false), {
+          aud: `${BRAIN_URL}/mcp/co_other`,
+        });
+        expect(await verifier().verify(token)).toBeNull();
+      });
+
+      it('with an organisation the same person is that tenant’s user, as before', async () => {
+        const token = await mint(userAccessClaims('brain:read brain:write'), { aud: 'brain' });
+        expect(await verifier().verify(token)).toMatchObject({
+          companyId: COMPANY,
+          userId: USER_DID,
+          scopes: ['brain:read', 'brain:write'],
+        });
+      });
+    });
+
+    describe('a token without org is a tenant only when it is a machine token', () => {
+      it('a client_credentials token is still its tenant', async () => {
+        const token = await mint(m2mClaims(['brain:read', 'brain:write']), {
+          aud: 'brain',
+          exp: '5m',
+        });
+        const rec = await verifier().verify(token);
+        expect(rec).toMatchObject({ companyId: COMPANY, scopes: ['brain:read', 'brain:write'] });
+        expect(rec?.userId).toBeUndefined();
+      });
+
+      it('an exchange of a client token (act, no person claim) is still its tenant', async () => {
+        const claims = { ...m2mClaims(['brain:read']), act: { sub: 'acme-bff' } };
+        const token = await mint(claims, { aud: 'brain', exp: '5m' });
+        expect(await verifier().verify(token)).toMatchObject({
+          companyId: COMPANY,
+          actorId: 'acme-bff',
+        });
+      });
+
+      it('a token of neither shape (no person claim, no scopes array) is rejected', async () => {
+        const token = await mint({ sub: COMPANY, scope: 'brain:read' }, { aud: 'brain' });
+        expect(await verifier().verify(token)).toBeNull();
+      });
     });
 
     it('a token with no brain scope', async () => {

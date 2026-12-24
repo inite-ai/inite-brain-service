@@ -9,7 +9,7 @@
  */
 import * as http from 'node:http';
 import { createHash } from 'node:crypto';
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
@@ -169,6 +169,25 @@ describe('ApiKeyGuard — JWKS verification', () => {
     const auth = req.brainAuth as { companyId: string; userId?: string };
     expect(auth.companyId).toBe('co_acme');
     expect(auth.userId).toBe('did:key:z6MkUser');
+  });
+
+  it('refuses a person token without org: a person is not a tenant (403)', async () => {
+    const token = await mintJwt({
+      sub: 'user_5f0c7a8e',
+      extraClaims: {
+        client_id: 'inite-cli',
+        userId: '5f0c7a8e-3b7e-4d0a-9c55-2d3f1f6b9e10',
+        email: 'ana@example.com',
+        email_verified: true,
+        roles: ['user'],
+        scope: 'brain:read brain:write',
+      },
+    });
+    const { ctx, req } = makeMockContext({ authorization: `Bearer ${token}` });
+    const attempt = guard.canActivate(ctx);
+    await expect(attempt).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(attempt).rejects.toThrow(/no organisation/);
+    expect(req.brainAuth).toBeUndefined();
   });
 
   it.each([

@@ -23,9 +23,42 @@ const MAX_USER_ID_LENGTH = 200;
 const MAX_SCOPES = 64;
 
 /**
+ * Claims the auth-service writes into every access token issued for a
+ * person (authorization_code, refresh, device_code: buildAccessToken) and
+ * into none issued to a client on its own behalf. `roles` also rides a
+ * token exchange, so an exchanged person token keeps one of them.
+ */
+const PERSON_CLAIMS = ['userId', 'email', 'email_verified', 'name', 'picture', 'roles'] as const;
+
+/** The token says it was issued for a person. */
+function hasPersonClaims(payload: Claims): boolean {
+  return PERSON_CLAIMS.some((claim) => payload[claim] !== undefined);
+}
+
+/**
+ * A client's own token (client_credentials): it carries no person claim and
+ * states its grant as the `scopes` array, which the auth-service writes for
+ * client grants and exchanges only (a person's token has the `scope` string
+ * alone). Both must hold: a token of unknown shape is not a machine token.
+ */
+export function isMachineToken(payload: Claims): boolean {
+  return !hasPersonClaims(payload) && Array.isArray(payload.scopes);
+}
+
+/**
+ * A person's token that names no organisation. A person is a tenant's
+ * end-user, never a tenant: without `org` there is no tenant to serve.
+ */
+export function isPersonWithoutOrganisation(payload: Claims): boolean {
+  const org = payload.org;
+  return !(typeof org === 'string' && org.length > 0) && hasPersonClaims(payload);
+}
+
+/**
  * Map token claims to the tenant (companyId) + optional end-user (userId).
- *   `org` present → user-bound token: tenant = org, end-user = sub
- *   `org` absent  → M2M token: tenant = sub, no end-user
+ *   `org` present                  → user-bound token: tenant = org, end-user = sub
+ *   `org` absent, a machine token  → M2M token: tenant = sub, no end-user
+ *   `org` absent, anything else    → no tenant
  * Returns null when no valid tenant identity can be derived.
  */
 export function resolveTokenIdentity(
@@ -38,6 +71,9 @@ export function resolveTokenIdentity(
     if (!sub || sub.length === 0 || sub.length > MAX_USER_ID_LENGTH) return null;
     return { companyId: org, userId: sub };
   }
+  // `sub` is a tenant only on a client's own token: the absence of `org`
+  // alone does not make a token a machine's.
+  if (!isMachineToken(payload)) return null;
   if (!sub || !VALID_COMPANY_ID.test(sub)) return null;
   return { companyId: sub };
 }
