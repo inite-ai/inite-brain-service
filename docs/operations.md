@@ -1719,6 +1719,9 @@ When the alert fires:
 
 ## Platform operator and tenant suspension
 
+The levels, the operator-only routes and the deploy-only settings are
+listed in [security/tenant-vs-operator.md](security/tenant-vs-operator.md).
+
 `brain:admin` is a tenant's own admin: every workspace's owner can hold it,
 including a self-registered personal workspace (`co_u_…`). Routes that read
 or change what tenants share additionally require the **platform operator**
