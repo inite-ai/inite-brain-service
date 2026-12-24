@@ -189,6 +189,24 @@ export class ApiKeyService implements OnModuleInit {
   }
 
   /**
+   * Make sure this pod knows the tenant's registry status before
+   * tenantSuspended() is asked (a no-op once it does, or with no registry).
+   */
+  async ensureTenantStatusKnown(companyId: string): Promise<void> {
+    await this.tenantRegistry?.ensureStatusKnown(companyId);
+  }
+
+  /**
+   * Whether the operator suspended this tenant (tenant_registry status).
+   * CredentialResolverService refuses every credential of such a tenant.
+   * Served from the registry cache: false when the registry is not wired
+   * or has not learned the tenant yet.
+   */
+  tenantSuspended(companyId: string): boolean {
+    return this.tenantRegistry?.statusOf(companyId) === 'suspended';
+  }
+
+  /**
    * Registration hook for the credential path (R4): a bearer token just
    * resolved to this tenant, so it is live — record it in the production
    * roster. Delegates to the registry (synchronous cache-add + throttled

@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { JobRunService } from '../jobs/job-run.service';
 import { ApiKeyService } from '../auth/api-key.service';
@@ -39,6 +40,7 @@ export class AdminScenariosBatchController {
   @Post('maintenance/scenarios/batch')
   @HttpCode(202)
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async triggerScenariosBatch(
     @Req() req: AuthenticatedRequest,
     @Body()

@@ -48,7 +48,9 @@ async function bootstrap() {
   if (stored.warning) {
     settingsLog.warn(`store unreadable, the deploy's environment stands: ${stored.warning}`);
   }
-  for (const line of applyStoredSettings(process.env, stored.rows)) settingsLog.log(line);
+  for (const line of applyStoredSettings(process.env, stored.rows, (w) => settingsLog.warn(w))) {
+    settingsLog.log(line);
+  }
 
   // Fail fast on missing/invalid env before NestJS or Surreal even start.
   validateEnv();

@@ -1,5 +1,6 @@
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { getRequestContext } from '../common/request-context';
 import { resolveRetrievalProfileFor } from '../search/retrieval-profile';
@@ -45,6 +46,7 @@ export class AdminInfraController {
    */
   @Get('health/components')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async healthComponentsView(): Promise<HealthComponentsResponse> {
     return this.healthComponents.build();
   }
@@ -62,12 +64,14 @@ export class AdminInfraController {
 
   @Get('throttler')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   throttlerView(): ThrottlerResponse {
     return this.liveSnapshot.throttlerSnapshot();
   }
 
   @Get('now')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   now(): NowResponse {
     return this.liveSnapshot.now();
   }

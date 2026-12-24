@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -113,10 +114,18 @@ export class SourceConnectionService {
     @Optional() private readonly oauth?: SourceOAuthService,
   ) {}
 
-  async create(companyId: string, dto: CreateSourceConnectionRequest): Promise<SourceConnection> {
+  async create(
+    companyId: string,
+    dto: CreateSourceConnectionRequest,
+    caller: { platformOperator?: boolean } = {},
+  ): Promise<SourceConnection> {
     // A user-bound key may own its connections, never another user's.
     assertCallerMayOwn(dto.ownerUserId);
     const { manifest, entry } = await this.resolveSourceEntry(companyId, dto.packId, dto.sourceId);
+    // A server-hosted `fs` connection reads the HOST's disk, which is the
+    // operator's and not a tenant's. On an agent it reads the machine the
+    // tenant runs the agent on, which is theirs.
+    assertHostFilesystemAllowed(entry.kind, dto.host, caller);
     if (!VERTICAL.test(dto.vertical)) {
       throw new BadRequestException(`vertical must match ${VERTICAL}`);
     }
@@ -874,4 +883,22 @@ function mcpOAuthResourceOf(entry: PackSourceSpec, config: Record<string, unknow
 /** What the column holds: a grant pointer in the clear, anything else encrypted (when a key is set). */
 function storedCredential(credential: string): string {
   return grantIdOfCredential(credential) ? credential : encryptSecret(credential);
+}
+
+/** Whether a connection of this kind on this host reads the server's own disk. */
+export function isHostFilesystem(kind: string, host: string): boolean {
+  return kind === 'fs' && host !== 'agent';
+}
+
+export const HOST_FILESYSTEM_REFUSAL =
+  'a server-hosted fs connection reads the host and is the platform operator’s';
+
+function assertHostFilesystemAllowed(
+  kind: string,
+  host: string | undefined,
+  caller: { platformOperator?: boolean },
+): void {
+  if (isHostFilesystem(kind, host ?? 'server') && caller.platformOperator !== true) {
+    throw new ForbiddenException(HOST_FILESYSTEM_REFUSAL);
+  }
 }

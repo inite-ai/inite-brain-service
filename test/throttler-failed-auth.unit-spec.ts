@@ -47,6 +47,7 @@ function resolver() {
     },
     resolveStored: async () => null,
     noteResolvedTenant: () => undefined,
+    tenantSuspended: () => false,
   } as unknown as ApiKeyService;
   const jwks = { enabled: () => false, subjectDenied: async () => false } as unknown as JwksService;
   const r = new CredentialResolverService(apiKeys, jwks, new ConfigService({}));

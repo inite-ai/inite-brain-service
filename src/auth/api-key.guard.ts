@@ -16,6 +16,11 @@ import { CHALLENGE_SCOPE, resourceMetadataUrl } from './resource-metadata';
 import { BrainScope, AuthenticatedRequest, ApiKeyRecord } from './api-key.types';
 import { envFlagEnabled } from '../common/env-validation';
 import { PLATFORM_TENANT_SCOPE } from './tenant-scope';
+import {
+  PLATFORM_OPERATOR_KEY,
+  assertPlatformOperator,
+  isPlatformOperator,
+} from './platform-operator';
 import { resolveChildTenant } from './child-tenant';
 import { resolveRetrievalProfileFor } from '../search/retrieval-profile';
 import { MembershipService } from './membership.service';
@@ -85,6 +90,12 @@ function unauthorized(context: ExecutionContext, message: string): UnauthorizedE
   return new UnauthorizedException(message);
 }
 
+/** The request path for a log line: no query (it may carry a value), no control characters, bounded. */
+function printablePath(request: { originalUrl?: string; url?: string }): string {
+  const path = String(request.originalUrl ?? request.url ?? '').split('?')[0] ?? '';
+  return path.replace(/[^\x21-\x7e]/g, '?').slice(0, 200);
+}
+
 @Injectable()
 export class ApiKeyGuard implements CanActivate {
   private readonly logger = new Logger(ApiKeyGuard.name);
@@ -96,6 +107,27 @@ export class ApiKeyGuard implements CanActivate {
     private readonly policyGate: PolicyGateService,
     private readonly membership: MembershipService,
   ) {}
+
+  /**
+   * Platform-wide routes: `brain:admin` is every tenant's own admin, so a
+   * route that touches what tenants share names the operator instead
+   * (platform-operator.ts). Judged on the credential's own tenant.
+   */
+  private assertOperatorRoute(context: ExecutionContext, record: ApiKeyRecord): void {
+    const operatorOnly = this.reflector.getAllAndOverride<boolean>(PLATFORM_OPERATOR_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!operatorOnly || isPlatformOperator(record)) return;
+    // Alerting hook: a tenant's credential asking for a platform route is
+    // either a misconfigured operator list or someone probing. The tenant
+    // and the route (which names the config key), never a body.
+    const request = context.switchToHttp().getRequest();
+    this.logger.warn(
+      `platform operator refused: tenant=${record.companyId} ${String(request.method)} ${printablePath(request)}`,
+    );
+    assertPlatformOperator(record);
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -130,6 +162,8 @@ export class ApiKeyGuard implements CanActivate {
     if (anyOf.length > 0 && !anyOf.some((s) => record.scopes.includes(s))) {
       throw new ForbiddenException(`One of scopes ${anyOf.join(', ')} required`);
     }
+
+    this.assertOperatorRoute(context, record);
 
     // ABAC action gate, after the scope gate. Decorated handlers carry
     // an action name; undecorated ones fall back to "<METHOD> <path>"
@@ -188,6 +222,7 @@ export class ApiKeyGuard implements CanActivate {
     await this.warmScopeTags(companyId, record.userId);
 
     (request as AuthenticatedRequest).brainAuth = {
+      ...(isPlatformOperator(record) ? { platformOperator: true } : {}),
       companyId,
       scopes: record.scopes,
       keyHash: record.keyHash,

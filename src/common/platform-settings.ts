@@ -50,7 +50,97 @@ export const SETTINGS_ENV_ONLY: ReadonlySet<string> = new Set([
   'MODEL_SERVICE_TOKEN',
   'NODE_ENV',
   'PORT',
+  // Who may write this store at all (auth/platform-operator.ts): the store
+  // cannot be what answers that.
+  'BRAIN_OPERATOR_TENANTS',
 ]);
+
+/**
+ * Deploy-only settings: what decides WHERE this service connects, WHAT it
+ * may read on the host's disk, and WHO it trusts. The store is a runtime
+ * surface, and a runtime surface that can repoint the model endpoint,
+ * widen the filesystem jail or switch the egress guard off turns one
+ * mistaken (or stolen) operator credential into the host. These are set
+ * by the deploy and by nothing else: a write is refused for everyone, the
+ * operator included, and a row already in the table is ignored with a
+ * warning (applyStoredSettings).
+ *
+ * Named keys first, then the shapes: any endpoint, credential or process
+ * switch is deploy-only by its NAME, so a knob added tomorrow as
+ * `FOO_BASE_URL` or `FOO_API_KEY` is covered without anyone remembering
+ * this file. An OAuth app's client id and secret stay operator-settable:
+ * they pick which registered app the service presents, not where it
+ * connects (the provider's `*_BASE_URL` / `*_LOGIN_URL` are deploy-only).
+ */
+const DEPLOY_ONLY_KEYS: ReadonlySet<string> = new Set([
+  // Egress: private and loopback addresses, plain http.
+  'SOURCE_EGRESS_ALLOW_PRIVATE',
+  'EVIDENCE_PARSER_REMOTE_ALLOW_PRIVATE',
+  'MCP_PACK_TOOLS_ALLOW_HTTP',
+  // The host's filesystem: the fs connector and its jail, the evidence
+  // store's location and backend, and reading raw bytes back out of it.
+  'SOURCE_KIND_FS',
+  'SOURCE_FS_ROOTS',
+  'EVIDENCE_FS_ROOT',
+  'EVIDENCE_STORAGE_SCHEME',
+  'EVIDENCE_RAW_READ_ENABLED',
+  // Who is trusted: the forwarded-for chain, the tenant-override header,
+  // and whether policy is enforced at all.
+  'TRUST_PROXY',
+  'BRAIN_TENANT_OVERRIDE_ENABLED',
+  'ABAC_ENABLED',
+  'ABAC_FORCE_REPORT_ONLY',
+  'ABAC_DB_FENCE_ENABLED',
+  // The signer of evidence download URLs.
+  'EVIDENCE_SIGNED_URL_SECRET',
+  // Static credentials and the token issuer, by their exact names.
+  'BRAIN_API_KEYS',
+  'JWT_ISSUER',
+  'JWT_AUDIENCE',
+  // The process itself.
+  'PATH',
+  'HOME',
+  'HOSTNAME',
+]);
+
+const DEPLOY_ONLY_SHAPES: readonly RegExp[] = [
+  // Endpoints: model hosts, JWKS, OAuth providers, upstream registries.
+  /_URL$/,
+  /_URI$/,
+  /_ENDPOINT$/,
+  /_API_BASE$/,
+  /_HOST$/,
+  // Credentials the service presents to someone else.
+  /_API_KEY$/,
+  /_API_KEYS$/,
+  /_TOKEN$/,
+  /_PASSWORD$/,
+  /_ACCESS_KEY(_ID)?$/,
+  /_ENCRYPTION_KEY(_PREVIOUS)?$/,
+  // The whole blob-store binding: bucket, region, prefix, addressing.
+  /^EVIDENCE_S3_/,
+  /^SURREALDB_/,
+  // What the runtime and its HTTP stack read from the environment.
+  /^NODE_/,
+  /^LD_/,
+  /^DYLD_/,
+  /^SSL_CERT_/,
+  /^NPM_CONFIG_/,
+  /_PROXY$/,
+];
+
+/**
+ * Whether `key` may only come from the deploy's environment: a bootstrap
+ * key (SETTINGS_ENV_ONLY) or a deploy-only one. The single question every
+ * writer and every reader of the store asks.
+ */
+export function isEnvOnlySetting(key: string): boolean {
+  if (SETTINGS_ENV_ONLY.has(key) || DEPLOY_ONLY_KEYS.has(key)) return true;
+  // A connector-kind flag is named after its connector (SOURCE_KIND_URL is
+  // the `url` connector, not an endpoint): judged by the named list alone.
+  if (key.startsWith('SOURCE_KIND_')) return false;
+  return DEPLOY_ONLY_SHAPES.some((shape) => shape.test(key));
+}
 
 /**
  * What the deploy's environment said, for every key the store has taken
@@ -79,6 +169,10 @@ export function hasDeployValue(key: string): boolean {
 /** Put the deploy's own value back, for a cleared override. */
 export function restoreDeployValue(key: string, env: NodeJS.ProcessEnv): void {
   if (!isSettingKey(key)) return;
+  // A row the store never applied (an environment-only key that was
+  // ignored) took nothing over, so there is nothing to put back — and
+  // without this the "restore" would DELETE the deploy's own value.
+  if (!deployEnv.has(key)) return;
   const was = deployEnv.get(key);
   if (was === undefined) delete env[key];
   else env[key] = was;
@@ -119,19 +213,29 @@ export interface StoredSettingRow extends StoredSetting {
  * Write the store over `env`, skipping what may never come from it.
  * Returns one log line per applied key — values are never logged, and a
  * secret's presence is reported as `(secret)`.
+ *
+ * A row that may not come from the store (a malformed name, a bootstrap
+ * or deploy-only key) is IGNORED and reported through `warn`, never
+ * applied: such a row means someone wrote the table past the API, or it
+ * predates the key becoming deploy-only, and either way the operator
+ * should see it. Without a `warn` the line joins the returned ones.
  */
 export function applyStoredSettings(
   env: NodeJS.ProcessEnv,
   rows: readonly StoredSetting[],
+  warn?: (line: string) => void,
 ): string[] {
   const lines: string[] = [];
+  const refuse = warn ?? ((line: string) => lines.push(line));
   for (const row of rows) {
     if (!isSettingKey(row.key)) {
-      lines.push(`refused a stored row: '${row.key}' is not an environment variable name`);
+      refuse(`ignored a stored row: its key is not an environment variable name`);
       continue;
     }
-    if (SETTINGS_ENV_ONLY.has(row.key)) {
-      lines.push(`${row.key}: refused — this key is environment-only`);
+    if (isEnvOnlySetting(row.key)) {
+      refuse(
+        `${row.key}: stored override ignored — this key is deploy-only (environment), the deploy's value stands`,
+      );
       continue;
     }
     const had = env[row.key] !== undefined;

@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { SurrealService, queryFirst } from '../db/surreal.service';
 import { envFlagEnabled } from '../common/env-validation';
+import { guardedPost } from '../common/pinned-request';
 
 /** Payload of the work_available push (also the HMAC-signed bytes). */
 export interface WorkAvailableEvent {
@@ -92,8 +93,8 @@ export class IndexerWebhookService {
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), DELIVERY_TIMEOUT_MS);
         try {
-          const res = await fetch(url, {
-            method: 'POST',
+          // A pack declared this URL: guarded, pinned, no redirect followed.
+          const res = await guardedPost(url, {
             headers: {
               'content-type': 'application/json',
               'x-brain-event': body.event,
@@ -101,7 +102,9 @@ export class IndexerWebhookService {
             },
             body: payload,
             signal: ctrl.signal,
+            allowInsecure: envFlagEnabled(process.env.MCP_PACK_TOOLS_ALLOW_HTTP),
           });
+          await res.body?.cancel().catch(() => undefined);
           if (res.ok) return true;
           // A 4xx is the endpoint REJECTING the event — retrying the same
           // bytes can't help; latch the breaker via the false return.

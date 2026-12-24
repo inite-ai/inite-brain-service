@@ -23,6 +23,9 @@ describe('the operator sets configuration from the admin surface', () => {
     process.env[KEY] = deployValue;
     a = await createApp();
     b = await createApp();
+    // Each boot names its own tenant the operator (app-fixture); the two
+    // replicas of one deployment share the list, so name both.
+    process.env.BRAIN_OPERATOR_TENANTS = `${a.companyId},${b.companyId}`;
   });
 
   afterAll(async () => {
@@ -92,7 +95,7 @@ describe('the operator sets configuration from the admin surface', () => {
       .set(auth)
       .send({ value: Buffer.alloc(32, 1).toString('base64') });
     expect(bootstrap.status).toBe(400);
-    expect(JSON.stringify(bootstrap.body)).toContain('environment-only');
+    expect(JSON.stringify(bootstrap.body)).toContain('deploy-only');
 
     const notAFlag = await a.http
       .put('/v1/admin/config/SOURCE_PLANE_ENABLED')

@@ -11,6 +11,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { platformTenantCapable } from '../auth/tenant-scope';
 import { AdminService } from './admin.service';
@@ -127,6 +128,7 @@ export class AdminController {
    */
   @Get('router/stats')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async routerStats(@Query('companyId') companyId?: string): Promise<RouterStatsResponse> {
     const tenant = companyId?.trim() || DEMO_LIVE_COMPANY;
     return {
@@ -177,6 +179,7 @@ export class AdminController {
    */
   @Post('reindex/embeddings')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async reindexEmbeddings(
     @Query() q: { tenant?: string; dryRun?: string; maxFacts?: string; allTables?: string } = {},
   ): Promise<ReindexRunResponse> {
@@ -201,6 +204,7 @@ export class AdminController {
    */
   @Get('cost')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async cost(): Promise<CostResponse> {
     return (await this.admin.buildCostBreakdown()) satisfies CostResponse;
   }
@@ -224,6 +228,7 @@ export class AdminController {
    */
   @Get('calibration')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async calibrationStats(): Promise<CalibrationResponse> {
     const map = this.calibration.getMap();
     const source = this.calibration.getBootstrapSource();

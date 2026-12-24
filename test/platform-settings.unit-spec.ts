@@ -49,7 +49,7 @@ describe('platform settings applied over the environment', () => {
     ]);
     expect(env.SURREALDB_URL).toBe('ws://real:8000');
     expect(env.SOURCE_CREDENTIAL_ENCRYPTION_KEY).toBeUndefined();
-    expect(lines.every((l) => l.includes('environment-only'))).toBe(true);
+    expect(lines.every((l) => l.includes('deploy-only'))).toBe(true);
     for (const key of ['SURREALDB_URL', 'SOURCE_CREDENTIAL_ENCRYPTION_KEY', 'PROCESS_ROLE']) {
       expect(SETTINGS_ENV_ONLY.has(key)).toBe(true);
     }

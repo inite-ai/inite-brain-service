@@ -1,10 +1,15 @@
-import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
+import { lookup as dnsLookup, promises as dnsPromises, type LookupAddress } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { isIPv4, type LookupFunction } from 'node:net';
 import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
-import { EgressDeniedError, embeddedIPv4, isNonPublicAddress } from '../../common/egress-guard';
+import {
+  assertPublicHttpUrl,
+  EgressDeniedError,
+  embeddedIPv4,
+  isNonPublicAddress,
+} from './egress-guard';
 
 /**
  * One HTTP request whose socket can only reach an address the egress
@@ -113,4 +118,41 @@ export function pinnedRequest(
     req.on('error', reject);
     req.end(init.body);
   });
+}
+
+/**
+ * One guarded POST to a URL somebody outside the operator supplied — a
+ * webhook a tenant registered, an endpoint a pack declared. The URL passes
+ * the egress guard (https and a public host), the socket dials only an
+ * address it judged (`pinnedRequest`), and a redirect is never followed:
+ * the caller sees the 3xx and treats it as a failed delivery.
+ *
+ * `allowInsecure` is a caller's own dev/test switch (plain http and a
+ * private host, e.g. MCP_PACK_TOOLS_ALLOW_HTTP); the link-local range that
+ * carries the cloud metadata endpoints stays refused under it.
+ */
+export async function guardedPost(
+  url: string,
+  init: {
+    headers?: Record<string, string> | undefined;
+    body: string;
+    signal?: AbortSignal | undefined;
+    allowInsecure?: boolean | undefined;
+  },
+): Promise<Response> {
+  const allowHttp = init.allowInsecure === true;
+  await assertPublicHttpUrl(url, { allowHttp });
+  if (allowHttp) {
+    // An IP literal never reaches the socket's `lookup`, and the dev
+    // switch skipped the public check: judge the metadata range here.
+    const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+    const addrs = await dnsPromises.lookup(host, { all: true }).catch(() => []);
+    const bad = addrs.find((a) => refusedAddress('not-link-local', a.address, a.family));
+    if (bad) throw new EgressDeniedError(`"${url}" resolves to a link-local address — refused`);
+  }
+  return pinnedRequest(
+    url,
+    { method: 'POST', headers: init.headers, body: init.body, signal: init.signal },
+    allowHttp ? 'not-link-local' : 'public',
+  );
 }

@@ -9,6 +9,7 @@ import { LeaderLeaseService } from '../jobs/leader-lease.service';
 import { envFlagNotDisabled } from '../common/env-validation';
 import { EpisodeReadStoreService } from './episode-read-store.service';
 import { isoInstant } from '../common/surreal-date';
+import { guardedPost } from '../common/pinned-request';
 
 export interface EpisodeSubscriptionRow {
   id: string;
@@ -261,8 +262,8 @@ export class EpisodeSubscriptionService {
     const body = JSON.stringify(event);
     const signature = createHmac('sha256', secret).update(body).digest('hex');
     try {
-      const res = await fetch(url, {
-        method: 'POST',
+      // A tenant registered this URL: guarded, pinned, no redirect followed.
+      const res = await guardedPost(url, {
         headers: {
           'Content-Type': 'application/json',
           'X-Brain-Signature': `sha256=${signature}`,
@@ -270,6 +271,7 @@ export class EpisodeSubscriptionService {
         body,
         signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
       });
+      await res.body?.cancel().catch(() => undefined);
       if (res.ok) {
         this.failedUntil.delete(subKey);
         return true;

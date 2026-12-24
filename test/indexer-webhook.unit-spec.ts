@@ -1,6 +1,15 @@
 import { createHmac } from 'node:crypto';
 import { IndexerWebhookService } from '../src/documents/indexer-webhook.service';
 
+// The delivery goes through the egress guard (`guardedPost`: public https
+// only, pinned, no redirect — covered in tenant-egress-refusal.unit-spec).
+// Here the transport is a double, routed to the `global.fetch` each test
+// installs, so the delivery logic is what is under test.
+jest.mock('../src/common/pinned-request', () => ({
+  ...jest.requireActual('../src/common/pinned-request'),
+  guardedPost: (url: string, init: RequestInit) => global.fetch(url, { method: 'POST', ...init }),
+}));
+
 /**
  * Webhook push is a best-effort HINT: signed correctly, retried briefly,
  * breaker-latched per URL, and NEVER observable as a failure by the

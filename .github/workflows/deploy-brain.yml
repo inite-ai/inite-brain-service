@@ -177,6 +177,7 @@ jobs:
           PROJECT_DIR: /opt/projects/${{ env.PROJECT_NAME }}
           EVIDENCE_URL_SECRET: ${{ secrets.BRAIN_EVIDENCE_URL_SECRET }}
           SOURCE_CREDENTIAL_KEY: ${{ secrets.BRAIN_SOURCE_CREDENTIAL_KEY }}
+          OPERATOR_TENANTS: ${{ vars.BRAIN_OPERATOR_TENANTS }}
         run: |
           mkdir -p "${PROJECT_DIR}"
           tee "${PROJECT_DIR}/enablement.env" > /dev/null << 'EOF'
@@ -377,6 +378,12 @@ jobs:
           # would be stored as they arrive. Rotate by moving the old value
           # to SOURCE_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS.
           echo "SOURCE_CREDENTIAL_ENCRYPTION_KEY=${SOURCE_CREDENTIAL_KEY}" >> "${PROJECT_DIR}/enablement.env"
+          # Whose `brain:admin` is the platform operator
+          # (docs/security/tenant-vs-operator.md): the organisation the
+          # admin panel signs in as, from the BRAIN_OPERATOR_TENANTS repo
+          # variable. Environment only by design. Unset writes an empty
+          # value: no tenant is the operator and the config page answers 403.
+          echo "BRAIN_OPERATOR_TENANTS=${OPERATOR_TENANTS}" >> "${PROJECT_DIR}/enablement.env"
           echo "[ok] wrote $(grep -c . "${PROJECT_DIR}/enablement.env") enablement.env lines"
 
       # The image about to run must carry the signature CI's publish made

@@ -229,6 +229,26 @@ export class ApiKeyStoreService {
     return true;
   }
 
+  /**
+   * Revoke every live key of a tenant at once (tenant suspension). Returns
+   * how many were revoked. The cache entries go with them, so this pod
+   * stops honouring the keys immediately; another pod within its cache TTL.
+   */
+  async revokeAll(companyId: string): Promise<number> {
+    if (!this.surreal) return 0;
+    const rows = await this.surreal.withAdminDb(async (db) => {
+      const [result] = await db.query<[ApiKeyRow[]]>(
+        `UPDATE api_key SET revokedAt = time::now()
+          WHERE companyId = $companyId AND revokedAt IS NONE
+          RETURN AFTER`,
+        { companyId },
+      );
+      return result ?? [];
+    });
+    for (const row of rows) if (row.keyHash) this.cache.delete(row.keyHash);
+    return rows.length;
+  }
+
   /** Active (not revoked, not expired) key count — the issue-time bound. */
   async activeCount(companyId: string): Promise<number> {
     const keys = await this.list(companyId);

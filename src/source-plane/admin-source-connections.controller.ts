@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -14,6 +15,7 @@ import {
 } from '@nestjs/common';
 import type { ZodType } from 'zod';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { sourcePlaneEnabled } from '../common/source-plane-flags';
 import {
@@ -37,7 +39,11 @@ import { MappingAssistantService } from './records/mapping-assistant.service';
 import { RecordsPreviewService } from './records/records-preview.service';
 import { SourceAgentService } from './source-agent.service';
 import { SourceCatalogService } from './source-catalog.service';
-import { SourceConnectionService } from './source-connection.service';
+import {
+  HOST_FILESYSTEM_REFUSAL,
+  SourceConnectionService,
+  isHostFilesystem,
+} from './source-connection.service';
 import { SourceItemService } from './source-item.service';
 import { SourceRunHistoryService } from './source-run-history.service';
 import { SourceSyncQueueService } from './source-sync-queue.service';
@@ -103,8 +109,13 @@ export class AdminSourceConnectionsController {
   }
 
   /** One level of the brain host's disk inside SOURCE_FS_ROOTS — the folder picker for server-host connections. */
+  /**
+   * The server's own directories under SOURCE_FS_ROOTS: the host's
+   * filesystem is the operator's, so the picker is too.
+   */
   @Get('browse')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async browse(@Query('path') path?: string): Promise<BrowseResponse> {
     assertEnabled();
     return this.agents.browse(typeof path === 'string' ? path : undefined);
@@ -124,6 +135,7 @@ export class AdminSourceConnectionsController {
     return this.connections.create(
       req.brainAuth.companyId,
       parseBody(CreateSourceConnectionRequestSchema, body),
+      { platformOperator: req.brainAuth.platformOperator === true },
     );
   }
 
@@ -215,7 +227,10 @@ export class AdminSourceConnectionsController {
     const dto = parseBody(SyncNowRequestSchema, body ?? {});
     const connectionId = assertId(id);
     // Existence + tenancy check before anything is enqueued.
-    await this.connections.get(req.brainAuth.companyId, connectionId);
+    const existing = await this.connections.get(req.brainAuth.companyId, connectionId);
+    if (isHostFilesystem(existing.kind, existing.host) && req.brainAuth.platformOperator !== true) {
+      throw new ForbiddenException(HOST_FILESYSTEM_REFUSAL);
+    }
     // Inline runs get a job_run of their own (the operator's receipt in
     // the Jobs cockpit and the connection's history) — the same row a
     // queued or agent run leaves.

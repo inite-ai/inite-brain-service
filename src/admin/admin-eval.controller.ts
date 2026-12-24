@@ -14,6 +14,7 @@ import {
 import type { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { ScenarioRunnerService, ScenarioRunOutcome } from './scenario-runner.service';
 import { BaselineService } from './baseline.service';
@@ -68,6 +69,7 @@ export class AdminEvalController {
 
   @Post('scenarios/:id/run')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async runScenario(
     @Param('id') id: string,
     @Body() body: { keepTenant?: boolean },
@@ -86,6 +88,7 @@ export class AdminEvalController {
    */
   @Post('scenarios/run-batch')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async runBatch(
     @Body()
     body: {
@@ -152,12 +155,14 @@ export class AdminEvalController {
 
   @Get('baselines')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async listBaselines(): Promise<BaselinesResponse> {
     return (await this.baselines.list()) satisfies BaselinesResponse;
   }
 
   @Post('baselines/:name')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async saveBaseline(
     @Param('name') name: string,
     @Body() body: { outcomes: ScenarioRunOutcome[] },
@@ -170,6 +175,7 @@ export class AdminEvalController {
 
   @Post('baselines/:name/diff')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async diffBaseline(
     @Param('name') name: string,
     @Body() body: { outcomes: ScenarioRunOutcome[] },

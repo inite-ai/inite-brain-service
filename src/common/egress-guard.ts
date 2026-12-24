@@ -12,7 +12,7 @@ import { BlockList, isIPv4, isIPv6 } from 'node:net';
  * docs/mcp-pack-tools.md): this check alone does not pin the address
  * between itself and a later fetch, so a fast-flux DNS rebind is a
  * residual risk for a caller that only pre-checks. The source plane's
- * connectors close it: `src/source-plane/connectors/pinned-request.ts`
+ * connectors close it: `src/common/pinned-request.ts`
  * re-checks every address at connect time with `isNonPublicAddress`.
  */
 export class EgressDeniedError extends Error {}

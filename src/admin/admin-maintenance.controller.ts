@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { CalibrationRefitService } from '../ai/calibration/calibration-refit.service';
 import { CompactionService } from '../compaction/compaction.service';
@@ -81,6 +82,7 @@ export class AdminMaintenanceController {
   @Post('maintenance/calibration-refit')
   @HttpCode(202)
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   triggerCalibrationRefit(@Req() req: AuthenticatedRequest): AcceptedCalibrationRefitResponse {
     const trigger = {
       triggeredBy: 'manual' as const,
