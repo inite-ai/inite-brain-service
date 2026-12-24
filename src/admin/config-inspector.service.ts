@@ -4,7 +4,7 @@ import { CONFIG_CATALOG, type ConfigCatalogSpec } from './config-catalog.data';
 import {
   deployValueOf,
   hasDeployValue,
-  SETTINGS_ENV_ONLY,
+  isEnvOnlySetting,
   type StoredSettingRow,
 } from '../common/platform-settings';
 
@@ -108,7 +108,7 @@ export class ConfigInspectorService {
                 ? '••• set'
                 : null
               : (deployValueOf(spec.key) ?? null),
-        settable: !SETTINGS_ENV_ONLY.has(spec.key),
+        settable: !isEnvOnlySetting(spec.key),
         updatedAt: override?.updatedAt,
         updatedBy: override?.updatedBy,
         note: override?.note,

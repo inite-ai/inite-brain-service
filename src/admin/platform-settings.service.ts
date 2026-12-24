@@ -9,7 +9,7 @@ import {
   rememberDeployValue,
   restoreDeployValue,
   isSettingKey,
-  SETTINGS_ENV_ONLY,
+  isEnvOnlySetting,
   SETTINGS_SELECT,
   SettingRefused,
   type StoredSettingRow,
@@ -109,9 +109,9 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationShutd
       throw new SettingRefused(`'${key}' is not an environment variable name`);
     const spec = this.catalogue.get(key);
     if (!spec) throw new SettingRefused(`${key} is not a catalogued setting`);
-    if (SETTINGS_ENV_ONLY.has(key)) {
+    if (isEnvOnlySetting(key)) {
       throw new SettingRefused(
-        `${key} is environment-only: it is read before the store, or it is what unlocks the store`,
+        `${key} is deploy-only: it decides where the service connects, what it reads on disk or whom it trusts, and is set in the deploy's environment`,
       );
     }
     if (spec.isBooleanFlag && !BOOLEAN_VALUES.has(value)) {
@@ -190,9 +190,8 @@ export class PlatformSettingsService implements OnModuleInit, OnApplicationShutd
       }
     }
     if (changed.length > 0) {
-      for (const line of applyStoredSettings(process.env, changed)) {
-        this.logger.log(`from another replica: ${line}`);
-      }
+      const lines = applyStoredSettings(process.env, changed, (w) => this.logger.warn(w));
+      for (const line of lines) this.logger.log(`from another replica: ${line}`);
     }
     this.applied = next;
   }
