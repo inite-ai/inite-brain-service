@@ -65,7 +65,7 @@ secret AND the corresponding env line to the workflow's compose /
 enablement blocks (env-var semantics in [operations.md](operations.md)):
 
 - `AUTH_SERVICE_INTROSPECTION_CLIENT_ID/SECRET` — auth-service `ik_…` API-key resolution (RFC 7662). Provision the `brain-service` client with `register-brain-clients` in the auth repo first.
-- `AUTH_SSF_POLL_URL` — CAEP revocation stream (create a poll stream in the auth admin → Shared Signals); revoked IdP sessions then die within the poll interval instead of at token expiry.
+- `AUTH_SSF_POLL_URL` — CAEP revocation stream (create a poll stream in the auth admin → Shared Signals); revoked IdP sessions then die within the poll interval instead of at token expiry. An account disabled or deleted there also loses the API keys brain issued to it; without the stream those keys keep working until revoked here.
 - `THROTTLE_TIER_MULTIPLIERS` — per-plan rate-limit multipliers, e.g. `{"plan:pro":2}`.
 - `COHERE_API_KEY` — cross-encoder reranker.
 - `BRAIN_API_KEYS` — static `[{keyHash, companyId, scopes}]` JSON; only if you need a non-JWT fallback path. NODE_ENV=production + a remote verifier (JWKS/introspection) rejects static keys, so leaving this empty is correct.

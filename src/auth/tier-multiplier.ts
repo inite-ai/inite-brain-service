@@ -46,6 +46,22 @@ export function tokenTrackerKey(token: string): string {
   return `k:${digest}`;
 }
 
+/**
+ * The throttle tracker key for a person: one bucket per end-user of a
+ * tenant, whichever token or issued key they present. Keyed by the token
+ * alone, a person got a fresh window with every refreshed access token and
+ * one more per key they issued themselves, so a limit was a limit per
+ * credential and not per caller. Hashed like the token key: bounded, and
+ * the subject never appears in a bucket name.
+ */
+export function personTrackerKey(companyId: string, userId: string): string {
+  const digest = createHash('sha256')
+    .update(`${companyId}\u0000${userId}`)
+    .digest('hex')
+    .slice(0, 32);
+  return `u:${digest}`;
+}
+
 /** Limit multiplier for a verified credential's entitlements; 1 = default tier. */
 export function tierMultiplierFor(entitlements?: readonly string[]): number {
   const map = multiplierMap();

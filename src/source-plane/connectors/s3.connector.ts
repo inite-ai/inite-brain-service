@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { GetObjectCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import { assertPublicHttpUrl } from '../../common/egress-guard';
+import { guardedLookup } from '../../common/pinned-request';
 import { sourceEgressAllowPrivate, sourceKindEnabled } from '../../common/source-plane-flags';
 import type {
   Connector,
@@ -189,7 +190,15 @@ async function guardEndpoint(cfg: S3ConnectorConfig): Promise<void> {
 
 function defaultClient(cfg: S3ConnectorConfig, credential: string | null): S3ClientLike {
   const [accessKeyId, secretAccessKey] = (credential ?? '').split(':');
+  // guardEndpoint judged the endpoint as typed. The SDK dials something
+  // else: `<bucket>.<endpoint host>` unless path style is forced, and a
+  // name it resolves again by itself. The fence therefore also runs inside
+  // the sockets' own lookup, on the addresses actually dialled.
+  const lookup = guardedLookup(
+    cfg.allowPrivate === true && sourceEgressAllowPrivate() ? 'not-link-local' : 'public',
+  );
   return new S3Client({
+    ...(cfg.endpoint ? { requestHandler: { httpsAgent: { lookup }, httpAgent: { lookup } } } : {}),
     region: cfg.region ?? 'us-east-1',
     ...(cfg.endpoint ? { endpoint: cfg.endpoint } : {}),
     ...(accessKeyId && secretAccessKey ? { credentials: { accessKeyId, secretAccessKey } } : {}),

@@ -19,6 +19,10 @@ Reach for the tenant-less form when all you have is a URL — an
 OAuth-discovered connector learns its tenant from the token's `org`
 claim, not from the path. `GET /mcp/health` answers unauthenticated.
 
+One request carries one tool call: a JSON-RPC batch holding more than one
+`tools/call` is refused with 400 (the rate limit counts requests). Limits
+are per caller: every token and API key of one person shares a window.
+
 Harnesses with native remote-MCP support connect by URL + header. Harnesses
 that can only spawn stdio servers use the first-party shim
 [`@inite/brain-mcp`](../clients/brain-mcp/README.md):
@@ -103,7 +107,7 @@ turn names the agent as its speaker, so its "I" is not filed as the user's.
 Idempotent on `(conversationId, messageId)` per user: a turn already
 captured is skipped before extraction (a turn without a `messageId` is
 keyed on its time and text). Each new turn takes one hit from a
-per-credential bucket with the mention route's limit and window; past it
+per-caller bucket with the mention route's limit and window; past it
 the rest of the batch comes back as `deferred`. The answer is counts only:
 `{ accepted, duplicates, deferred }`.
 

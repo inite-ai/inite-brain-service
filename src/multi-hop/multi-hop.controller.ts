@@ -5,6 +5,7 @@ import { PolicyAction } from '../policy/action-registry';
 import { MultiHopService } from './multi-hop.service';
 import { MultiHopDto } from './dto/multi-hop.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
+import { withOperatorModelOnly } from '../synthesize/operator-model';
 
 @Controller('v1/search/multi-hop')
 @UseGuards(ApiKeyGuard)
@@ -19,7 +20,7 @@ export class MultiHopController {
   async run(@Req() req: AuthenticatedRequest, @Body() body: MultiHopDto) {
     return this.multiHop.run({
       companyId: req.brainAuth.companyId,
-      dto: body,
+      dto: withOperatorModelOnly(body, req.brainAuth.platformOperator === true),
       callerScopes: req.brainAuth.scopes,
     });
   }

@@ -6,6 +6,7 @@ import { SynthesizeService } from './synthesize.service';
 import { SynthesizeDto } from './dto/synthesize.dto';
 import { AuthenticatedRequest } from '../auth/api-key.types';
 import { RunCapable } from '../runs/run-capable.decorator';
+import { withOperatorModelOnly } from './operator-model';
 
 @Controller('v1/synthesize')
 @UseGuards(ApiKeyGuard)
@@ -21,7 +22,7 @@ export class SynthesizeController {
   async run(@Req() req: AuthenticatedRequest, @Body() body: SynthesizeDto) {
     return this.synthesize.synthesize({
       companyId: req.brainAuth.companyId,
-      dto: body,
+      dto: withOperatorModelOnly(body, req.brainAuth.platformOperator === true),
       callerScopes: req.brainAuth.scopes,
     });
   }

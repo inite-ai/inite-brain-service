@@ -9,6 +9,7 @@
  */
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
+import { ApiKeyStoreService } from '../src/auth/api-key-store.service';
 
 describe('POST /v1/keys', () => {
   let f: AppFixture;
@@ -76,6 +77,35 @@ describe('POST /v1/keys', () => {
       .set({ Authorization: `Bearer ${minted}` })
       .send({ query: 'anything', limit: 1 });
     expect(afterRevoke.status).toBe(401);
+  });
+
+  it('revokes every key of one person, bound to them or issued by them, and no other', async () => {
+    const store = f.app.get(ApiKeyStoreService);
+    const base = { companyId: 'co_keys_e2e', scopes: ['brain:read' as const] };
+    const own = await store.issue({ ...base, name: 'own', userId: 'did:key:gone' });
+    const issued = await store.issue({
+      ...base,
+      name: 'issued for another',
+      userId: 'did:key:other',
+      createdBy: 'did:key:gone',
+    });
+    const elsewhere = await store.issue({
+      companyId: 'co_keys_e2e_other',
+      scopes: ['brain:read'],
+      name: 'another tenant',
+      userId: 'did:key:gone',
+    });
+    const bystander = await store.issue({ ...base, name: 'bystander', userId: 'did:key:stays' });
+
+    expect(await store.revokeForSubject('did:key:gone')).toBe(3);
+
+    for (const key of [own, issued, elsewhere]) {
+      expect(await store.resolve(key.key)).toBeNull();
+    }
+    expect((await store.resolve(bystander.key))?.userId).toBe('did:key:stays');
+    // Nothing left to revoke the second time.
+    expect(await store.revokeForSubject('did:key:gone')).toBe(0);
+    await store.revoke('co_keys_e2e', bystander.summary.id);
   });
 
   it('refuses to mint a key wider than the credential asking for it', async () => {

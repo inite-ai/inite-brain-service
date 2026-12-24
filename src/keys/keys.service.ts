@@ -13,6 +13,12 @@ import { ApiKeyRecord, BrainScope } from '../auth/api-key.types';
 import { isDemoCompanyId } from '../common/demo-tenant';
 import { issuableFor } from './issuable-scopes';
 
+/**
+ * Who asks for a key: the resolved credential, plus the policy context the
+ * guard compiled for it (a set bound to the credential shows only there).
+ */
+export type KeyIssuer = ApiKeyRecord & { policy?: { sets: readonly unknown[] } | undefined };
+
 /** What the caller asked for, before any narrowing. */
 export interface IssueRequest {
   name: string;
@@ -26,12 +32,14 @@ export interface IssueRequest {
 /**
  * Self-serve key issuance — the rules, so the controller stays HTTP.
  *
- * Two invariants live here:
+ * Three invariants live here:
  *
  *   1. **A key is never wider than the credential that minted it.** The
  *      requested scopes are intersected with the caller's own, after the
  *      non-delegable operator scopes are removed. Ask for more and you
  *      get less, silently; ask for nothing you hold and it is a 400.
+ *   1a. **Nor narrower in name only.** A credential limited to a tool
+ *      grant or a policy set issues nothing (refuseNarrowedIssuer).
  *   2. **A user-bound caller can only mint keys for itself.** Only a
  *      caller holding `brain:admin` — "operate MY tenant" — may bind a
  *      key to another user or see the tenant's other keys. Everyone else
@@ -52,8 +60,9 @@ export class KeysService {
     return issuableFor(auth.scopes);
   }
 
-  async issue(auth: ApiKeyRecord, request: IssueRequest) {
+  async issue(auth: KeyIssuer, request: IssueRequest) {
     this.requireStore();
+    this.refuseNarrowedIssuer(auth);
     // The demo tenant is public and reset: nothing standing is minted in it,
     // whichever credential asks.
     if (isDemoCompanyId(auth.companyId)) {
@@ -101,6 +110,25 @@ export class KeysService {
     if (createdBy !== undefined) input.createdBy = createdBy;
 
     return this.store.issue(input);
+  }
+
+  /**
+   * A credential narrowed below its scopes cannot issue a key. A new key
+   * carries scopes and nothing else: not the tool grant the person
+   * consented to for this client (RFC 9396), not the policy sets bound to
+   * the asking credential. Issued anyway, it would be the same scopes
+   * without the narrowing, and it would outlive the consent.
+   */
+  private refuseNarrowedIssuer(auth: KeyIssuer): void {
+    const narrowed =
+      auth.mcpGrantedActions !== undefined ||
+      (auth.policyNames?.length ?? 0) > 0 ||
+      (auth.policy?.sets.length ?? 0) > 0;
+    if (narrowed) {
+      throw new ForbiddenException(
+        'This credential is limited to a tool grant or a policy set and cannot issue API keys.',
+      );
+    }
   }
 
   /** Keys this caller is allowed to see: the tenant's, or just its own. */
