@@ -22,8 +22,8 @@ importers:
         specifier: ^3.1.4
         version: 3.1.4
       '@inite/landing':
-        specifier: file:vendor/inite-landing-0.1.0-5e470ad.tgz
-        version: file:vendor/inite-landing-0.1.0-5e470ad.tgz(react@19.3.1)
+        specifier: file:vendor/inite-landing-0.2.1-b6dcec0.tgz
+        version: file:vendor/inite-landing-0.2.1-b6dcec0.tgz(react@19.3.1)
       '@mdx-js/loader':
         specifier: ^3.1.1
         version: 3.1.1
@@ -429,9 +429,9 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@inite/landing@file:vendor/inite-landing-0.1.0-5e470ad.tgz':
-    resolution: {integrity: sha512-k2ggcdc+paEPd5RuHzprhVWROtQLdmTR15QpjzPuZZlXMsO3QS1x1UOwgYK/k/FkuJ9p/mDcdASKAXhwxTwH0Q==, tarball: file:vendor/inite-landing-0.1.0-5e470ad.tgz}
-    version: 0.1.0
+  '@inite/landing@file:vendor/inite-landing-0.2.1-b6dcec0.tgz':
+    resolution: {integrity: sha512-mYip+qe8cnx4crDBCjywZAxlrTlO9df7T7e9ozojX0p417V10FdxOM68G0a+tH+d87pq9qcGGrt3HehW6Akkwg==, tarball: file:vendor/inite-landing-0.2.1-b6dcec0.tgz}
+    version: 0.2.1
     peerDependencies:
       react: ^19.0.0
 
@@ -3776,7 +3776,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.6':
     optional: true
 
-  '@inite/landing@file:vendor/inite-landing-0.1.0-5e470ad.tgz(react@19.3.1)':
+  '@inite/landing@file:vendor/inite-landing-0.2.1-b6dcec0.tgz(react@19.3.1)':
     dependencies:
       react: 19.3.1
 
