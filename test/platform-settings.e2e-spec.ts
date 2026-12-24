@@ -23,6 +23,9 @@ describe('the operator sets configuration from the admin surface', () => {
     process.env[KEY] = deployValue;
     a = await createApp();
     b = await createApp();
+    // Each boot names its own tenant the operator (app-fixture); the two
+    // replicas of one deployment share the list, so name both.
+    process.env.BRAIN_OPERATOR_TENANTS = `${a.companyId},${b.companyId}`;
   });
 
   afterAll(async () => {

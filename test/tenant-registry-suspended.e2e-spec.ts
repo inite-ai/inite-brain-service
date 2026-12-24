@@ -1,6 +1,7 @@
 /**
  * F9 (audit 2026-09-06) against a REAL SurrealDB: a suspended tenant whose
- * credential is still valid keeps authenticating, and every request used to
+ * credential is still valid kept authenticating (it is refused with 401
+ * now), and every request used to
  * put it straight back into the synchronous active roster (touch() added
  * to the cache before anything else) until the next refresh dropped it —
  * a suspended tenant in and out of background fan-out by the minute.
@@ -54,10 +55,11 @@ describe('tenant registry: suspension survives activity (real SurrealDB)', () =>
     expect(registry().activeCompanyIds()).not.toContain(f.companyId);
     const before = await rowFor(f.companyId);
 
-    // The real hot path: an authenticated request resolves the tenant and
-    // the credential resolver calls touch() on it.
+    // The real hot path: a request with the tenant's still-valid
+    // credential. The resolver refuses a suspended tenant whole (401),
+    // and the refusal must not put it back in the roster either.
     const r = await f.http.get('/v1/facts/knowledge_fact:nope').set(auth());
-    expect(r.status).not.toBe(401);
+    expect(r.status).toBe(401);
     // Synchronously — the old code added the tenant right here.
     expect(registry().activeCompanyIds()).not.toContain(f.companyId);
     await settle();
