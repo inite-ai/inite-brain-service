@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Logger,
   Body,
   Controller,
   Delete,
@@ -14,7 +15,7 @@ import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { ConfigInspectorService } from './config-inspector.service';
 import { PlatformSettingsService } from './platform-settings.service';
-import { SettingRefused } from '../common/platform-settings';
+import { SettingRefused, isSettingKey } from '../common/platform-settings';
 import { credentialCipherReady } from '../common/secret-cipher';
 import {
   ConfigSetRequestSchema,
@@ -46,6 +47,8 @@ import {
 @UseGuards(ApiKeyGuard)
 @RequirePlatformOperator()
 export class AdminConfigController {
+  private readonly logger = new Logger(AdminConfigController.name);
+
   constructor(
     private readonly config: ConfigInspectorService,
     private readonly settings: PlatformSettingsService,
@@ -63,7 +66,7 @@ export class AdminConfigController {
 
   /**
    * Set an override. Beyond the operator fence: only a catalogued key can
-   * be written, the bootstrap keys are refused (SETTINGS_ENV_ONLY), a
+   * be written, bootstrap and deploy-only keys are refused (isEnvOnlySetting), a
    * secret is stored encrypted and never read back, and every call lands
    * in the operator_action audit with the writer stamped on the row.
    */
@@ -85,8 +88,14 @@ export class AdminConfigController {
         actor: actorOf(req),
         note: parsed.data.note,
       });
+      this.trail(req, { op: 'set', key, outcome: 'allowed' });
       return { key, outcome: 'set', restartRequired } satisfies ConfigWriteResponse;
     } catch (e) {
+      this.trail(req, {
+        op: 'set',
+        key,
+        outcome: e instanceof SettingRefused ? 'refused' : 'failed',
+      });
       if (e instanceof SettingRefused) throw new BadRequestException(e.message);
       throw e;
     }
@@ -101,15 +110,37 @@ export class AdminConfigController {
   ): Promise<ConfigWriteResponse> {
     try {
       const cleared = await this.settings.clear(key, actorOf(req));
+      this.trail(req, { op: 'clear', key, outcome: cleared ? 'allowed' : 'absent' });
       return {
         key,
         outcome: cleared ? 'cleared' : 'absent',
         restartRequired: cleared && !this.settings.runtimeMutable(key),
       } satisfies ConfigWriteResponse;
     } catch (e) {
+      this.trail(req, {
+        op: 'clear',
+        key,
+        outcome: e instanceof SettingRefused ? 'refused' : 'failed',
+      });
       if (e instanceof SettingRefused) throw new BadRequestException(e.message);
       throw e;
     }
+  }
+
+  /**
+   * One warn line per write attempt that reached the handler, allowed or
+   * not: who (the credential's tenant and the actor stamped on the row),
+   * which key, what happened. Never the value. An attempt the operator
+   * fence turned away is logged by ApiKeyGuard, and every attempt that
+   * got past it also lands in operator_action through the interceptor.
+   */
+  private trail(
+    req: AuthenticatedRequest,
+    { op, key, outcome }: { op: 'set' | 'clear'; key: string; outcome: string },
+  ): void {
+    this.logger.warn(
+      `platform config ${op}: key=${isSettingKey(key) ? key : '(not a setting name)'} outcome=${outcome} tenant=${req.brainAuth.companyId} actor=${actorOf(req)}`,
+    );
   }
 }
 

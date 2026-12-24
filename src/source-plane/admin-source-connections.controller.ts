@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -38,7 +39,11 @@ import { MappingAssistantService } from './records/mapping-assistant.service';
 import { RecordsPreviewService } from './records/records-preview.service';
 import { SourceAgentService } from './source-agent.service';
 import { SourceCatalogService } from './source-catalog.service';
-import { SourceConnectionService } from './source-connection.service';
+import {
+  HOST_FILESYSTEM_REFUSAL,
+  SourceConnectionService,
+  isHostFilesystem,
+} from './source-connection.service';
 import { SourceItemService } from './source-item.service';
 import { SourceRunHistoryService } from './source-run-history.service';
 import { SourceSyncQueueService } from './source-sync-queue.service';
@@ -130,6 +135,7 @@ export class AdminSourceConnectionsController {
     return this.connections.create(
       req.brainAuth.companyId,
       parseBody(CreateSourceConnectionRequestSchema, body),
+      { platformOperator: req.brainAuth.platformOperator === true },
     );
   }
 
@@ -221,7 +227,10 @@ export class AdminSourceConnectionsController {
     const dto = parseBody(SyncNowRequestSchema, body ?? {});
     const connectionId = assertId(id);
     // Existence + tenancy check before anything is enqueued.
-    await this.connections.get(req.brainAuth.companyId, connectionId);
+    const existing = await this.connections.get(req.brainAuth.companyId, connectionId);
+    if (isHostFilesystem(existing.kind, existing.host) && req.brainAuth.platformOperator !== true) {
+      throw new ForbiddenException(HOST_FILESYSTEM_REFUSAL);
+    }
     // Inline runs get a job_run of their own (the operator's receipt in
     // the Jobs cockpit and the connection's history) — the same row a
     // queued or agent run leaves.

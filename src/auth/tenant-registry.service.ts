@@ -157,6 +157,36 @@ export class TenantRegistryService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Learn one tenant's status from its registry row when this pod has not
+   * recorded it yet. The initial roster load is not awaited at boot, and
+   * touch() learns a status only once its write echoes back, so without
+   * this the first requests of a suspended tenant after a restart would
+   * be served. Awaited by the credential resolver before it decides.
+   *
+   * A tenant with no row stays unknown (touch() then creates it active).
+   * A read error leaves it unknown too and is logged: the registry being
+   * unreadable must not turn every unseen tenant away.
+   */
+  async ensureStatusKnown(companyId: string): Promise<void> {
+    if (!this.surreal || this.knownStatus.has(companyId) || !COMPANY_ID.test(companyId)) return;
+    try {
+      const status = await this.surreal.withAdminDb(async (db) => {
+        const [rows] = await db.query<[Array<{ status?: string }>]>(
+          `SELECT status FROM tenant_registry WHERE companyId = $companyId LIMIT 1`,
+          { companyId },
+        );
+        return rows?.[0]?.status;
+      });
+      // A status written while the read was in flight is the newer one.
+      if (status !== undefined && !this.knownStatus.has(companyId)) {
+        this.noteStatus(companyId, status);
+      }
+    } catch (e) {
+      this.logger.warn(`status read for ${companyId} failed: ${(e as Error).message}`);
+    }
+  }
+
+  /**
    * Read the active roster straight from the registry (system DB). Returns
    * [] when no connection is wired or on a read error — callers treat an
    * empty read as "fall back to the static set", never as an authoritative

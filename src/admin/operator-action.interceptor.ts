@@ -25,9 +25,13 @@ export class OperatorActionInterceptor implements NestInterceptor {
     const req = http.getRequest<Request & Partial<AuthenticatedRequest>>();
     const res = http.getResponse<Response>();
     const path = (req.originalUrl ?? req.url ?? '').split('?')[0] ?? '';
-    const isAdminRoute = path.startsWith('/v1/admin/');
+    // The router matches paths case-insensitively and collapses repeated
+    // slashes, so the audit has to recognise an admin route the same way:
+    // `/v1/Admin/config/X` reaches the handler and must reach the trail.
+    const routed = path.toLowerCase().replace(/\/{2,}/g, '/');
+    const isAdminRoute = routed.startsWith('/v1/admin/');
     const isSelf =
-      path.startsWith('/v1/admin/operator-actions') ||
+      routed.startsWith('/v1/admin/operator-actions') ||
       // SSE streams emit thousands of events per session — recording
       // each one would drown the table; we log only the initial GET.
       path.endsWith('/stream');

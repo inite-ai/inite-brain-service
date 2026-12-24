@@ -141,6 +141,13 @@ export interface AuthenticatedRequest {
     /** Per-pack binding of an indexer key; absent = all external packs. */
     packIds?: string[];
     /**
+     * Whether the credential is the platform operator's
+     * (auth/platform-operator.ts), judged by the guard on the credential's
+     * OWN tenant — `companyId` above may be a child or an override. For a
+     * handler that fences one case of a tenant route (the `fs` connector).
+     */
+    platformOperator?: boolean;
+    /**
      * Resolved+compiled ABAC context; undefined when ABAC is disabled
      * or the key references no policy sets (= pre-ABAC behavior).
      */

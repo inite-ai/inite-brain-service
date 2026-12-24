@@ -211,7 +211,7 @@ describe('a suspended tenant', () => {
     expect(await w.resolver.resolve(PLAINTEXT)).toBeNull();
     expect((await w.resolver.resolve('k-other'))?.companyId).toBe('acme');
 
-    await w.controller.resume(PERSONAL);
+    await w.controller.resume({ brainAuth: { companyId: OPERATOR_ORG } } as never, PERSONAL);
     expect((await w.resolver.resolve(PLAINTEXT))?.companyId).toBe(PERSONAL);
   });
 

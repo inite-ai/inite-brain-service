@@ -116,6 +116,9 @@ export class CredentialResolverService {
     // its credential came from: a JWT the auth-service still signs, an
     // introspected key and a stored key all stop here. A child tenant's
     // requests carry the parent's credential, so they stop with it.
+    // The status is read from the registry first when this pod has not
+    // learned it (just after a restart), so a suspension is never skipped.
+    if (record) await this.apiKeys.ensureTenantStatusKnown?.(record.companyId);
     if (record && this.apiKeys.tenantSuspended(record.companyId)) {
       this.logger.debug('Credential rejected: tenant is suspended');
       // Still recorded as seen (lastSeen), never as active: touch() keeps a

@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Logger,
   Param,
   Post,
   Req,
@@ -11,7 +12,7 @@ import {
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
 import { ApiKeyStoreService } from '../auth/api-key-store.service';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
-import { RequirePlatformOperator } from '../auth/platform-operator';
+import { RequirePlatformOperator, operatorTenants } from '../auth/platform-operator';
 import { TenantRegistryService } from '../auth/tenant-registry.service';
 import type { TenantSuspensionResponse } from '../contracts/admin/write-responses.schema';
 
@@ -41,6 +42,8 @@ const TENANT_ID = /^[A-Za-z0-9_-]{1,64}$/;
 @RequireScopes('brain:admin')
 @RequirePlatformOperator()
 export class AdminTenantsController {
+  private readonly logger = new Logger(AdminTenantsController.name);
+
   constructor(
     private readonly registry: TenantRegistryService,
     private readonly keys: ApiKeyStoreService,
@@ -56,16 +59,28 @@ export class AdminTenantsController {
     if (companyId === req.brainAuth.companyId) {
       throw new BadRequestException('the operator cannot suspend its own tenant');
     }
+    if (operatorTenants().includes(companyId)) {
+      throw new BadRequestException('an operator tenant cannot be suspended');
+    }
     await this.registry.register(companyId, { status: 'suspended' });
     const keysRevoked = await this.keys.revokeAll(companyId);
+    this.logger.warn(
+      `tenant suspended: tenant=${companyId} by=${req.brainAuth.companyId} actor=${actorOf(req)} keysRevoked=${keysRevoked}`,
+    );
     return { companyId, status: 'suspended', keysRevoked } satisfies TenantSuspensionResponse;
   }
 
   @Post(':companyId/resume')
   @HttpCode(200)
-  async resume(@Param('companyId') companyId: string): Promise<TenantSuspensionResponse> {
+  async resume(
+    @Req() req: AuthenticatedRequest,
+    @Param('companyId') companyId: string,
+  ): Promise<TenantSuspensionResponse> {
     assertTenantId(companyId);
     await this.registry.register(companyId, { status: 'active' });
+    this.logger.warn(
+      `tenant resumed: tenant=${companyId} by=${req.brainAuth.companyId} actor=${actorOf(req)}`,
+    );
     return { companyId, status: 'active', keysRevoked: 0 } satisfies TenantSuspensionResponse;
   }
 
@@ -74,6 +89,10 @@ export class AdminTenantsController {
     assertTenantId(companyId);
     return { companyId, status: this.registry.statusOf(companyId) ?? 'unknown' };
   }
+}
+
+function actorOf(req: AuthenticatedRequest): string {
+  return req.brainAuth.userId ?? req.brainAuth.actorId ?? req.brainAuth.companyId;
 }
 
 function assertTenantId(companyId: string): void {
