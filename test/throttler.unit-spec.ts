@@ -67,3 +67,68 @@ describe('TenantThrottlerGuard.getTracker', () => {
     expect(t).toBe('ip:1.2.3.4');
   });
 });
+
+describe('TenantThrottlerGuard.getTracker — a person', () => {
+  type Cred = { companyId: string; userId?: string; scopes: string[]; keyHash: string };
+
+  function guardFor(byToken: Record<string, Cred | null>) {
+    const guard = new TestableGuard({} as any, {} as any, {} as any);
+    (guard as unknown as { credentials: unknown }).credentials = {
+      resolve: async (token: string) => byToken[token] ?? null,
+    };
+    return guard;
+  }
+
+  const person = (companyId: string, userId: string): Cred => ({
+    companyId,
+    userId,
+    scopes: ['brain:read'],
+    keyHash: 'h',
+  });
+  const bearer = (token: string) => ({
+    headers: { authorization: `Bearer ${token}` },
+    ip: '9.9.9.9',
+  });
+
+  it('gives one bucket to every token and issued key of the same person', async () => {
+    const guard = guardFor({
+      'jwt-1': person('co_a', 'did:key:ana'),
+      'jwt-2': person('co_a', 'did:key:ana'),
+      brain_key: person('co_a', 'did:key:ana'),
+    });
+    const trackers = await Promise.all(
+      ['jwt-1', 'jwt-2', 'brain_key'].map((t) => guard.publicGetTracker(bearer(t))),
+    );
+    expect(new Set(trackers).size).toBe(1);
+    expect(trackers[0]).toMatch(/^u:[a-f0-9]{32}$/);
+    expect(trackers[0]).not.toContain('ana');
+  });
+
+  it('keeps two people, and the same subject in two tenants, apart', async () => {
+    const guard = guardFor({
+      a: person('co_a', 'did:key:ana'),
+      b: person('co_a', 'did:key:bo'),
+      c: person('co_b', 'did:key:ana'),
+    });
+    const [a, b, c] = await Promise.all(
+      ['a', 'b', 'c'].map((t) => guard.publicGetTracker(bearer(t))),
+    );
+    expect(new Set([a, b, c]).size).toBe(3);
+  });
+
+  it('still buckets a credential with no end-user by its token', async () => {
+    const guard = guardFor({
+      m1: { companyId: 'co_a', scopes: ['brain:read'], keyHash: 'h1' },
+      m2: { companyId: 'co_a', scopes: ['brain:read'], keyHash: 'h2' },
+    });
+    const m1 = await guard.publicGetTracker(bearer('m1'));
+    const m2 = await guard.publicGetTracker(bearer('m2'));
+    expect(m1).toMatch(/^k:[a-f0-9]{32}$/);
+    expect(m1).not.toBe(m2);
+  });
+
+  it('buckets a token that does not verify by IP', async () => {
+    const guard = guardFor({});
+    expect(await guard.publicGetTracker(bearer('junk'))).toBe('ip:9.9.9.9');
+  });
+});

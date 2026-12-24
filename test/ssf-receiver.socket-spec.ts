@@ -12,6 +12,8 @@ import { SsfReceiverService } from '../src/auth/ssf-receiver.service';
 
 const ISSUER = 'https://auth.test';
 const SESSION_REVOKED = 'https://schemas.openid.net/secevent/caep/event-type/session-revoked';
+const ACCOUNT_DISABLED = 'https://schemas.openid.net/secevent/risc/event-type/account-disabled';
+const ACCOUNT_PURGED = 'https://schemas.openid.net/secevent/risc/event-type/account-purged';
 const VERIFICATION = 'https://schemas.openid.net/secevent/ssf/event-type/verification';
 
 class StubConfig {
@@ -26,6 +28,15 @@ describe('SsfReceiverService.applySet', () => {
   let privateKey: CryptoKey;
   let receiver: SsfReceiverService;
   let revocations: RevocationCacheService;
+  const keysRevokedFor: string[] = [];
+  let failKeyRevocation = false;
+  const issuedKeys = {
+    revokeForSubject: async (subject: string) => {
+      if (failKeyRevocation) throw new Error('system db unreachable');
+      keysRevokedFor.push(subject);
+      return 2;
+    },
+  };
 
   function mintSet(events: Record<string, unknown>, sub: string, key?: CryptoKey) {
     return new SignJWT({ events, sub_id: { format: 'iss_sub', iss: ISSUER, sub } })
@@ -64,6 +75,7 @@ describe('SsfReceiverService.applySet', () => {
         AUTH_SSF_CLIENT_SECRET: 's3cret',
       }) as unknown as ConfigService,
       revocations,
+      issuedKeys as never,
     );
     receiver.onModuleInit();
   });
@@ -80,6 +92,35 @@ describe('SsfReceiverService.applySet', () => {
     await receiver.applySet('jti-1', set);
     expect(await revocations.isDenied('did:key:z6MkRevoked')).toBe(true);
     expect(pendingAcks()).toContain('jti-1');
+  });
+
+  it('leaves issued keys alone when only a session ended', async () => {
+    const set = await mintSet({ [SESSION_REVOKED]: {} }, 'did:key:z6MkSignedOut');
+    await receiver.applySet('jti-1b', set);
+    expect(keysRevokedFor).not.toContain('did:key:z6MkSignedOut');
+  });
+
+  it('revokes the issued keys of a disabled or purged account', async () => {
+    for (const [jti, event, sub] of [
+      ['jti-5', ACCOUNT_DISABLED, 'did:key:z6MkDisabled'],
+      ['jti-6', ACCOUNT_PURGED, 'did:key:z6MkPurged'],
+    ] as const) {
+      await receiver.applySet(jti, await mintSet({ [event]: {} }, sub));
+      expect(await revocations.isDenied(sub)).toBe(true);
+      expect(keysRevokedFor).toContain(sub);
+      expect(pendingAcks()).toContain(jti);
+    }
+  });
+
+  it('leaves a SET unacked when the key revocation fails', async () => {
+    failKeyRevocation = true;
+    try {
+      const set = await mintSet({ [ACCOUNT_DISABLED]: {} }, 'did:key:z6MkKeysKept');
+      await receiver.applySet('jti-7', set);
+      expect(pendingAcks()).not.toContain('jti-7');
+    } finally {
+      failKeyRevocation = false;
+    }
   });
 
   it('ignores (but acks) non-revoking event types', async () => {

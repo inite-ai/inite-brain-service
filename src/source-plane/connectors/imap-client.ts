@@ -3,6 +3,8 @@ import { connect as tlsConnect } from 'node:tls';
 import { ImapError } from './imap-error';
 import { SocketReader } from './imap-reader';
 import { assertConnectableHost } from './safe-fetch';
+import { guardedLookup } from '../../common/pinned-request';
+import { sourceEgressAllowPrivate } from '../../common/source-plane-flags';
 
 /**
  * The IMAP the `imap` connector needs and nothing more, over a TLS
@@ -235,11 +237,17 @@ function open(opts: ImapConnectOptions): Promise<Socket> {
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const onError = (err: Error) =>
       reject(new ImapError(`imap ${opts.host}:${String(opts.port)}: ${err.message}`, 'network'));
+    // The pre-flight judged one resolution of the name; the socket makes
+    // its own. The same fence runs inside that lookup, on the addresses
+    // actually dialled, so a name cannot answer differently the second time.
+    const lookup = guardedLookup(
+      opts.allowPrivate === true && sourceEgressAllowPrivate() ? 'not-link-local' : 'public',
+    );
     const socket: Socket = opts.tls
-      ? tlsConnect({ host: opts.host, port: opts.port, servername: opts.host }, () =>
+      ? tlsConnect({ host: opts.host, port: opts.port, servername: opts.host, lookup }, () =>
           resolve(socket),
         )
-      : netConnect({ host: opts.host, port: opts.port }, () => resolve(socket));
+      : netConnect({ host: opts.host, port: opts.port, lookup }, () => resolve(socket));
     socket.once('error', onError);
     socket.setTimeout(timeoutMs, () => socket.destroy(new Error('timeout')));
     const onAbort = () => socket.destroy(new Error('aborted'));

@@ -94,6 +94,47 @@ describe('KeysService — scope narrowing', () => {
   });
 });
 
+describe('KeysService — a narrowed credential', () => {
+  it('issues nothing for a credential limited to a tool grant', async () => {
+    const { service, store } = makeService();
+    for (const mcpGrantedActions of [['search_knowledge'], []]) {
+      await expect(
+        service.issue(caller({ userId: 'user_7', mcpGrantedActions }), {
+          name: 'twin',
+          scopes: ['brain:read'],
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+    expect(store.issued).toHaveLength(0);
+  });
+
+  it('issues nothing for a credential under a policy set', async () => {
+    const { service, store } = makeService();
+    await expect(
+      service.issue(caller({ policyNames: ['readonly'] }), {
+        name: 'twin',
+        scopes: ['brain:read'],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.issue(
+        { ...caller(), policy: { sets: [{}] } },
+        { name: 'twin', scopes: ['brain:read'] },
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(store.issued).toHaveLength(0);
+  });
+
+  it('issues as before for a credential with neither', async () => {
+    const { service, store } = makeService();
+    await service.issue(
+      { ...caller(), policy: { sets: [] } },
+      { name: 'k', scopes: ['brain:read'] },
+    );
+    expect(store.issued).toHaveLength(1);
+  });
+});
+
 describe('KeysService — the demo tenant', () => {
   it('issues no key in the demo tenant, whatever the caller holds', async () => {
     const { service, store } = makeService();

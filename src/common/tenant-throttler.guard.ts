@@ -2,7 +2,7 @@ import { ExecutionContext, Inject, Injectable, Optional } from '@nestjs/common';
 import { ThrottlerException, ThrottlerGuard, ThrottlerRequest } from '@nestjs/throttler';
 import { envFlagEnabled } from '../common/env-validation';
 import { CredentialResolverService } from '../auth/credential-resolver.service';
-import { tierMultiplierFor, tokenTrackerKey } from '../auth/tier-multiplier';
+import { personTrackerKey, tierMultiplierFor, tokenTrackerKey } from '../auth/tier-multiplier';
 
 /** The bearer token off a request, or null when the header is absent/malformed. */
 /** The throttler name the failed-authentication budget is kept under. */
@@ -23,6 +23,13 @@ function isBlockAware(storage: unknown): storage is BlockAwareStorage {
   return typeof (storage as Partial<BlockAwareStorage>).isBlocked === 'function';
 }
 
+/** What the limiter reads off a verified credential. */
+interface VerifiedCredential {
+  companyId: string;
+  userId?: string | undefined;
+  entitlements?: readonly string[] | undefined;
+}
+
 function bearerToken(req: Record<string, unknown>): string | null {
   const headers = (req.headers as Record<string, string> | undefined) ?? {};
   const auth = headers.authorization;
@@ -31,13 +38,16 @@ function bearerToken(req: Record<string, unknown>): string | null {
 }
 
 /**
- * Per-credential rate limiter.
+ * Per-caller rate limiter.
  *
  * The default ThrottlerGuard tracks by IP, which is the wrong key for a
- * multi-tenant API: one tenant behind a NAT can throttle another. We key
- * by the Bearer token instead — same key → same bucket, different keys →
- * different buckets. We hash the token (truncated SHA-256) so the tracker
- * is bounded length and never embeds the secret in metrics or memory dumps.
+ * multi-tenant API: one tenant behind a NAT can throttle another. A
+ * credential that names an end-user is bucketed by that person (tenant +
+ * user), so a refreshed token or one more issued key is the same window;
+ * a credential with no end-user (a machine token, a tenant key) is
+ * bucketed by the token. Both keys are truncated SHA-256, so the tracker
+ * is bounded length and never embeds the secret or the subject in metrics
+ * or memory dumps.
  *
  * A token that does not verify is bucketed by IP, not by its own hash:
  * keyed by the token, every random bearer got a fresh bucket and a flood
@@ -137,9 +147,11 @@ export class TenantThrottlerGuard extends ThrottlerGuard {
     const token = bearerToken(req);
     // Only a verified credential earns a bucket of its own; the resolver
     // memoises on the request, so this is the verification already done.
-    if (token && (!this.credentials || (await this.verifiedRecord(req)))) {
-      return tokenTrackerKey(token);
-    }
+    const verified = token && this.credentials ? await this.verifiedRecord(req) : undefined;
+    // A person's bucket follows the person: every access token and every
+    // issued key of one end-user counts against the same window.
+    if (verified?.userId) return personTrackerKey(verified.companyId, verified.userId);
+    if (token && (!this.credentials || verified)) return tokenTrackerKey(token);
     const ip = (req.ip as string | undefined) ?? 'unknown';
     return `ip:${ip}`;
   }
@@ -150,7 +162,7 @@ export class TenantThrottlerGuard extends ThrottlerGuard {
    */
   private async verifiedRecord(
     req: Record<string, unknown>,
-  ): Promise<{ entitlements?: readonly string[] | undefined } | null | undefined> {
+  ): Promise<VerifiedCredential | null | undefined> {
     const token = bearerToken(req);
     if (!token || !this.credentials) return undefined;
     try {

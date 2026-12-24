@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { RevocationCacheService } from './revocation-cache.service';
+import { ApiKeyStoreService } from './api-key-store.service';
 
 /**
  * OpenID Shared Signals Framework receiver — poll delivery (RFC 8936).
@@ -9,8 +10,9 @@ import { RevocationCacheService } from './revocation-cache.service';
  * Polls the auth-service transmitter for CAEP security events and feeds
  * the revocation deny-list, closing the "revoked token stays valid until
  * exp" window inherent to local JWKS verification. Events acted on:
- * session-revoked, account-disabled, token-claims-change (the
- * auth-service emits the latter on refresh-token-family revocation).
+ * session-revoked, account-disabled, account-purged, token-claims-change
+ * (the auth-service emits the latter on refresh-token-family revocation).
+ * A disabled or purged account also loses the keys brain issued to it.
  *
  * Enabled when AUTH_SSF_POLL_URL + the poll client credentials are set;
  * silent no-op otherwise (dev). Each SET is itself a signed JWT and is
@@ -23,11 +25,22 @@ import { RevocationCacheService } from './revocation-cache.service';
  */
 
 /** CAEP/RISC event URIs that translate to "deny this subject now". */
+const ACCOUNT_DISABLED = 'https://schemas.openid.net/secevent/risc/event-type/account-disabled';
+const ACCOUNT_PURGED = 'https://schemas.openid.net/secevent/risc/event-type/account-purged';
 const REVOKING_EVENTS = [
   'https://schemas.openid.net/secevent/caep/event-type/session-revoked',
-  'https://schemas.openid.net/secevent/risc/event-type/account-disabled',
+  ACCOUNT_DISABLED,
+  ACCOUNT_PURGED,
   'https://schemas.openid.net/secevent/caep/event-type/token-claims-change',
 ];
+/**
+ * Events that end the ACCOUNT, not one session. The deny-list covers an
+ * access token's lifetime and then forgets; a key brain issued to that
+ * person has no such lifetime, so these events revoke the person's issued
+ * keys for good. A signed-out session does not: the key was issued to
+ * outlive sessions.
+ */
+const ACCOUNT_ENDING_EVENTS = [ACCOUNT_DISABLED, ACCOUNT_PURGED];
 
 const DEFAULT_POLL_INTERVAL_MS = 30_000;
 const MAX_EVENTS_PER_POLL = 50;
@@ -49,6 +62,8 @@ export class SsfReceiverService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly config: ConfigService,
     private readonly revocations: RevocationCacheService,
+    // Optional so a fixture can build the receiver with the deny-list alone.
+    @Optional() private readonly issuedKeys?: ApiKeyStoreService,
   ) {}
 
   onModuleInit(): void {
@@ -123,6 +138,10 @@ export class SsfReceiverService implements OnModuleInit, OnModuleDestroy {
     if (subject && revoking.length > 0) {
       try {
         await this.revocations.deny(subject, RevocationCacheService.DEFAULT_TTL_MS, revoking[0]);
+        if (revoking.some((e) => ACCOUNT_ENDING_EVENTS.includes(e))) {
+          const revoked = (await this.issuedKeys?.revokeForSubject(subject)) ?? 0;
+          if (revoked > 0) this.logger.log(`Account ended: revoked ${revoked} issued key(s)`);
+        }
       } catch (e) {
         // Denied locally, but the fleet has not learned it: leave the SET
         // unacked so the next poll redelivers it to a replica that can write.

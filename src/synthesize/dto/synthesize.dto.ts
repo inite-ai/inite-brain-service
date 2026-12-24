@@ -13,7 +13,8 @@ export type SynthesisGuardrails = 'strict' | 'lenient' | 'off' | 'answer';
 export class SynthesizeDto extends SearchDto {
   /**
    * Override the chat model used for the synthesis + verifier calls.
-   * Defaults to OPENAI_CHAT_MODEL.
+   * Defaults to OPENAI_CHAT_MODEL. Honoured for the platform operator
+   * only; from any other caller it is ignored (synthesize.controller.ts).
    */
   @IsOptional()
   @IsString()

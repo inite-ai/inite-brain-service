@@ -249,6 +249,33 @@ export class ApiKeyStoreService {
     return rows.length;
   }
 
+  /**
+   * Revoke every live key that acts for one person, in whichever tenant:
+   * the keys bound to them and the keys they issued. For an account the
+   * auth-service disabled or deleted — an issued key is verified here, so
+   * nothing the auth-service does to the account reaches it otherwise.
+   * Ids first, then the update by id (an index-served UPDATE … WHERE can
+   * silently match nothing). Returns how many were revoked.
+   */
+  async revokeForSubject(subject: string): Promise<number> {
+    if (!this.surreal || !subject) return 0;
+    const rows = await this.surreal.withAdminDb(async (db) => {
+      const [ids] = await db.query<[unknown[]]>(
+        `SELECT VALUE id FROM api_key
+          WHERE revokedAt IS NONE AND (userId = $subject OR createdBy = $subject)`,
+        { subject },
+      );
+      if (!ids || ids.length === 0) return [];
+      const [result] = await db.query<[ApiKeyRow[]]>(
+        `UPDATE $ids SET revokedAt = time::now() RETURN AFTER`,
+        { ids },
+      );
+      return result ?? [];
+    });
+    for (const row of rows) if (row.keyHash) this.cache.delete(row.keyHash);
+    return rows.length;
+  }
+
   /** Active (not revoked, not expired) key count — the issue-time bound. */
   async activeCount(companyId: string): Promise<number> {
     const keys = await this.list(companyId);

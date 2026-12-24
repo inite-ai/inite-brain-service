@@ -15,6 +15,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
 import { McpOptionalAuthGuard } from './mcp-optional-auth.guard';
+import { exceedsToolCallBatch, MAX_TOOL_CALLS_PER_REQUEST } from './tool-call-batch';
 import { requestBaseUrl, resourceMetadataUrl } from '../auth/resource-metadata';
 import { requiredScopeOf } from './gated-catalogue';
 import { PolicyAction } from '../policy/action-registry';
@@ -91,6 +92,7 @@ export class McpController {
     @Req() req: AuthenticatedRequest & Request & { mcpAnonymous?: boolean },
     @Res() res: Response,
   ) {
+    refuseToolCallBatch(req.body);
     // A caller with no key reaches the PUBLIC surface: initialize,
     // tools/list and two consultation tools that read nothing. Every
     // other message was already refused by the guard with the 401 that
@@ -143,6 +145,7 @@ export class McpController {
         `MCP path companyId (${pathCompanyId}) does not match ApiKey companyId`,
       );
     }
+    refuseToolCallBatch(req.body);
     await this.serve(req, res);
   }
 
@@ -211,6 +214,17 @@ export class McpController {
     await server.connect(transport as Transport);
     await transport.handleRequest(req, res, req.body);
   }
+}
+
+/**
+ * The route's rate limit counts requests, so a request carries one tool
+ * call (tool-call-batch.ts). Refused before any server is built.
+ */
+function refuseToolCallBatch(body: unknown): void {
+  if (!exceedsToolCallBatch(body)) return;
+  throw new BadRequestException(
+    `A request may carry at most ${MAX_TOOL_CALLS_PER_REQUEST} tools/call message; send each tool call in its own request`,
+  );
 }
 
 /**
