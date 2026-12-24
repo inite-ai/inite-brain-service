@@ -95,7 +95,7 @@ describe('the operator sets configuration from the admin surface', () => {
       .set(auth)
       .send({ value: Buffer.alloc(32, 1).toString('base64') });
     expect(bootstrap.status).toBe(400);
-    expect(JSON.stringify(bootstrap.body)).toContain('environment-only');
+    expect(JSON.stringify(bootstrap.body)).toContain('deploy-only');
 
     const notAFlag = await a.http
       .put('/v1/admin/config/SOURCE_PLANE_ENABLED')
