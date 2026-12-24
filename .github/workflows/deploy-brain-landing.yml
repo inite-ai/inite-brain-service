@@ -35,7 +35,12 @@ permissions:
 jobs:
   build-and-push:
     if: github.event_name != 'workflow_dispatch' || (github.event.inputs.action != 'restart' && github.event.inputs.action != 'logs')
-    runs-on: [self-hosted, sfo]
+    # On GitHub's runner, never the self-hosted one: that runner is the
+    # production host, and pnpm install plus a Next.js image build there take
+    # CPU and memory from the services it serves. The build needs nothing from
+    # the host: the layer cache is in the registry (:buildcache) and the only
+    # build arg is a public URL. The host only pulls and restarts (deploy).
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
