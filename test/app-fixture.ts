@@ -95,6 +95,10 @@ export async function createApp(
     })),
   ]);
   // Bypass real OpenAI calls.
+  // The fixture's own tenant is this deployment's operator, as a
+  // single-tenant install's is: the platform-wide admin routes need it
+  // (auth/platform-operator.ts). Extra keys for other tenants are not.
+  process.env.BRAIN_OPERATOR_TENANTS = companyId;
   process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || 'sk-test-stub';
   // Disable throttling in e2e — the test suites fire FANOUT bursts of
   // ingest/search per spec to exercise concurrency invariants, and the

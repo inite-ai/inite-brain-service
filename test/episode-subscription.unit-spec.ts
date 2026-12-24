@@ -4,6 +4,15 @@ import type { EpisodeReadStoreService } from '../src/episodes/episode-read-store
 import type { ApiKeyService } from '../src/auth/api-key.service';
 import type { SurrealService } from '../src/db/surreal.service';
 
+// The delivery goes through the egress guard (`guardedPost`: public https
+// only, pinned, no redirect — covered in tenant-egress-refusal.unit-spec).
+// Here the transport is a double, routed to the `global.fetch` each test
+// installs, so the delivery logic is what is under test.
+jest.mock('../src/common/pinned-request', () => ({
+  ...jest.requireActual('../src/common/pinned-request'),
+  guardedPost: (url: string, init: RequestInit) => global.fetch(url, { method: 'POST', ...init }),
+}));
+
 type Query = { sql: string; params?: Record<string, unknown> | undefined; companyId: string };
 
 function makeService(opts: {

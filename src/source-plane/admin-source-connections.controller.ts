@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { ZodType } from 'zod';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { sourcePlaneEnabled } from '../common/source-plane-flags';
 import {
@@ -103,8 +104,13 @@ export class AdminSourceConnectionsController {
   }
 
   /** One level of the brain host's disk inside SOURCE_FS_ROOTS — the folder picker for server-host connections. */
+  /**
+   * The server's own directories under SOURCE_FS_ROOTS: the host's
+   * filesystem is the operator's, so the picker is too.
+   */
   @Get('browse')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async browse(@Query('path') path?: string): Promise<BrowseResponse> {
     assertEnabled();
     return this.agents.browse(typeof path === 'string' ? path : undefined);

@@ -16,6 +16,7 @@ import { CHALLENGE_SCOPE, resourceMetadataUrl } from './resource-metadata';
 import { BrainScope, AuthenticatedRequest, ApiKeyRecord } from './api-key.types';
 import { envFlagEnabled } from '../common/env-validation';
 import { PLATFORM_TENANT_SCOPE } from './tenant-scope';
+import { PLATFORM_OPERATOR_KEY, assertPlatformOperator } from './platform-operator';
 import { resolveChildTenant } from './child-tenant';
 import { resolveRetrievalProfileFor } from '../search/retrieval-profile';
 import { MembershipService } from './membership.service';
@@ -130,6 +131,15 @@ export class ApiKeyGuard implements CanActivate {
     if (anyOf.length > 0 && !anyOf.some((s) => record.scopes.includes(s))) {
       throw new ForbiddenException(`One of scopes ${anyOf.join(', ')} required`);
     }
+
+    // Platform-wide routes: `brain:admin` is every tenant's own admin, so a
+    // route that touches what tenants share names the operator instead
+    // (platform-operator.ts). Judged on the credential's own tenant.
+    const operatorOnly = this.reflector.getAllAndOverride<boolean>(PLATFORM_OPERATOR_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (operatorOnly) assertPlatformOperator(record);
 
     // ABAC action gate, after the scope gate. Decorated handlers carry
     // an action name; undecorated ones fall back to "<METHOD> <path>"

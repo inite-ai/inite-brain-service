@@ -8,11 +8,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { EgressDeniedError } from '../src/common/egress-guard';
-import {
-  guardedLookup,
-  pinnedRequest,
-  refusedAddress,
-} from '../src/source-plane/connectors/pinned-request';
+import { guardedLookup, pinnedRequest, refusedAddress } from '../src/common/pinned-request';
 
 describe('refusedAddress', () => {
   it.each([

@@ -1,6 +1,7 @@
 import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { ApiKeyService } from '../auth/api-key.service';
 import { platformTenantCapable } from '../auth/tenant-scope';
@@ -30,6 +31,7 @@ export class AdminSchedulerController {
    */
   @Get('scheduler')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   scheduler_(): SchedulerResponse {
     const cronEntries: Array<{
       name: string;
@@ -106,6 +108,7 @@ export class AdminSchedulerController {
    */
   @Get('leases')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async leases(@Req() req: AuthenticatedRequest): Promise<LeasesResponse> {
     // Tenant isolation: the active-claim scan is tenant-scoped data — a
     // plain brain:admin sees only its own tenant's claims; a platform

@@ -112,6 +112,17 @@ export class CredentialResolverService {
       this.logger.debug('Credential rejected: subject is deny-listed (CAEP revocation)');
       return null;
     }
+    // A tenant the operator suspended is refused whole, whichever source
+    // its credential came from: a JWT the auth-service still signs, an
+    // introspected key and a stored key all stop here. A child tenant's
+    // requests carry the parent's credential, so they stop with it.
+    if (record && this.apiKeys.tenantSuspended(record.companyId)) {
+      this.logger.debug('Credential rejected: tenant is suspended');
+      // Still recorded as seen (lastSeen), never as active: touch() keeps a
+      // suspended tenant out of the roster.
+      this.apiKeys.noteResolvedTenant(record.companyId);
+      return null;
+    }
     if (record) {
       // Registration hook (R4): a resolved credential proves its tenant is
       // live — SEEN, not necessarily active: roster membership follows the

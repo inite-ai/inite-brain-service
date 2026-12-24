@@ -207,6 +207,15 @@ export const CATALOG_PART_07: ConfigCatalogSpec[] = [
       "Language-agnostic enum guard for SYNTHESIZE_ANSWER_CACHE (positive integer, default 5). The query-shape enum detector keys on English 'list all X' / counting phrasing, so a non-English enumeration would miss the shorter enum TTL despite carrying the same new-entity exposure. This threshold adds a language-independent answer-shape signal: an admitted answer that cites at least this many facts is treated as enumeration-shaped (open list) whatever the query language, and drops to SYNTHESIZE_ANSWER_CACHE_ENUM_TTL_HOURS. Raise it to short-TTL only very broad answers; a small factoid answer (few citations) always keeps the regular TTL.",
   },
   {
+    key: 'BRAIN_OPERATOR_TENANTS',
+    category: 'auth',
+    defaultValue: '',
+    runtimeMutable: false,
+    isBooleanFlag: false,
+    description:
+      "Comma-separated companyIds whose brain:admin credentials are the PLATFORM OPERATOR (auth/platform-operator.ts). brain:admin alone is each tenant's own admin; the routes that read or change what tenants share (GET/PUT/DELETE /v1/admin/config, tenant suspension, the platform-wide operator views) additionally require the operator: a credential holding brain:platform_admin, or a brain:admin credential whose own tenant is listed here. Set it to the organisation the admin panel signs in as. Empty (default) = no tenant is the operator; only brain:platform_admin passes. Environment-only: the settings store cannot set it.",
+  },
+  {
     key: 'BRAIN_TENANT_OVERRIDE_ENABLED',
     category: 'auth',
     defaultValue: '0',

@@ -1717,6 +1717,53 @@ When the alert fires:
 4. For chat, `EXTRACTION_SOURCE=harness` stops every server-side chat call.
    Connected agents then read and answer with their own models.
 
+## Platform operator and tenant suspension
+
+`brain:admin` is a tenant's own admin: every workspace's owner can hold it,
+including a self-registered personal workspace (`co_u_…`). Routes that read
+or change what tenants share additionally require the **platform operator**
+(`src/auth/platform-operator.ts`), which is either
+
+- a credential holding `brain:platform_admin` (never mintable through a
+  token or an issued key), or
+- a `brain:admin` credential whose own tenant is listed in
+  `BRAIN_OPERATOR_TENANTS` (comma-separated companyIds; environment only,
+  the settings store refuses it). Set it to the organisation the admin panel
+  signs in as. Unset, no tenant is the operator.
+
+Operator-only: `GET/PUT/DELETE /v1/admin/config`, the tenant suspension
+routes below, `POST /v1/admin/reindex/embeddings`, `GET /v1/admin/router/stats`,
+`/cost`, `/calibration`, `POST /v1/admin/maintenance/calibration-refit`,
+`POST /v1/admin/changefeed/drain`, scenario runs and baselines,
+`POST /v1/admin/maintenance/scenarios/batch`, `GET /v1/admin/health/components`,
+`/throttler`, `/now`, `/scheduler`, `/leases` and
+`GET /v1/admin/source-connections/browse`. Anyone else gets 403.
+
+Because the platform configuration is the operator's, so are the switches
+that widen what the server may reach: `SOURCE_EGRESS_ALLOW_PRIVATE`,
+`SOURCE_FS_ROOTS`, `MCP_PACK_TOOLS_ALLOW_HTTP`, the model base URLs. On a
+deployment that serves tenants you do not trust, leave the first three off:
+they apply to every tenant.
+
+**Suspend a tenant** (operator only):
+
+```bash
+curl -X POST -H "Authorization: Bearer $OPERATOR_TOKEN" \
+  https://<brain>/v1/admin/tenants/<companyId>/suspend
+curl -X POST -H "Authorization: Bearer $OPERATOR_TOKEN" \
+  https://<brain>/v1/admin/tenants/<companyId>/resume
+curl -H "Authorization: Bearer $OPERATOR_TOKEN" \
+  https://<brain>/v1/admin/tenants/<companyId>/status
+```
+
+While suspended, every credential of the tenant is refused (401) on REST and
+MCP, whoever issued it; the keys brain issued for it are revoked for good;
+the tenant leaves the fan-out roster, so the worker claims none of its
+queued jobs and no source sync is scheduled for it. Nothing is deleted.
+The pod that took the call enforces it at once, other pods at their next
+roster refresh (up to 60 s). Tokens are issued by the auth-service: disable
+the account there as well.
+
 ## Model source per tenant
 
 Server-side chat models are billed to the operator, so only a paid plan

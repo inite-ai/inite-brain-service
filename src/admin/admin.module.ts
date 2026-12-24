@@ -27,6 +27,7 @@ import { AdminChangefeedController } from './admin-changefeed.controller';
 import { AdminLeasesService } from './admin-leases.service';
 import { AdminWorkerStateService } from './admin-worker-state.service';
 import { AdminConfigController } from './admin-config.controller';
+import { AdminTenantsController } from './admin-tenants.controller';
 import { AdminOpsController } from './admin-ops.controller';
 import { AdminInfraController } from './admin-infra.controller';
 import { AdminInfraService } from './admin-infra.service';
@@ -149,6 +150,7 @@ import { PlatformSettingsService } from './platform-settings.service';
     AdminScenariosBatchController,
     AdminChangefeedController,
     AdminConfigController,
+    AdminTenantsController,
     AdminOpsController,
     AdminInfraController,
     AdminPacksController,

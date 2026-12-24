@@ -3,6 +3,7 @@ import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { envFlagEnabled } from '../common/env-validation';
 import { ToolObservationService } from '../outcomes/tool-observation.service';
 import { assertPublicHttpUrl, EgressDeniedError } from '../common/egress-guard';
+import { guardedPost } from '../common/pinned-request';
 import type { PackExternalToolSpec } from '../ai/domain-packs';
 import { sanitizePackText } from './pack-tool-render';
 import type { PackToolBinding } from './pack-tools-reader.service';
@@ -127,16 +128,18 @@ export class PackToolProxyService {
     try {
       let res: Response;
       try {
-        res = await fetch(opts.endpoint, {
-          method: 'POST',
+        // Pinned: the socket dials only an address the egress policy
+        // judged, so the pre-flight check cannot be rebound. A redirect is
+        // not followed; the 3xx fails the status check below.
+        res = await guardedPost(opts.endpoint, {
           headers: {
             'content-type': 'application/json',
             'x-brain-event': 'mcp_tool_call',
             'x-brain-signature': `sha256=${opts.signature}`,
           },
           body: opts.payload,
-          redirect: 'error',
           signal: ctrl.signal,
+          allowInsecure: envFlagEnabled(process.env.MCP_PACK_TOOLS_ALLOW_HTTP),
         });
       } catch {
         this.recordFailure(opts.endpoint);

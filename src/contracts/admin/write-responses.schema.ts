@@ -24,6 +24,13 @@ export const DropTenantResponseSchema = z.object({
   dropped: z.string(),
 });
 
+export const TenantSuspensionResponseSchema = z.object({
+  companyId: z.string(),
+  status: z.enum(['active', 'suspended']),
+  /** Brain-issued keys revoked by this call (suspend only). */
+  keysRevoked: z.number().int().nonnegative(),
+});
+
 export const DlqDeleteResponseSchema = z.object({
   deleted: z.boolean(),
 });
@@ -252,6 +259,7 @@ export const BaselineDiffResponseSchema = z.object({
 // ── Type exports ─────────────────────────────────────────────────
 
 export type DropTenantResponse = z.infer<typeof DropTenantResponseSchema>;
+export type TenantSuspensionResponse = z.infer<typeof TenantSuspensionResponseSchema>;
 export type DlqDeleteResponse = z.infer<typeof DlqDeleteResponseSchema>;
 export type PredicateDeprecateResponse = z.infer<typeof PredicateDeprecateResponseSchema>;
 export type JobCancelResponse = z.infer<typeof JobCancelResponseSchema>;

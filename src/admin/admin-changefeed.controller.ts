@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { ChangefeedConsumerService } from '../audit/changefeed-consumer.service';
 import { ApiKeyService } from '../auth/api-key.service';
@@ -48,6 +49,7 @@ export class AdminChangefeedController {
 
   @Post('changefeed/drain')
   @RequireScopes('brain:admin')
+  @RequirePlatformOperator()
   async drainChangefeed(): Promise<ChangefeedDrainResponse> {
     return (await this.changefeed.drainNow()) satisfies ChangefeedDrainResponse;
   }

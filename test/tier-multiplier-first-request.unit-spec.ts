@@ -45,6 +45,7 @@ function makeResolver(record: ApiKeyRecord | null) {
     // env table; this fixture has no store, which is the DB-less path.
     resolveStored: async () => null,
     noteResolvedTenant: () => undefined,
+    tenantSuspended: () => false,
   } as unknown as ApiKeyService;
   const jwks = {
     enabled: () => false,

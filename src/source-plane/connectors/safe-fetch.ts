@@ -5,7 +5,7 @@ import {
   EgressDeniedError,
 } from '../../common/egress-guard';
 import { sourceEgressAllowPrivate } from '../../common/source-plane-flags';
-import { pinnedRequest, refusedAddress } from './pinned-request';
+import { pinnedRequest, refusedAddress } from '../../common/pinned-request';
 
 /**
  * The one outbound HTTP path of the network connectors. Every hop —

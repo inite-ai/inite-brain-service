@@ -50,6 +50,9 @@ export const SETTINGS_ENV_ONLY: ReadonlySet<string> = new Set([
   'MODEL_SERVICE_TOKEN',
   'NODE_ENV',
   'PORT',
+  // Who may write this store at all (auth/platform-operator.ts): the store
+  // cannot be what answers that.
+  'BRAIN_OPERATOR_TENANTS',
 ]);
 
 /**

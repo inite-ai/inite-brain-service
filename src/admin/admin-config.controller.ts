@@ -10,6 +10,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiKeyGuard, RequireScopes } from '../auth/api-key.guard';
+import { RequirePlatformOperator } from '../auth/platform-operator';
 import type { AuthenticatedRequest } from '../auth/api-key.types';
 import { ConfigInspectorService } from './config-inspector.service';
 import { PlatformSettingsService } from './platform-settings.service';
@@ -33,9 +34,17 @@ import {
  * Its own controller rather than another corner of admin-ops: this is the
  * one admin surface that changes what the service IS, and it deserves to
  * be read on its own.
+ *
+ * Operator only, reads included (`RequirePlatformOperator`): these knobs
+ * are the platform's, not a tenant's. `brain:admin` alone is every
+ * tenant's own admin, so it cannot be the fence here; the operator is the
+ * credential holding `brain:platform_admin`, or a `brain:admin` credential
+ * of a tenant named in BRAIN_OPERATOR_TENANTS (which is how the admin
+ * panel, whose token cannot carry the platform scope, still writes).
  */
 @Controller('v1/admin')
 @UseGuards(ApiKeyGuard)
+@RequirePlatformOperator()
 export class AdminConfigController {
   constructor(
     private readonly config: ConfigInspectorService,
@@ -53,17 +62,10 @@ export class AdminConfigController {
   }
 
   /**
-   * Set an override.
-   *
-   * `brain:admin`, the same scope the read already takes, and deliberately
-   * NOT `brain:platform_admin`: that one is hosting-operator only and never
-   * mintable through a token (api-key.types.ts), while the admin panel
-   * authenticates with exactly such a token — requiring it would mean the
-   * panel could never write, which is the whole point of the surface. The
-   * fences that do the work instead: only a catalogued key can be written,
-   * the bootstrap keys are refused (SETTINGS_ENV_ONLY), a secret is stored
-   * encrypted and never read back, and every call lands in the
-   * operator_action audit with the writer stamped on the row.
+   * Set an override. Beyond the operator fence: only a catalogued key can
+   * be written, the bootstrap keys are refused (SETTINGS_ENV_ONLY), a
+   * secret is stored encrypted and never read back, and every call lands
+   * in the operator_action audit with the writer stamped on the row.
    */
   @Put('config/:key')
   @RequireScopes('brain:admin')
