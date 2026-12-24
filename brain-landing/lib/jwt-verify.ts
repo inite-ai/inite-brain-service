@@ -14,6 +14,7 @@
 
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose'
 import { acceptedIssuers } from './auth-issuer'
+import { isLiveSession } from './token-claims'
 export { isAdminFromToken, isDemoTenantToken, isDemoToken } from './token-claims'
 
 const AUTH_DOMAIN =
@@ -50,6 +51,8 @@ export async function verifyAccessToken(
       algorithms: ['RS256'],
     })
     if (!payload.sub) return null
+    // A demo token is a session for 30 minutes from its `iat`, not for its `exp`.
+    if (!isLiveSession(payload)) return null
     return payload as VerifiedToken
   } catch (err) {
      

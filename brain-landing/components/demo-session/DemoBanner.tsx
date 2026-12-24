@@ -1,12 +1,14 @@
 'use client'
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { demoCopy, demoSignInHref, formatDemoLeft, readDemoEnd } from './demo-copy'
+import { demoCopy, demoSignInAction, formatDemoLeft, readDemoEnd } from './demo-copy'
 
 /**
  * While a demo session is on, a bar on every page: the data is made up,
  * nothing can be changed, the time left, and «Leave the demo». It reads the
- * readable `demo_session` cookie (the demo's end), so it needs no request.
+ * readable `demo_session` cookie (the demo's end: 30 minutes from the
+ * token's `iat`, set by the door), so it needs no request. «Open it again»
+ * is a form that POSTs, as the door requires.
  * Same copy and behaviour as the family's `<DemoBanner>` (@inite/auth/demo-ui).
  */
 export function DemoBanner({ lang }: { lang: string }) {
@@ -40,9 +42,11 @@ export function DemoBanner({ lang }: { lang: string }) {
       {ended ? (
         <>
           <span>{c.ended}</span>
-          <a href={demoSignInHref(lang)} className="font-semibold underline" rel="nofollow">
-            {c.again}
-          </a>
+          <form method="post" action={demoSignInAction(lang)} className="inline">
+            <button type="submit" className="cursor-pointer font-semibold underline">
+              {c.again}
+            </button>
+          </form>
         </>
       ) : (
         <>

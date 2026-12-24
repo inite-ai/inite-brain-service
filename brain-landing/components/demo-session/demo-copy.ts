@@ -30,7 +30,8 @@ export function readDemoEnd(cookie: string): Date | null {
   return null
 }
 
-export function demoSignInHref(lang: string, persona = 'owner'): string {
+/** The `action` of the form that opens the demo: the door takes a POST only. */
+export function demoSignInAction(lang: string, persona = 'owner'): string {
   const params = new URLSearchParams({
     persona,
     lang,

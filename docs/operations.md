@@ -1124,6 +1124,10 @@ graph was built from.
   `/api/auth/demo` (auth's demo grant, off unless the landing has
   `DEMO_ENABLED=1`), over the landing's own service credential with
   `brain:read` only.
+- **The door.** `/api/auth/demo` takes a same-origin `POST` only (the demo
+  button is a form): any other method is 405, a `POST` from another site or
+  from no page is 403. A demo session lasts 30 minutes from the token's
+  `iat`, has no refresh token and is never an admin.
 
 ## Data residency (#916)
 
