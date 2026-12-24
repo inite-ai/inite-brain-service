@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { jwtVerify, createRemoteJWKSet } from 'jose'
 import { refreshAccessToken, setSessionCookies } from '@/lib/token-refresh'
 import { acceptedIssuers } from '@/lib/auth-issuer'
+import { isAdminFromToken } from '@/lib/token-claims'
 
 /**
  * Edge guard for /(en|ru)/admin/** and /(en|ru)/app/**.
@@ -56,12 +57,8 @@ async function verifyToken(
       issuer: acceptedIssuers(),
       algorithms: ['RS256'],
     })
-    const roles = (payload.roles as string[] | undefined) ?? []
-    const metadataIsAdmin =
-      (payload.metadata as { isAdmin?: boolean } | undefined)?.isAdmin === true
-    // A demo persona (`demo: true`, /api/auth/demo) is never an admin.
-    const demo = payload.demo === true
-    return { valid: true, isAdmin: !demo && (roles.includes('admin') || metadataIsAdmin) }
+    // `platform_role` only; a demo persona or demo-tenant token is never an admin.
+    return { valid: true, isAdmin: isAdminFromToken(payload) }
   } catch {
     return { valid: false, isAdmin: false }
   }

@@ -10,6 +10,7 @@ import { KeysService } from '../src/keys/keys.service';
 import type { ApiKeyRecord } from '../src/auth/api-key.types';
 import type { ApiKeySummary } from '../src/auth/api-key-store.service';
 import { MAX_ACTIVE_KEYS_PER_TENANT } from '../src/auth/api-key-store.service';
+import { DEMO_ORG_ID } from '../src/demo/demo-tenant';
 
 interface StubStoreState {
   issued: Array<
@@ -90,6 +91,24 @@ describe('KeysService — scope narrowing', () => {
     const days = (expiresAt.getTime() - Date.now()) / 86_400_000;
     expect(days).toBeGreaterThan(29.9);
     expect(days).toBeLessThan(30.1);
+  });
+});
+
+describe('KeysService — the demo tenant', () => {
+  it('issues no key in the demo tenant, whatever the caller holds', async () => {
+    const { service, store } = makeService();
+    const demo: ApiKeyRecord = {
+      keyHash: 'h',
+      companyId: DEMO_ORG_ID,
+      scopes: ['brain:read', 'brain:write', 'brain:admin'],
+    };
+    await expect(service.issue(demo, { name: 'k', scopes: ['brain:read'] })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      service.issue({ ...demo, userId: 'demo:owner' }, { name: 'k', scopes: ['brain:read'] }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(store.issued).toHaveLength(0);
   });
 });
 

@@ -143,7 +143,7 @@ export default function AdminLayout({ children }: Props) {
           <p className="mt-2 text-sm text-[var(--text-muted)]">
             This area is restricted to brain operators. Sign in through
             <code className="ml-1 text-[var(--accent)]">auth.inite.ai</code>{' '}
-            with an account that has <code>metadata.isAdmin = true</code>.
+            with a platform administrator account.
           </p>
         </div>
       </div>

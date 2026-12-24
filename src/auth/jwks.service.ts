@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { ApiKeyRecord, BrainScope } from './api-key.types';
 import { RevocationCacheService } from './revocation-cache.service';
+import { isDemoCompanyId, isDemoTokenPayload } from '../common/demo-tenant';
 import {
   extractActorId,
   extractEntitlements,
@@ -143,12 +144,24 @@ export class JwksService implements OnModuleInit {
       return null;
     }
 
+    // A demo session never holds a credential here: the public demo is
+    // served by the landing over its own service credential
+    // (src/admin/demo-workspace.controller.ts).
+    if (isDemoTokenPayload(payload)) {
+      this.logger.debug('JWT rejected: demo session');
+      return null;
+    }
+
     // Tenant/user split (auth-service claim model):
     //   `org` present → user-bound token: tenant = org, end-user = sub
     //   `org` absent  → M2M token: tenant = sub, no end-user
     const identity = resolveTokenIdentity(payload);
     if (!identity) {
       this.logger.debug('JWT rejected: no valid tenant identity in org/sub');
+      return null;
+    }
+    if (isDemoCompanyId(identity.companyId)) {
+      this.logger.debug('JWT rejected: demo tenant');
       return null;
     }
     if (

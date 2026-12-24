@@ -3,6 +3,7 @@ import {
   DEMO_ORG_NAME,
   DEMO_ORG_SLUG,
   isDemoCompanyId,
+  isDemoTokenPayload,
 } from '../src/demo/demo-tenant';
 import { resolveTokenIdentity } from '../src/auth/claim-parsers';
 
@@ -22,8 +23,8 @@ describe('demo tenant pin', () => {
   });
 
   it('is a valid Brain companyId (the co_<id> database name)', () => {
-    // Through the guard's own parser: a demo persona's token (org = the demo
-    // org) must resolve to the demo tenant, not be refused as a bad id.
+    // Through the guard's own parser: the id is within the tenant charset.
+    // (The verifier itself refuses a demo session: auth-guard.socket-spec.)
     expect(resolveTokenIdentity({ org: DEMO_ORG_ID, sub: 'demo:owner' })).toEqual({
       companyId: DEMO_ORG_ID,
       userId: 'demo:owner',
@@ -35,5 +36,14 @@ describe('demo tenant pin', () => {
     expect(isDemoCompanyId('demo')).toBe(false);
     expect(isDemoCompanyId(`${DEMO_ORG_ID} `)).toBe(false);
     expect(isDemoCompanyId(undefined)).toBe(false);
+  });
+
+  it('reads a demo session from the claim or from the organisation', () => {
+    expect(isDemoTokenPayload({ sub: 'u', org: 'co_acme', demo: true })).toBe(true);
+    expect(isDemoTokenPayload({ sub: 'u', org: DEMO_ORG_ID })).toBe(true);
+    expect(isDemoTokenPayload({ sub: 'u', org: 'co_acme', org_id: DEMO_ORG_ID })).toBe(true);
+    expect(isDemoTokenPayload({ sub: 'u', org: 'co_acme' })).toBe(false);
+    expect(isDemoTokenPayload({ sub: 'u', org: 'co_acme', demo: 'true' })).toBe(false);
+    expect(isDemoTokenPayload({ sub: 'co_m2m' })).toBe(false);
   });
 });
