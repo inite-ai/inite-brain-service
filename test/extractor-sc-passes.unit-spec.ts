@@ -8,6 +8,7 @@
  * + extractionEntropy column existed in migration 0019, but nothing
  * produced the entropy because the extractor only ran N=1.
  */
+import { Logger } from '@nestjs/common';
 import { ExtractorService } from '../src/ai/extractor.service';
 import { ExtractorRunnerService } from '../src/ai/extractor-runner.service';
 import { ExtractorLlmService } from '../src/ai/extractor-llm.service';
@@ -181,6 +182,44 @@ describe('ExtractorService N-pass driver', () => {
     for (const fact of res.facts) {
       expect(fact.extractionEntropy ?? 0).toBeGreaterThan(0.9);
       expect(fact.extractionAgreement).toBeCloseTo(1 / 3, 3);
+    }
+  });
+});
+
+/**
+ * Ground rule 6: a dropped fact's claimed value and a dropped entity's name
+ * are memory content. The span-grounding warnings once quoted both.
+ */
+describe('ExtractorService — grounding drops log no memory content', () => {
+  it('names the predicate, the reason and the entity type, never the value or the name', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      const svc = mkExtractor(1, [
+        {
+          entities: [
+            { name: 'Anna', type: 'customer' },
+            { name: 'Mxyzptlk Secretname', type: 'person' },
+          ],
+          facts: [
+            {
+              entityIndex: 0,
+              clauseIndex: 0,
+              predicate: 'lives_in',
+              valueSpan: 'Zxqv-private-42',
+              confidence: 0.9,
+            },
+          ],
+          clauses: [{ index: 0, span: 'Anna lives somewhere' }],
+          edges: [],
+        },
+      ]);
+      await svc.extract('Anna lives somewhere', 'co_test');
+      const logged = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(logged).toContain('span-grounding');
+      expect(logged).not.toContain('Zxqv-private-42');
+      expect(logged).not.toContain('Mxyzptlk');
+    } finally {
+      warn.mockRestore();
     }
   });
 });
