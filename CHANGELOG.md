@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.0](https://github.com/inite-ai/inite-brain-service/compare/v2.24.3...v2.25.0) (2026-12-25)
+
+
+### Features
+
+* **auth:** JWTs are checked against the auth-service revocation feed; a denial is a moment ([#1138](https://github.com/inite-ai/inite-brain-service/issues/1138)) ([5a87356](https://github.com/inite-ai/inite-brain-service/commit/5a873561274c464ecaf1f03df7eab2fb5ec35115))
+
 ## [2.24.3](https://github.com/inite-ai/inite-brain-service/compare/v2.24.2...v2.24.3) (2026-12-25)
 
 
