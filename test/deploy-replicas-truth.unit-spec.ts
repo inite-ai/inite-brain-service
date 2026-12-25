@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -212,14 +213,25 @@ describe('production runs the API / worker split', () => {
 });
 
 /**
- * The rollout replaces the api beside the old container (inite-shared's
- * gapless swap) and never doubles the worker. Each property is one a
+ * The rollout replaces the api beside the old container (the family's
+ * gapless swap, deploy/gapless-swap.sh) and never doubles the worker. Each property is one a
  * later edit silently undoes: a router name without the deploy's id makes
  * two containers define one router (Traefik drops it), a whole-stack `up`
  * recreates the swapped container in place, a worker started before the
  * old one stopped runs every cron twice.
  */
 describe('the rollout swaps the api side by side and restarts the worker', () => {
+  it('carries the family script unedited below its header', () => {
+    // deploy/gapless-swap.sh is inite-shared's swap.sh from `set -euo
+    // pipefail` down. A fix belongs there first; then copy the body here
+    // and update this hash.
+    const script = readFileSync(join(ROOT, 'deploy', 'gapless-swap.sh'), 'utf8');
+    const body = script.slice(script.indexOf('set -euo pipefail\n'));
+    expect(createHash('sha256').update(body).digest('hex')).toBe(
+      '0f08d5a09396dd11126e0800a6454c6aa70cf08d26b0f477b216106abf8f4d6e',
+    );
+  });
+
   const ROLLOUT = (() => {
     const start = DEPLOY.indexOf('          rollout() {');
     const end = DEPLOY.indexOf('\n          }\n', start);
@@ -252,9 +264,13 @@ describe('the rollout swaps the api side by side and restarts the worker', () =>
   });
 
   it('swaps one replica through the shared script and never runs a whole-stack up', () => {
-    expect(
-      DEPLOY.match(/uses: inite-ai\/inite-shared\/\.github\/actions\/gapless-swap@/g),
-    ).toHaveLength(2);
+    // The script is the repository's own file: a public repository cannot
+    // use an action from the private inite-shared.
+    expect(DEPLOY).not.toMatch(/uses: inite-ai\/inite-shared/);
+    expect(DEPLOY.match(/sparse-checkout: deploy\/gapless-swap\.sh/g)).toHaveLength(2);
+    expect(DEPLOY.match(/GAPLESS_SWAP=\$GITHUB_WORKSPACE\/deploy\/gapless-swap\.sh/g)).toHaveLength(
+      2,
+    );
     expect(ROLLOUT).toMatch(/bash "\$GAPLESS_SWAP" --service "\$SERVICE" --name "\$API_NAME"/);
     expect(ROLLOUT).toContain('--probe-url "https://${PUBLIC_HOST}/ready"');
     for (const up of ROLLOUT.split('\n').filter((l) => /docker-compose up /.test(l))) {

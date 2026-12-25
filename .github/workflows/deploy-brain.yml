@@ -151,12 +151,26 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # inite-shared's gapless swap: this step swaps nothing, it puts the
-      # script's path in GAPLESS_SWAP for deploy-lib.sh's rollout. The runner
-      # downloads the action; nothing is checked out or built on the host.
+      # deploy/gapless-swap.sh, the one file of the repository this job reads:
+      # deploy-lib.sh's rollout calls it through GAPLESS_SWAP. Nothing is
+      # built on the host. A ref from before the script has no such file;
+      # rollout then lets compose recreate the api container, as it used to.
+      - name: Check out the gapless-swap script
+        if: github.event.inputs.action != 'logs'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: deploy/gapless-swap.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Locate the gapless-swap script
         if: github.event.inputs.action != 'logs'
-        uses: inite-ai/inite-shared/.github/actions/gapless-swap@main
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/deploy/gapless-swap.sh" ]; then
+            echo "GAPLESS_SWAP=$GITHUB_WORKSPACE/deploy/gapless-swap.sh" >> "$GITHUB_ENV"
+          else
+            echo "::warning::deploy/gapless-swap.sh is not in this ref; the api container is recreated in place"
+          fi
 
       - name: Logs
         if: github.event.inputs.action == 'logs'
@@ -863,7 +877,7 @@ jobs:
           #   1. The model host, when there is one: recreated in place if its
           #      definition changed (as before), then waited for.
           #   2. The api. With one replica: the new container starts beside
-          #      the old one (inite-shared gapless-swap, $GAPLESS_SWAP set by
+          #      the old one (deploy/gapless-swap.sh, $GAPLESS_SWAP set by
           #      the action step), takes the traffic once Docker reports it
           #      healthy (= /ready answered) and Traefik's access log shows
           #      a request through its routers, and only then is the old one
@@ -1386,8 +1400,8 @@ jobs:
                 # /skills.tar.gz, written there by scripts/build-openapi.ts.
                 #
                 # Every router and service name ends in the deploy's SWAP_ID
-                # and the priority grows with it (inite-shared
-                # devops/gapless-swap/README.md): a deploy starts the new api
+                # and the priority grows with it (docs/DEPLOY.md,
+                # deploy/gapless-swap.sh): a deploy starts the new api
                 # container beside the old one, and its routers outrank the
                 # old one's from the moment Docker reports it healthy. The
                 # literal \${SWAP_ID} is compose's to fill in, not this
@@ -1759,11 +1773,24 @@ jobs:
     runs-on: [self-hosted, sfo]
     timeout-minutes: 15
     steps:
-      # inite-shared's gapless swap: this step swaps nothing, it puts the
-      # script's path in GAPLESS_SWAP for deploy-lib.sh's rollout. The runner
-      # downloads the action; nothing is checked out or built on the host.
+      # deploy/gapless-swap.sh, the one file of the repository this job reads:
+      # deploy-lib.sh's rollout calls it through GAPLESS_SWAP. Nothing is
+      # built on the host. A ref from before the script has no such file;
+      # rollout then lets compose recreate the api container, as it used to.
+      - name: Check out the gapless-swap script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: deploy/gapless-swap.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Locate the gapless-swap script
-        uses: inite-ai/inite-shared/.github/actions/gapless-swap@main
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/deploy/gapless-swap.sh" ]; then
+            echo "GAPLESS_SWAP=$GITHUB_WORKSPACE/deploy/gapless-swap.sh" >> "$GITHUB_ENV"
+          else
+            echo "::warning::deploy/gapless-swap.sh is not in this ref; the api container is recreated in place"
+          fi
 
       - name: Read the deployment transaction
         id: txn

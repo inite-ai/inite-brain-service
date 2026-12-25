@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2034,SC2154,SC1091
-# The production rollout of deploy-brain.yml under load, for inite-shared's
+# The production rollout of deploy-brain.yml under load, for the family's
 # reproduction (devops/gapless-swap/test/repro.sh in a checkout of
-# inite-shared):
+# inite-shared, a private repository of the organisation), with this
+# repository's deploy/gapless-swap.sh:
 #
 #   SHARED=~/inite-shared
 #   $SHARED/devops/gapless-swap/test/repro.sh test/deploy-swap/config.sh swap 3
@@ -103,7 +104,7 @@ networks:
       config:
         - subnet: ${APP_SUBNET:-10.213.82.0/24}
 YAML
-  export GAPLESS_SWAP="$SWAP" TRAEFIK_CONTAINER="$TRAEFIK"
+  export GAPLESS_SWAP="$REPO_ROOT/deploy/gapless-swap.sh" TRAEFIK_CONTAINER="$TRAEFIK"
   # rollout's probe is https://brain.inite.ai/ready on 443: here that is the
   # reproduction's Traefik.
   export PROBE_CURL_ARGS="--cacert $WORK/tls/cert.pem --connect-to brain.inite.ai:443:127.0.0.1:$EDGE_PORT"
