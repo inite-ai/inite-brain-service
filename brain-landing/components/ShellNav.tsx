@@ -2,16 +2,38 @@
 
 import Link from 'next/link'
 import type { ComponentType } from 'react'
+import type { Section } from '../lib/access-policy'
 
 interface ShellSection {
   slug: string
   title: string
   icon: ComponentType<{ className?: string }>
+  /** The access-policy section of this page, when it is not its group's. */
+  section?: Section
 }
 
 export interface ShellGroup {
   label: string
+  /** The access-policy section every page of the group belongs to. */
+  section?: Section
   items: ShellSection[]
+}
+
+/**
+ * The menu a caller is shown: a link is drawn exactly when the access
+ * policy opens its page's section to them (`sections` is `/api/auth/me`'s
+ * answer). A menu names sections, never roles.
+ */
+export function openGroups(groups: ShellGroup[], sections: readonly string[]): ShellGroup[] {
+  return groups
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((item) => {
+        const section = item.section ?? g.section
+        return section !== undefined && sections.includes(section)
+      }),
+    }))
+    .filter((g) => g.items.length > 0)
 }
 
 /**

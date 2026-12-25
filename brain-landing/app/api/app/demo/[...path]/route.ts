@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withUser, type UserSession } from '@/lib/server-auth'
+import { access, type Scope } from '@/lib/access'
 import { brainFetch } from '@/lib/brain-api'
 import { extractProxyPath } from '@/lib/bff-proxy'
 import { demoEnabled } from '@/lib/demo-tenant'
@@ -19,7 +19,10 @@ import { clientIp, minuteBuckets } from '@/lib/demo-bucket'
  * the call rides the landing's own service credential with `brain:read`
  * alone — never the visitor's token, never a write scope.
  *
- * Off unless DEMO_ENABLED=1; a non-demo session gets 403.
+ * Behind the access policy's `demo` section (lib/access.ts `access.route`): a
+ * demo persona's role in the demo organisation reads it; a session that is
+ * not a demo's has no role there and gets 403. A question is a read, so
+ * both methods ask to read. Off unless DEMO_ENABLED=1.
  */
 
 const ROUTE_PREFIX = '/api/app/demo/'
@@ -35,11 +38,8 @@ const ROUTES: Record<string, { method: 'GET' | 'POST'; backend: string }> = {
   chat: { method: 'POST', backend: '/v1/demo/workspace/chat' },
 }
 
-async function forward(session: UserSession, request: NextRequest): Promise<NextResponse> {
+async function forward(_scope: Scope, request: NextRequest): Promise<NextResponse> {
   if (!demoEnabled()) return NextResponse.json({ error: 'not_found' }, { status: 404 })
-  if (!session.demo) {
-    return NextResponse.json({ error: 'demo sessions only' }, { status: 403 })
-  }
   const sub = extractProxyPath(request, ROUTE_PREFIX).join('/')
   const route = ROUTES[sub]
   if (!route) return NextResponse.json({ error: 'not_found' }, { status: 404 })
@@ -77,5 +77,7 @@ async function forward(session: UserSession, request: NextRequest): Promise<Next
   })
 }
 
-export const GET = withUser(forward)
-export const POST = withUser(forward)
+const asked = () => ({ section: 'demo', action: 'read' }) as const
+
+export const GET = access.route(asked, forward)
+export const POST = access.route(asked, forward)

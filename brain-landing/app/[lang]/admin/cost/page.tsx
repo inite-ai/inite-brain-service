@@ -1,7 +1,9 @@
 import { CostPanel } from '../../../../components/admin/CostPanel'
+import { access } from '@/lib/access'
 
 export const dynamic = 'force-dynamic'
 
-export default function CostPage() {
+export default async function CostPage() {
+  await access.page('ops')
   return <CostPanel />
 }

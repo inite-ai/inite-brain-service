@@ -111,7 +111,7 @@ describe('/api/app/demo', () => {
   it('is for demo sessions only, and off unless DEMO_ENABLED=1', async () => {
     claims = { sub: 'mike', roles: ['admin'] }
     expect((await demoProxy.GET(req('/api/app/demo/graph'))).status).toBe(403)
-    claims = { sub: 'ana-demo', demo: true, org_id: DEMO_ORG }
+    claims = { sub: 'ana-demo', demo: true, org_id: DEMO_ORG, org_role: 'owner' }
     delete process.env.DEMO_ENABLED
     expect((await demoProxy.GET(req('/api/app/demo/graph'))).status).toBe(404)
     expect(brainCalls()).toHaveLength(0)

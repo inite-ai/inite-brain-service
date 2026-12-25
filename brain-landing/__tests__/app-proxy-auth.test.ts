@@ -17,13 +17,17 @@ import { NextRequest } from 'next/server'
 // the server modules under test import in the node test environment.
 vi.mock('server-only', () => ({}))
 
-// Fixed session: every request in this suite is user "alice". `isAdmin`
-// stays false — the end-user surface, not the admin panel.
+// Fixed session: every request in this suite is user "alice", a member of
+// the organisation her token names. `isAdmin` stays false — the end-user
+// surface, not the admin panel.
 const SESSION_USER = 'alice-user-id'
 vi.mock('@/lib/jwt-verify', () => ({
   verifyAccessToken: vi.fn(async () => ({
     sub: SESSION_USER,
     email: 'alice@test.com',
+    org: 'acme',
+    org_id: 'org-acme',
+    org_role: 'member',
   })),
   isAdminFromToken: () => false,
 }))
@@ -189,7 +193,7 @@ describe('end-user proxy — happy path unchanged', () => {
 })
 
 describe('end-user proxy — self-serve keys', () => {
-  it('lists keys for any authenticated user, on the identity-preserving token', async () => {
+  it('lists keys for a role that may hold one, on the identity-preserving token', async () => {
     const f = stubFetch({ exchangeOk: true })
 
     const res = await route.GET(req('v1/keys'))

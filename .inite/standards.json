@@ -1,0 +1,19 @@
+{
+ "access": {
+  "policy": "brain-landing/lib/access-policy.ts",
+  "matrix": "brain-landing/__tests__/access-matrix.test.ts",
+  "pages": ["brain-landing/app/[lang]/app"],
+  "guards": {
+   "access": "brain-landing/lib/access.ts"
+  },
+  "personas": "the demo is one read-only page (/app/demo) over the demo organisation's graph, not the back office: a demo session is refused every workspace section, so its three personas have no sections to differ in. The matrix test holds that each persona's organisation role is a role of the policy and opens the demo section alone.",
+  "public": {
+   "brain-landing/app/api/auth/": { "reason": "the sign-in doors (login, callback, logout, the demo door) and /api/auth/me, which answers only about the caller's own session; none reads a tenant's data", "date": "2026-12-25" },
+   "brain-landing/app/.well-known/": { "reason": "public discovery documents for agents (agent card, agent actions): static, no session, no tenant data", "date": "2026-12-25" },
+   "brain-landing/app/ai.txt/route.ts": { "reason": "a public text file for crawlers: static, no session", "date": "2026-12-25" },
+   "brain-landing/app/llms.txt/route.ts": { "reason": "a public text file for assistants, built from the public docs: no session", "date": "2026-12-25" },
+   "brain-landing/app/[lang]/blog/rss.xml/route.ts": { "reason": "the public blog's feed: published posts only, no session", "date": "2026-12-25" },
+   "brain-landing/app/api/og/route.tsx": { "reason": "the public social-card image, drawn from the title in the address: no session, no data", "date": "2026-12-25" }
+  }
+ }
+}

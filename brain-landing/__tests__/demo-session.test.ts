@@ -99,9 +99,9 @@ describe('demo session', () => {
         }),
     )
     globalThis.fetch = fetched as unknown as typeof fetch
-    const { withUser } = await import('@/lib/server-auth')
+    const { access } = await import('@/lib/access')
     const { NextResponse } = await import('next/server')
-    const handler = withUser(async () => NextResponse.json({}))
+    const handler = access.route('demo', async () => NextResponse.json({}))
     const visit = (cookie: string) =>
       handler(new NextRequest('https://brain.test/api/app/demo/graph', { headers: { cookie } }))
 
@@ -118,7 +118,7 @@ describe('demo session', () => {
     vi.doUnmock('@/lib/jwt-verify')
   })
 
-  it('withUser and withAdmin treat a demo-tenant token without the claim as a demo', async () => {
+  it('a session and the console guard treat a demo-tenant token without the claim as a demo', async () => {
     vi.resetModules()
     vi.doMock('@/lib/jwt-verify', async (importOriginal) => {
       const real = await importOriginal<typeof import('@/lib/jwt-verify')>()
@@ -132,53 +132,59 @@ describe('demo session', () => {
         })),
       }
     })
-    const { withUser, withAdmin } = await import('@/lib/server-auth')
+    const { withSession } = await import('@/lib/server-auth')
+    const { access } = await import('@/lib/access')
     const { NextResponse } = await import('next/server')
     const request = () =>
       new NextRequest('https://brain.test/api/auth/me', {
         headers: { cookie: 'access_token=PERSONA' },
       })
     let seen: unknown = null
-    await withUser(async (session) => {
+    await withSession(async (session) => {
       seen = session
       return NextResponse.json({})
     })(request())
     expect(seen).toMatchObject({ userId: 'bruno-demo', demo: true, isAdmin: false })
     let adminRan = false
-    const res = await withAdmin(async () => {
+    const res = await access.route('ops', async () => {
       adminRan = true
       return NextResponse.json({})
     })(request())
     expect(adminRan).toBe(false)
-    expect(res.status).toBe(401)
+    // The demo's own answer: it reads the demo workspace and nothing else.
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { code?: string }).code).toBe('demo_workspace_only')
     vi.doUnmock('@/lib/jwt-verify')
   })
 
-  it('withUser sees a demo, never an admin; withAdmin refuses it', async () => {
+  it('a session is a demo, never an admin; the console guard refuses it', async () => {
     vi.resetModules()
     vi.doMock('@/lib/jwt-verify', async (importOriginal) => {
       const real = await importOriginal<typeof import('@/lib/jwt-verify')>()
       return { ...real, verifyAccessToken: vi.fn(async () => demoClaims) }
     })
-    const { withUser, withAdmin } = await import('@/lib/server-auth')
+    const { withSession } = await import('@/lib/server-auth')
+    const { access } = await import('@/lib/access')
     const { NextResponse } = await import('next/server')
     const request = () =>
       new NextRequest('https://brain.test/api/auth/me', {
         headers: { cookie: 'access_token=DEMO' },
       })
     let seen: unknown = null
-    await withUser(async (session) => {
+    await withSession(async (session) => {
       seen = session
       return NextResponse.json({})
     })(request())
     expect(seen).toMatchObject({ userId: 'ana-demo', demo: true, isAdmin: false })
     let adminRan = false
-    const res = await withAdmin(async () => {
+    const res = await access.route('ops', async () => {
       adminRan = true
       return NextResponse.json({})
     })(request())
     expect(adminRan).toBe(false)
-    expect(res.status).toBe(401)
+    // The demo's own answer: it reads the demo workspace and nothing else.
+    expect(res.status).toBe(403)
+    expect(((await res.json()) as { code?: string }).code).toBe('demo_workspace_only')
     vi.doUnmock('@/lib/jwt-verify')
   })
 })

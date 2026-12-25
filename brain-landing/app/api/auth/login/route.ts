@@ -26,7 +26,7 @@ const CLIENT_ID =
 // brain:* scopes ride the session token so the BFF can RFC 8693-exchange
 // it for an aud=brain token that keeps the user's identity (org + sub).
 // Scope is authority ceiling, not role: admin routes still require the
-// admin role (middleware + withAdmin), and the exchange narrows per proxy
+// admin role (middleware + the access policy), and the exchange narrows per proxy
 // (USER_SCOPE vs ADMIN_SCOPE).
 const SCOPE =
   process.env.OAUTH_SCOPE ||

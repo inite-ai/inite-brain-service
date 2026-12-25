@@ -44,7 +44,7 @@ import {
 } from 'lucide-react'
 import { CommandPalette } from '../../../components/admin/CommandPalette'
 import { Header } from '../../../components/Header'
-import { ShellNav, type ShellGroup } from '../../../components/ShellNav'
+import { ShellNav, openGroups, type ShellGroup } from '../../../components/ShellNav'
 import { useAuth } from '../../../hooks/useAuth'
 import { normalizeLang } from '../../../lib/i18n'
 
@@ -55,6 +55,7 @@ interface Props {
 const GROUPS: ShellGroup[] = [
   {
     label: 'Ops',
+    section: 'ops',
     items: [
       { slug: 'explore/overview', title: 'Overview', icon: Activity },
       { slug: 'maintenance', title: 'Maintenance', icon: CalendarClock },
@@ -70,6 +71,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Platform',
+    section: 'platform',
     items: [
       { slug: 'packs', title: 'Packs', icon: Package },
       { slug: 'connections', title: 'Connections', icon: Plug },
@@ -78,6 +80,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Access',
+    section: 'policies',
     items: [
       { slug: 'policies', title: 'Policies', icon: ShieldCheck },
       { slug: 'key-lens', title: 'Key Lens', icon: ScanEye },
@@ -86,6 +89,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Compliance',
+    section: 'compliance',
     items: [
       { slug: 'pii', title: 'PII inventory', icon: ShieldAlert },
       { slug: 'forgotten', title: 'Forgotten', icon: Skull },
@@ -95,6 +99,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Infra',
+    section: 'infra',
     items: [
       { slug: 'health', title: 'Health', icon: Heart },
       { slug: 'migrations', title: 'Migrations', icon: Database },
@@ -105,6 +110,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Eval',
+    section: 'evals',
     items: [
       { slug: 'scenarios', title: 'Scenarios', icon: ListChecks },
       { slug: 'baselines', title: 'Baselines', icon: ClipboardList },
@@ -114,6 +120,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Dev',
+    section: 'dev',
     items: [
       { slug: 'playground', title: 'Playground', icon: FlaskConical },
       { slug: 'explore/graph', title: 'Graph explorer', icon: Network },
@@ -122,6 +129,7 @@ const GROUPS: ShellGroup[] = [
   },
   {
     label: 'Live',
+    section: 'demoDeck',
     items: [{ slug: 'demo', title: 'Demo deck', icon: Presentation }],
   },
 ]
@@ -156,6 +164,8 @@ export default function AdminLayout({ children }: Props) {
     : adminPath.split('/')[0]
 
   const closeNav = () => setMobileNavOpen(false)
+  // The menu draws what the access policy opens to this session.
+  const groups = auth.loading ? GROUPS : openGroups(GROUPS, auth.sections)
 
   return (
     <div className="min-h-screen bg-[var(--bg)]">
@@ -195,7 +205,7 @@ export default function AdminLayout({ children }: Props) {
       <div className="max-w-7xl mx-auto px-4 md:grid md:grid-cols-[14rem_1fr] md:gap-6">
         <aside className="hidden md:block sticky top-[5.5rem] self-start py-6 max-h-[calc(100vh-5.5rem)] overflow-y-auto">
           <ShellNav
-            groups={GROUPS}
+            groups={groups}
             currentSlug={currentSlug}
             hrefFor={(slug) => `/${lang}/admin/${slug}`}
             onNavigate={closeNav}
@@ -226,7 +236,7 @@ export default function AdminLayout({ children }: Props) {
                 </button>
               </div>
               <ShellNav
-                groups={GROUPS}
+                groups={groups}
                 currentSlug={currentSlug}
                 hrefFor={(slug) => `/${lang}/admin/${slug}`}
                 onNavigate={closeNav}
