@@ -1,8 +1,15 @@
-import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { ApiKeyRecord, BrainScope } from './api-key.types';
 import { RevocationCacheService } from './revocation-cache.service';
+import { createRevocationReader, type RevocationReader, type StaleFeed } from './revocation-reader';
 import { isDemoCompanyId, isDemoTokenPayload } from '../common/demo-tenant';
 import {
   extractActorId,
@@ -33,6 +40,23 @@ const VALID_SCOPES: ReadonlySet<BrainScope> = new Set([
   'brain:tenants',
 ]);
 
+/**
+ * Scopes that operate a tenant or destroy what it holds. A token carrying
+ * one is not admitted on a guess: when the revocation feed has been
+ * unreachable past its grace, it is refused until the feed answers.
+ */
+const SENSITIVE_SCOPES: ReadonlySet<BrainScope> = new Set([
+  'brain:admin',
+  'brain:erase',
+  'brain:forget',
+  'brain:retention',
+  'brain:tenants',
+]);
+
+/** What a sensitive token is told while the revocation feed is unreachable. */
+export const FEED_UNAVAILABLE_MESSAGE =
+  'The auth-service revocation feed is unreachable, so this credential cannot be confirmed. Retry shortly.';
+
 /** What a person in no organisation is told: who they are is known, a tenant is not. */
 export const NO_TENANT_MESSAGE =
   'This account belongs to no organisation, so it has no Brain tenant. ' +
@@ -47,6 +71,16 @@ export const NO_TENANT_MESSAGE =
  * without `org` has no tenant and is refused. Scopes come from
  * `scopes` (array) or `scope` (space-delimited string). `iss` and `aud`
  * follow the INITE Triad token contract (see token-audience.ts).
+ *
+ * A verified token is then checked against the auth-service's revocation
+ * feed (`<AUTH_SERVICE_URL>/v1/oauth/revocations`, revocation-reader.ts):
+ * a token signed before the moment listed for its `sub`, its client or
+ * the client acting in `act` is refused. The feed is read on demand, at
+ * the interval the feed itself states. When it cannot be reached, a
+ * token is admitted on the list as last read; one carrying a
+ * SENSITIVE_SCOPES scope is admitted for the grace the feed states (60 s
+ * by default) and then answered 503. An auth-service with no feed
+ * (404) refuses nothing.
  *
  * In development, leaving JWKS_URL unset disables this verifier and the
  * guard falls back to the static BRAIN_API_KEYS map (sha256 lookup).
@@ -70,6 +104,9 @@ export class JwksService implements OnModuleInit {
   private algorithms: string[] = ['RS256'];
   /** Canonical deployment URL — matches RFC 9396 grant `locations`. */
   private publicUrl?: string | undefined;
+  /** The revocation feed's reader; null when no auth-service address is known. */
+  private feed: RevocationReader | null = null;
+  private feedWarnedAt = 0;
 
   constructor(
     private readonly configService: ConfigService,
@@ -106,6 +143,7 @@ export class JwksService implements OnModuleInit {
           'token signed by the JWKS keys is accepted.',
       );
     }
+    this.feed = this.revocationFeed();
     this.logger.log(
       `JWKS verifier enabled — url=${url}, audiences=[${this.audiences.join(',')}], ` +
         `issuer=${this.issuers.length > 0 ? this.issuers.join(',') : '(unvalidated)'}, ` +
@@ -118,14 +156,46 @@ export class JwksService implements OnModuleInit {
   }
 
   /**
+   * The reader of the auth-service's revocation feed. Its address is the
+   * auth-service's own (AUTH_SERVICE_URL), else the first accepted issuer;
+   * neither set (an unvalidated-issuer dev setup) means there is nobody to
+   * ask. The introspection client's credentials are sent when configured,
+   * for an auth-service that serves the feed to registered clients only.
+   */
+  private revocationFeed(): RevocationReader | null {
+    const issuer = this.configService.get<string>('AUTH_SERVICE_URL') || this.issuers[0];
+    if (!issuer) return null;
+    const clientId = this.configService.get<string>('AUTH_SERVICE_INTROSPECTION_CLIENT_ID');
+    const clientSecret = this.configService.get<string>('AUTH_SERVICE_INTROSPECTION_CLIENT_SECRET');
+    return createRevocationReader({
+      issuer,
+      ...(clientId && clientSecret ? { credentials: { clientId, clientSecret } } : {}),
+      onStale: (stale) => this.reportStaleFeed(stale),
+    });
+  }
+
+  /** One line a minute while the feed is unreachable. */
+  private reportStaleFeed(stale: StaleFeed): void {
+    const now = Date.now();
+    if (now - this.feedWarnedAt < 60_000) return;
+    this.feedWarnedAt = now;
+    this.logger.error(
+      `Revocation feed unavailable (${stale.cause}) for ${Math.round(stale.staleForMs / 1000)}s: ` +
+        (stale.closed
+          ? 'tokens with an admin or erasure scope are refused'
+          : 'tokens are admitted on the last list read'),
+    );
+  }
+
+  /**
    * The auth-service's revocation signal (CAEP deny-list, fed by the SSF
    * receiver): true when `subject` was revoked. Owned here next to the
    * key material because CredentialResolverService applies it to every
    * source — a signature is not the only thing the auth-service says
    * about a token.
    */
-  subjectDenied(subject: string): Promise<boolean> {
-    return this.revocations.isDenied(subject);
+  subjectDenied(subject: string, issuedAt?: number): Promise<boolean> {
+    return this.revocations.isDenied(subject, issuedAt);
   }
 
   /**
@@ -145,8 +215,10 @@ export class JwksService implements OnModuleInit {
    * Verify a Bearer token as a JWT and return an ApiKeyRecord shape if it
    * passes signature, expiry, issuer, and audience checks. Returns null on
    * any verification failure — the guard then falls back to static lookup.
-   * One refusal is not a null: a verified person token that names no
-   * organisation throws 403, because the caller is known and has no tenant.
+   * Two refusals are not a null: a verified person token that names no
+   * organisation throws 403, because the caller is known and has no tenant;
+   * and a token with a sensitive scope throws 503 while the revocation
+   * feed has been unreachable past its grace.
    * The CAEP deny-list is NOT applied here: CredentialResolverService
    * applies it (subjectDenied) once, to every credential source.
    */
@@ -203,6 +275,19 @@ export class JwksService implements OnModuleInit {
     );
     if (scopes.length === 0) return null;
 
+    if (this.feed) {
+      const verdict = await this.feed.check(payload, {
+        sensitive: scopes.some((s) => SENSITIVE_SCOPES.has(s)),
+      });
+      if (verdict.why === 'feed_unavailable') {
+        throw new ServiceUnavailableException(FEED_UNAVAILABLE_MESSAGE);
+      }
+      if (verdict.refused) {
+        this.logger.debug('JWT rejected: signed before a revocation of its subject or client');
+        return null;
+      }
+    }
+
     const policyNames = extractPolicyNames(payload);
     const packIds = extractPackIds(payload);
     const entitlements = extractEntitlements(payload);
@@ -215,6 +300,7 @@ export class JwksService implements OnModuleInit {
       keyHash: `jwt:${payload.jti ?? payload.sub}`,
       companyId: identity.companyId,
       scopes,
+      ...(typeof payload.iat === 'number' ? { issuedAt: payload.iat } : {}),
       ...(identity.userId ? { userId: identity.userId } : {}),
       ...(actorId ? { actorId } : {}),
       ...(mcpGrantedActions !== undefined ? { mcpGrantedActions } : {}),

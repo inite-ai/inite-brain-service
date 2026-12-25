@@ -48,6 +48,8 @@ const MAX_EVENTS_PER_POLL = 50;
 interface SetClaims {
   events?: Record<string, unknown>;
   sub_id?: { sub?: string };
+  /** When the transmitter signed the event (seconds). */
+  iat?: number;
 }
 
 @Injectable()
@@ -137,7 +139,12 @@ export class SsfReceiverService implements OnModuleInit, OnModuleDestroy {
     const revoking = Object.keys(claims.events ?? {}).filter((e) => REVOKING_EVENTS.includes(e));
     if (subject && revoking.length > 0) {
       try {
-        await this.revocations.deny(subject, RevocationCacheService.DEFAULT_TTL_MS, revoking[0]);
+        // The moment is the event's own, not the poll's: a token signed
+        // between the two (the person signed in again) is not refused.
+        await this.revocations.deny(subject, RevocationCacheService.DEFAULT_TTL_MS, {
+          ...(revoking[0] !== undefined ? { reason: revoking[0] } : {}),
+          ...(typeof claims.iat === 'number' ? { atMs: claims.iat * 1000 } : {}),
+        });
         if (revoking.some((e) => ACCOUNT_ENDING_EVENTS.includes(e))) {
           const revoked = (await this.issuedKeys?.revokeForSubject(subject)) ?? 0;
           if (revoked > 0) this.logger.log(`Account ended: revoked ${revoked} issued key(s)`);
