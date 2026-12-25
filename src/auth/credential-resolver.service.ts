@@ -108,7 +108,10 @@ export class CredentialResolverService {
     // subject (the end-user when user-bound, else the tenant) revoked at
     // the auth-service is rejected even while a signature or a cached
     // introspection answer still says yes.
-    if (record && (await this.jwks.subjectDenied(record.userId ?? record.companyId))) {
+    if (
+      record &&
+      (await this.jwks.subjectDenied(record.userId ?? record.companyId, record.issuedAt))
+    ) {
       this.logger.debug('Credential rejected: subject is deny-listed (CAEP revocation)');
       return null;
     }

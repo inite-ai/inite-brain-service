@@ -1,0 +1,145 @@
+{
+  "//": "What every port of the revocation check must agree on (TypeScript in @inite/auth-resource and @inite/auth, Python in initefund). hashes: sha256 hex of '<kind>:<identifier>'. cases: the entries a reader holds are given by identifier for readability; a port hashes them. Expected: refused when iat < nbf for the token's sub, client_id, azp, act.client_id or act.sub; a token with no iat is older than every entry.",
+  "hashes": [
+    {
+      "kind": "sub",
+      "identifier": "did:key:z6MkExample",
+      "hash": "c29b086a70096874e0b04fdc12a6b7afbe16ca017e3643bf5dc815bbc33af4a1"
+    },
+    {
+      "kind": "client",
+      "identifier": "inite-rent",
+      "hash": "06c8aa620da01e6980bf3933a3a7921cfbcaa5bf0d2fe18a2ab8ad3fc4735aea"
+    }
+  ],
+  "entries": [
+    {
+      "kind": "sub",
+      "identifier": "did:key:disabled",
+      "nbf": 1000
+    },
+    {
+      "kind": "client",
+      "identifier": "suspended-client",
+      "nbf": 2000
+    }
+  ],
+  "cases": [
+    {
+      "name": "a token of nobody listed",
+      "claims": {
+        "sub": "did:key:other",
+        "client_id": "inite-rent",
+        "iat": 10
+      },
+      "refused": false
+    },
+    {
+      "name": "signed before its subject's mark",
+      "claims": {
+        "sub": "did:key:disabled",
+        "iat": 999
+      },
+      "refused": true
+    },
+    {
+      "name": "signed in the second of the mark",
+      "claims": {
+        "sub": "did:key:disabled",
+        "iat": 1000
+      },
+      "refused": false
+    },
+    {
+      "name": "signed after the mark",
+      "claims": {
+        "sub": "did:key:disabled",
+        "iat": 1001
+      },
+      "refused": false
+    },
+    {
+      "name": "no iat",
+      "claims": {
+        "sub": "did:key:disabled"
+      },
+      "refused": true
+    },
+    {
+      "name": "an iat that is not a number",
+      "claims": {
+        "sub": "did:key:disabled",
+        "iat": "1500"
+      },
+      "refused": true
+    },
+    {
+      "name": "issued to a suspended client",
+      "claims": {
+        "sub": "did:key:other",
+        "client_id": "suspended-client",
+        "iat": 1999
+      },
+      "refused": true
+    },
+    {
+      "name": "a suspended client named in azp",
+      "claims": {
+        "sub": "did:key:other",
+        "azp": "suspended-client",
+        "iat": 1999
+      },
+      "refused": true
+    },
+    {
+      "name": "a suspended client acting for a person",
+      "claims": {
+        "sub": "did:key:other",
+        "client_id": "inite-rent",
+        "act": {
+          "client_id": "suspended-client"
+        },
+        "iat": 1999
+      },
+      "refused": true
+    },
+    {
+      "name": "a suspended client as the actor's sub",
+      "claims": {
+        "sub": "did:key:other",
+        "act": {
+          "sub": "suspended-client"
+        },
+        "iat": 1999
+      },
+      "refused": true
+    },
+    {
+      "name": "a client's own token, sub is the client",
+      "claims": {
+        "sub": "suspended-client",
+        "client_id": "suspended-client",
+        "iat": 1999
+      },
+      "refused": true
+    },
+    {
+      "name": "a subject mark does not refuse a client of the same name",
+      "claims": {
+        "sub": "did:key:other",
+        "client_id": "did:key:disabled",
+        "iat": 1
+      },
+      "refused": false
+    },
+    {
+      "name": "a suspended client's token signed after it was resumed",
+      "claims": {
+        "sub": "did:key:other",
+        "client_id": "suspended-client",
+        "iat": 2000
+      },
+      "refused": false
+    }
+  ]
+}

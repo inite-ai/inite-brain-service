@@ -111,7 +111,7 @@ describe('CAEP revocation is visible on every replica (real SurrealDB)', () => {
     // Replica B pulled a moment ago (previous test) — make that explicit.
     await denyB.isDenied('warm-up');
     const sub = `did:key:z6MkLater-${run}`;
-    await denyA.deny(sub, 60_000, SESSION_REVOKED);
+    await denyA.deny(sub, 60_000, { reason: SESSION_REVOKED });
     await sleep(5_100);
     expect(await denyB.isDenied(sub)).toBe(true);
   });

@@ -76,6 +76,7 @@ describe('ApiKeyGuard — JWKS verification', () => {
     issuer?: string;
     audience?: string;
     expiresIn?: string | number;
+    issuedAt?: number;
     signWith?: CryptoKey;
     extraClaims?: Record<string, unknown>;
   }): Promise<string> {
@@ -88,7 +89,7 @@ describe('ApiKeyGuard — JWKS verification', () => {
       .setSubject(opts.sub)
       .setIssuer(opts.issuer ?? ISSUER)
       .setAudience(opts.audience ?? AUDIENCE)
-      .setIssuedAt()
+      .setIssuedAt(opts.issuedAt)
       .setExpirationTime(opts.expiresIn ?? '5m')
       .sign(opts.signWith ?? privateKey);
   }
@@ -118,6 +119,8 @@ describe('ApiKeyGuard — JWKS verification', () => {
 
     const config = new StubConfig({
       AUTH_SERVICE_JWKS_URL: jwksUrl,
+      // The stub answers 404 there: an auth-service with no revocation feed.
+      AUTH_SERVICE_URL: new URL(jwksUrl).origin,
       AUTH_SERVICE_ISSUER: ISSUER,
       AUTH_SERVICE_AUDIENCE: AUDIENCE,
       BRAIN_API_KEYS: JSON.stringify([
@@ -264,11 +267,24 @@ describe('ApiKeyGuard — JWKS verification', () => {
     expect((await jwks.verify(noGrant))?.mcpGrantedActions).toBeUndefined();
   });
 
-  it('rejects a valid JWT whose subject is CAEP deny-listed (401)', async () => {
-    const token = await mintJwt({ sub: 'jwt_co_revoked' });
+  it('rejects a valid JWT signed before its subject was CAEP deny-listed (401)', async () => {
+    const token = await mintJwt({
+      sub: 'jwt_co_revoked',
+      issuedAt: Math.floor(Date.now() / 1000) - 60,
+    });
     await revocations.deny('jwt_co_revoked', 60_000);
     const { ctx } = makeMockContext({ authorization: `Bearer ${token}` });
     await expect(guard.canActivate(ctx)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('admits a JWT signed after its subject was deny-listed', async () => {
+    await revocations.deny('jwt_co_back', 60_000, { atMs: Date.now() - 120_000 });
+    const token = await mintJwt({
+      sub: 'jwt_co_back',
+      issuedAt: Math.floor(Date.now() / 1000) - 60,
+    });
+    const { ctx } = makeMockContext({ authorization: `Bearer ${token}` });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
   });
 
   it('extracts entitlements (charset-filtered, capped)', async () => {
@@ -333,6 +349,8 @@ describe('ApiKeyGuard — JWKS verification', () => {
   it('accepts a resource-bound audience (the deployment URL and its MCP endpoint)', async () => {
     const config = new StubConfig({
       AUTH_SERVICE_JWKS_URL: jwksUrl,
+      // The stub answers 404 there: an auth-service with no revocation feed.
+      AUTH_SERVICE_URL: new URL(jwksUrl).origin,
       AUTH_SERVICE_ISSUER: ISSUER,
       AUTH_SERVICE_AUDIENCE: AUDIENCE,
       BRAIN_PUBLIC_URL: 'https://brain.test',
@@ -356,6 +374,8 @@ describe('ApiKeyGuard — JWKS verification', () => {
   it('AUTH_SERVICE_AUDIENCES replaces the derived list outright', async () => {
     const config = new StubConfig({
       AUTH_SERVICE_JWKS_URL: jwksUrl,
+      // The stub answers 404 there: an auth-service with no revocation feed.
+      AUTH_SERVICE_URL: new URL(jwksUrl).origin,
       AUTH_SERVICE_ISSUER: ISSUER,
       AUTH_SERVICE_AUDIENCES: 'memory-api, https://memory.example',
       BRAIN_PUBLIC_URL: 'https://brain.test',
@@ -422,6 +442,7 @@ describe('ApiKeyGuard — production with JWKS rejects static keys', () => {
 
     const config = new StubConfig({
       AUTH_SERVICE_JWKS_URL: `http://127.0.0.1:${port}/.well-known/jwks.json`,
+      AUTH_SERVICE_URL: `http://127.0.0.1:${port}`,
       // Required in production now that JwksService refuses to boot with an
       // unvalidated issuer (alg/issuer hardening).
       AUTH_SERVICE_ISSUER: 'https://auth.test/',

@@ -9,6 +9,15 @@ const GC_INTERVAL_MS = 10 * 60_000;
 interface RevokedRow {
   subject: string;
   expiresAt: string | Date;
+  revokedAt?: string | Date;
+}
+
+/** One denial: the moment it was made and how long this list remembers it. */
+interface Denial {
+  /** The revocation moment (ms). A token signed before it is refused. */
+  at: number;
+  /** When the entry is forgotten (ms). */
+  until: number;
 }
 
 /**
@@ -18,8 +27,16 @@ interface RevokedRow {
  *
  * Why it exists: brain verifies JWTs locally against the JWKS, so a
  * revoked-at-the-IdP token stays valid here until `exp`. The deny-list
- * closes that window to the SSF poll interval. Entries expire after the
- * max access-token lifetime — past that the token itself is dead.
+ * closes that window to the SSF poll interval.
+ *
+ * A denial is a moment, not a ban. A credential that carries its issue
+ * time (a JWT's `iat`) is refused when it was signed before the moment
+ * and admitted when it was signed after it, so signing in again works at
+ * once. The entry is kept for DEFAULT_TTL_MS, which has to outlast every
+ * token it can refuse: an entry that lapses before the token does lets
+ * the token back in. A credential with no issue time (an introspected or
+ * issued key) is refused for UNDATED_WINDOW_MS after the moment — long
+ * enough for the introspection cache to learn the same thing.
  *
  * Shared across replicas: poll delivery is an acked queue, so only the
  * replica that consumed a SET learns of it. deny() therefore persists
@@ -36,19 +53,27 @@ interface RevokedRow {
 @Injectable()
 export class RevocationCacheService {
   private readonly logger = new Logger(RevocationCacheService.name);
-  private readonly denied = new Map<string, number>();
+  private readonly denied = new Map<string, Denial>();
   private lastPullAt = 0;
   private lastGcAt = 0;
   private pulling: Promise<void> | null = null;
 
-  /** Covers the auth-service user access-token TTL (10m) with margin. */
-  static readonly DEFAULT_TTL_MS = 15 * 60_000;
+  /**
+   * How long an entry is kept: a day, longer than any access-token
+   * lifetime the auth-service is run with (10 min by default, an hour
+   * where an operator raises it). It used to be 15 minutes, shorter than
+   * an hour-long token, which the entry then stopped refusing.
+   */
+  static readonly DEFAULT_TTL_MS = 24 * 60 * 60_000;
+  /** How long a denial refuses a credential that carries no issue time. */
+  static readonly UNDATED_WINDOW_MS = 15 * 60_000;
   private static readonly MAX_ENTRIES = 10_000;
 
   constructor(@Optional() private readonly surreal?: SurrealService) {}
 
   /**
-   * Deny `subject` for `ttlMs`, locally at once and in the shared table.
+   * Deny what `subject` held before `about.atMs` (default: now), remembered
+   * for `ttlMs`, locally at once and in the shared table.
    * Rejects when the shared write fails — the caller decides whether the
    * event may be acknowledged (the SSF receiver does not, so the SET is
    * redelivered and persisted on a later poll).
@@ -56,20 +81,26 @@ export class RevocationCacheService {
   async deny(
     subject: string,
     ttlMs: number = RevocationCacheService.DEFAULT_TTL_MS,
-    reason?: string,
+    about: { reason?: string; atMs?: number } = {},
   ): Promise<void> {
     if (!subject) return;
+    const { reason } = about;
     const until = Date.now() + ttlMs;
-    this.denyLocal(subject, until);
-    this.logger.log(`Subject deny-listed for ${Math.round(ttlMs / 1000)}s`);
+    const at = Math.min(about.atMs ?? Date.now(), Date.now());
+    this.denyLocal(subject, { at, until });
+    this.logger.log(`Subject deny-listed, entry kept for ${Math.round(ttlMs / 1000)}s`);
     // An already-expired entry has nothing to share.
     if (!this.surreal || ttlMs <= 0) return;
     const sets = [
       'subject = $subject',
-      'revokedAt = time::now()',
+      'revokedAt = type::datetime($at)',
       'expiresAt = type::datetime($until)',
     ];
-    const vars: Record<string, unknown> = { subject, until: new Date(until).toISOString() };
+    const vars: Record<string, unknown> = {
+      subject,
+      at: new Date(at).toISOString(),
+      until: new Date(until).toISOString(),
+    };
     if (reason !== undefined) {
       sets.push('reason = $reason');
       vars.reason = reason;
@@ -82,21 +113,28 @@ export class RevocationCacheService {
     });
   }
 
-  /** Is `subject` denied, as of at most COHERENCE_MS ago across the fleet. */
-  async isDenied(subject: string): Promise<boolean> {
+  /**
+   * Is `subject` denied, as of at most COHERENCE_MS ago across the fleet.
+   * `issuedAtS` is the credential's issue time in seconds (a JWT's `iat`)
+   * when it has one.
+   */
+  async isDenied(subject: string, issuedAtS?: number): Promise<boolean> {
     await this.pullIfStale();
-    return this.isDeniedLocally(subject);
+    return this.isDeniedLocally(subject, issuedAtS);
   }
 
   /** This process's view only — what the last refresh (or deny) left here. */
-  isDeniedLocally(subject: string): boolean {
-    const until = this.denied.get(subject);
-    if (until === undefined) return false;
-    if (until <= Date.now()) {
+  isDeniedLocally(subject: string, issuedAtS?: number): boolean {
+    const denial = this.denied.get(subject);
+    if (denial === undefined) return false;
+    const now = Date.now();
+    if (denial.until <= now) {
       this.denied.delete(subject);
       return false;
     }
-    return true;
+    // Signed before the moment: refused. In the same second or later: not.
+    if (issuedAtS !== undefined) return issuedAtS < Math.floor(denial.at / 1000);
+    return now < denial.at + RevocationCacheService.UNDATED_WINDOW_MS;
   }
 
   /** Merge every live row of the shared table into the local map. */
@@ -106,13 +144,16 @@ export class RevocationCacheService {
     const rows = await this.surreal.withAdminDb((db) =>
       queryRows<RevokedRow>(
         db,
-        `SELECT subject, expiresAt FROM revoked_subject WHERE expiresAt > time::now()`,
+        `SELECT subject, expiresAt, revokedAt FROM revoked_subject WHERE expiresAt > time::now()`,
       ),
     );
     for (const row of rows) {
       if (!row.subject) continue;
       const until = new Date(row.expiresAt).getTime();
-      if (Number.isFinite(until)) this.denyLocal(row.subject, until);
+      if (!Number.isFinite(until)) continue;
+      const at = row.revokedAt === undefined ? Number.NaN : new Date(row.revokedAt).getTime();
+      // A row with no readable moment refuses everything while it lives.
+      this.denyLocal(row.subject, { at: Number.isFinite(at) ? at : until, until });
     }
     this.sweepIfDue();
   }
@@ -164,22 +205,27 @@ export class RevocationCacheService {
       .catch((e) => this.logger.warn(`revoked_subject sweep failed: ${(e as Error).message}`));
   }
 
-  private denyLocal(subject: string, until: number): void {
+  private denyLocal(subject: string, denial: Denial): void {
     const existing = this.denied.get(subject);
-    if (existing !== undefined && existing >= until) return;
+    if (existing !== undefined) {
+      // The later moment and the later expiry both hold.
+      existing.at = Math.max(existing.at, denial.at);
+      existing.until = Math.max(existing.until, denial.until);
+      return;
+    }
     this.prune();
     if (this.denied.size >= RevocationCacheService.MAX_ENTRIES) {
       const oldest = this.denied.keys().next().value;
       if (oldest !== undefined) this.denied.delete(oldest);
     }
-    this.denied.set(subject, until);
+    this.denied.set(subject, { ...denial });
   }
 
   private prune(): void {
     if (this.denied.size < RevocationCacheService.MAX_ENTRIES) return;
     const now = Date.now();
-    for (const [sub, until] of this.denied) {
-      if (until <= now) this.denied.delete(sub);
+    for (const [sub, denial] of this.denied) {
+      if (denial.until <= now) this.denied.delete(sub);
     }
   }
 }

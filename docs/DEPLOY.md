@@ -70,6 +70,13 @@ enablement blocks (env-var semantics in [operations.md](operations.md)):
 - `COHERE_API_KEY` — cross-encoder reranker.
 - `BRAIN_API_KEYS` — static `[{keyHash, companyId, scopes}]` JSON; only if you need a non-JWT fallback path. NODE_ENV=production + a remote verifier (JWKS/introspection) rejects static keys, so leaving this empty is correct.
 
+Wired without any setting: the auth-service's revocation feed. With
+`AUTH_SERVICE_JWKS_URL` set, brain reads `AUTH_SERVICE_URL` +
+`/v1/oauth/revocations` and refuses a JWT signed before its account was
+disabled, its sessions ended or its client suspended. The SSF stream above
+is separate and stays unwired in `deploy-brain.yml`: what only it does is
+revoke the API keys brain issued to a disabled or deleted account.
+
 ## DNS
 
 Add A-record `brain.inite.ai → <droplet IP>`. Traefik picks up the

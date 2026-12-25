@@ -75,6 +75,8 @@ describe('Triad token contract — brain verifier', () => {
   function verifier(env: Record<string, string> = {}): JwksService {
     const config = new StubConfig({
       AUTH_SERVICE_JWKS_URL: jwksUrl,
+      // The stub answers 404 there: an auth-service with no revocation feed.
+      AUTH_SERVICE_URL: new URL(jwksUrl).origin,
       AUTH_SERVICE_ISSUER: ISSUER,
       AUTH_SERVICE_AUDIENCE: 'brain',
       BRAIN_PUBLIC_URL: BRAIN_URL,

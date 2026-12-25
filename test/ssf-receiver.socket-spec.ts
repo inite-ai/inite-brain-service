@@ -161,4 +161,39 @@ describe('RevocationCacheService', () => {
     await cache.deny('sub-2', 60_000);
     expect(await cache.isDenied('sub-2')).toBe(true);
   });
+
+  it('keeps an entry longer than an hour-long access token', () => {
+    expect(RevocationCacheService.DEFAULT_TTL_MS).toBeGreaterThan(60 * 60_000);
+  });
+
+  it('refuses what was signed before the denial and admits what was signed after', async () => {
+    const cache = new RevocationCacheService();
+    const at = Date.now() - 50 * 60_000;
+    await cache.deny('sub-3', RevocationCacheService.DEFAULT_TTL_MS, { atMs: at });
+    const mark = Math.floor(at / 1000);
+    // Fifty minutes on, an hour-long token signed before the denial is still refused.
+    expect(await cache.isDenied('sub-3', mark - 1)).toBe(true);
+    expect(await cache.isDenied('sub-3', mark)).toBe(false);
+    expect(await cache.isDenied('sub-3', mark + 1)).toBe(false);
+  });
+
+  it('refuses a credential with no issue time for the undated window only', async () => {
+    const cache = new RevocationCacheService();
+    await cache.deny('sub-4', RevocationCacheService.DEFAULT_TTL_MS, {
+      atMs: Date.now() - RevocationCacheService.UNDATED_WINDOW_MS + 5_000,
+    });
+    await cache.deny('sub-5', RevocationCacheService.DEFAULT_TTL_MS, {
+      atMs: Date.now() - RevocationCacheService.UNDATED_WINDOW_MS - 5_000,
+    });
+    expect(await cache.isDenied('sub-4')).toBe(true);
+    expect(await cache.isDenied('sub-5')).toBe(false);
+  });
+
+  it('a later denial of the same subject moves the moment forward', async () => {
+    const cache = new RevocationCacheService();
+    const now = Date.now();
+    await cache.deny('sub-6', 60_000, { atMs: now - 600_000 });
+    await cache.deny('sub-6', 60_000, { atMs: now - 60_000 });
+    expect(await cache.isDenied('sub-6', Math.floor(now / 1000) - 300)).toBe(true);
+  });
 });

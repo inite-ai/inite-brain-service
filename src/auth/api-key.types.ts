@@ -99,6 +99,12 @@ export interface ApiKeyRecord {
    * tool removed) — foreign-location grants fail closed this way.
    */
   mcpGrantedActions?: string[];
+  /**
+   * When the credential was signed, in seconds: a JWT's `iat`. Absent for
+   * keys. The revocation deny-list refuses what was signed before a
+   * subject's revocation and admits what was signed after it.
+   */
+  issuedAt?: number;
   /** Optional human label. */
   name?: string;
   /**
