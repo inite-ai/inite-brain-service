@@ -65,6 +65,18 @@ jobs:
           pnpm skills:pack
           ls -l brain-landing/public/skills.tar.gz brain-landing/public/install.sh
 
+      # The image installs shared @inite packages from GitHub Packages
+      # (brain-landing/.npmrc). Without the token the build would fail deep
+      # inside `pnpm install`; say which secret is missing instead.
+      - name: Registry token is set
+        env:
+          INITE_PACKAGES_TOKEN: ${{ secrets.INITE_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$INITE_PACKAGES_TOKEN" ]; then
+            echo "::error::The secret INITE_PACKAGES_TOKEN is not set (a token with read:packages for the inite-ai organisation). brain-landing cannot install its @inite-ai packages without it."
+            exit 1
+          fi
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
@@ -87,6 +99,24 @@ jobs:
           platforms: linux/amd64
           build-args: |
             NEXT_PUBLIC_BRAIN_API_URL=https://${{ env.DOMAIN }}
+          # A build secret: mounted for the install steps, in no layer.
+          secrets: |
+            "npmrc=//npm.pkg.github.com/:_authToken=${{ secrets.INITE_PACKAGES_TOKEN }}"
+
+      # The token must not have reached the image: no .npmrc in the home
+      # directories, and the one in /app names the registry only.
+      - name: Image carries no registry token
+        env:
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:${{ github.sha }}
+        run: |
+          docker pull -q "$IMAGE"
+          docker run --rm --user 0 --entrypoint sh "$IMAGE" -c '
+            for f in /root/.npmrc /home/*/.npmrc /app/.npmrc; do
+              [ -f "$f" ] || continue
+              if grep -q "_authToken\|_auth=\|_password" "$f"; then echo "token found in $f"; exit 1; fi
+            done
+            [ ! -e /root/.npmrc ] || { echo "/root/.npmrc is in the image"; exit 1; }
+            echo "no registry token in the image"'
 
       - name: Build info
         run: |

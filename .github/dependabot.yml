@@ -1,4 +1,12 @@
 version: 2
+# brain-landing installs shared @inite packages from GitHub Packages
+# (brain-landing/.npmrc). Dependabot reads them with the Dependabot secret
+# INITE_PACKAGES_TOKEN (read:packages); Actions secrets are not visible to it.
+registries:
+  inite-packages:
+    type: npm-registry
+    url: https://npm.pkg.github.com
+    token: ${{ secrets.INITE_PACKAGES_TOKEN }}
 updates:
   # Backend service
   - package-ecosystem: npm
@@ -22,6 +30,7 @@ updates:
   # Marketing landing + docs + admin UI
   - package-ecosystem: npm
     directory: /brain-landing
+    registries: [inite-packages]
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
