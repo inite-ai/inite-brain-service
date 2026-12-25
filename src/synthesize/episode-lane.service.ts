@@ -167,6 +167,8 @@ export class EpisodeLaneService {
     /** Scope key of the asking end-user; omitted → tenant-global only. */
     userId?: string | undefined;
     /** Quotes per prompt (profile.quotesPerPrompt). */
+    /** The question's point in time: no turn after it. */
+    asOf?: Date | undefined;
     limit: number;
   }): Promise<string[]> {
     try {
@@ -176,6 +178,7 @@ export class EpisodeLaneService {
         limit: opts.limit,
         includePii: opts.callerScopes.includes('brain:read_pii'),
         ...(opts.userId !== undefined ? { userId: opts.userId } : {}),
+        ...(opts.asOf ? { asOf: opts.asOf } : {}),
       });
       // JS re-check of the PII + user gates through the ONE shared
       // predicate the answer cache also runs on every cached serve (the
@@ -221,6 +224,8 @@ export class EpisodeLaneService {
     /** Scope key of the asking end-user; omitted → tenant-global only. */
     userId?: string | undefined;
     /** Quotes per prompt (profile.assistantLaneTopK). */
+    /** The question's point in time: no turn after it. */
+    asOf?: Date | undefined;
     limit: number;
     /** Speaker suffix identifying the role (profile.assistantLaneMatch). */
     match: string;
@@ -232,6 +237,7 @@ export class EpisodeLaneService {
         limit: opts.limit,
         includePii: opts.callerScopes.includes('brain:read_pii'),
         ...(opts.userId !== undefined ? { userId: opts.userId } : {}),
+        ...(opts.asOf ? { asOf: opts.asOf } : {}),
         speakerSuffix: opts.match,
       });
       const caller: EvidenceCaller = { callerScopes: opts.callerScopes, userId: opts.userId };
