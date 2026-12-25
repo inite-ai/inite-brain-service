@@ -41,9 +41,7 @@ describe('the generated compose can run N replicas', () => {
     // deploy.replicas is honoured by compose v2 and ignored by v1; the
     // flag is honoured by both. The box runs `docker-compose`, so both.
     expect(HEREDOC).toMatch(/deploy:\s*\n\s*replicas: \$\{BRAIN_REPLICAS:-1\}/);
-    expect(DEPLOY).toMatch(
-      /up -d --remove-orphans --scale "\$\{PROJECT_NAME\}=\$\{BRAIN_REPLICAS\}"/,
-    );
+    expect(DEPLOY).toMatch(/up -d --no-deps --scale "\$SERVICE=\$DESIRED_REPLICAS" "\$SERVICE"/);
   });
 
   it('publishes no host port — Traefik reaches it over the network', () => {
@@ -74,7 +72,9 @@ describe('the edge routes on readiness', () => {
   it('routes /ready through the domain on BOTH routers', () => {
     // Without the router rule the healthcheck 404s and Traefik takes
     // every replica out of rotation — the failure mode is total.
-    const rules = [...HEREDOC.matchAll(/routers\.\$\{PROJECT_NAME\}(-http)?\.rule=([^\n]+)/g)];
+    const rules = [
+      ...HEREDOC.matchAll(/routers\.\$\{PROJECT_NAME\}(-http)?-\\\$\{SWAP_ID:-0\}\.rule=([^\n]+)/g),
+    ];
     expect(rules).toHaveLength(2);
     for (const rule of rules) {
       expect(rule[2]).toContain('PathPrefix(\\`/ready\\`)');
@@ -83,7 +83,9 @@ describe('the edge routes on readiness', () => {
 
   it('keeps the container healthcheck on liveness', () => {
     // Docker restarts on this one: recycling a container because its
-    // embedder is still warming is a restart loop, not a repair.
+    // embedder is still warming is a restart loop, not a repair. The api
+    // asks /ready only until it answered once (the moment a deploy hands
+    // it the traffic), and /health from then on; see the rollout suite.
     expect(HEREDOC).toMatch(/healthcheck:\s*\n\s*test:.*\/health/);
   });
 });
@@ -101,7 +103,10 @@ describe('post-deploy checks count replicas instead of assuming one', () => {
     // The rollback verification is the third caller; it is the one that
     // used to accept a single ready container as a verified rollback.
     expect([...DEPLOY.matchAll(/await_all_replicas/g)].length).toBeGreaterThanOrEqual(4);
-    expect(DEPLOY).toMatch(/--index="\$1"/);
+    // The n-th container of the service by id: a swapped api container is
+    // not compose's number 1, so `exec --index` would miss it.
+    expect(DEPLOY).toMatch(/cid="\$\(nth_container "\$\{3:-\$SERVICE\}" "\$1"\)"/);
+    expect(DEPLOY).not.toMatch(/--index=/);
   });
 
   it('asserts the running replicas are this run’s image', () => {
@@ -195,11 +200,75 @@ describe('production runs the API / worker split', () => {
   });
 
   it('scales, gates and rolls back the workers with the HTTP replicas', () => {
-    expect(DEPLOY).toMatch(/--scale "\$\{PROJECT_NAME\}-worker=\$\{BRAIN_WORKER_REPLICAS\}"/);
+    expect(DEPLOY).toMatch(
+      /--scale "\$WORKER_SERVICE=\$\{DESIRED_WORKERS:-0\}" "\$WORKER_SERVICE"/,
+    );
     expect(DEPLOY).toMatch(/--scale "\$\{PROJECT_NAME\}-worker=\$\{DESIRED_WORKERS:-0\}"/);
     expect(DEPLOY).toMatch(/running_workers/);
     // The readiness gate and the image identity check cover workers.
     expect(DEPLOY).toMatch(/probe_replica "\$\{i#w\}" "\$path" "\$WORKER_SERVICE"/);
     expect(DEPLOY).toMatch(/\[err\] worker \$cid does not run \$want/);
+  });
+});
+
+/**
+ * The rollout replaces the api beside the old container (inite-shared's
+ * gapless swap) and never doubles the worker. Each property is one a
+ * later edit silently undoes: a router name without the deploy's id makes
+ * two containers define one router (Traefik drops it), a whole-stack `up`
+ * recreates the swapped container in place, a worker started before the
+ * old one stopped runs every cron twice.
+ */
+describe('the rollout swaps the api side by side and restarts the worker', () => {
+  const ROLLOUT = (() => {
+    const start = DEPLOY.indexOf('          rollout() {');
+    const end = DEPLOY.indexOf('\n          }\n', start);
+    expect(start).toBeGreaterThan(-1);
+    return DEPLOY.slice(start, end);
+  })();
+
+  it('names every router and service after the deploy, with a priority that grows', () => {
+    const labels = HEREDOC.split('\n').filter((l) =>
+      /"traefik\.http\.(routers|services)\./.test(l),
+    );
+    expect(labels.length).toBeGreaterThanOrEqual(14);
+    for (const l of labels) {
+      expect(l).toMatch(
+        /traefik\.http\.(routers|services)\.\$\{PROJECT_NAME\}(-http)?-\\\$\{SWAP_ID:-0\}\./,
+      );
+    }
+    const priorities = labels.filter((l) => l.includes('.priority='));
+    expect(priorities).toHaveLength(2);
+    for (const l of priorities) expect(l).toContain('.priority=1\\${SWAP_ID:-000000000}"');
+  });
+
+  it('gates the api container on /ready once, and keeps liveness for the others', () => {
+    expect(HEREDOC).toMatch(
+      /test -f \/tmp\/\.ready-once && exec wget -qO- http:\/\/localhost:\$\{PORT\}\/health; wget -qO- http:\/\/localhost:\$\{PORT\}\/ready && touch \/tmp\/\.ready-once/,
+    );
+    expect(
+      HEREDOC.match(/test: \["CMD", "wget", "-qO-", "http:\/\/localhost:\$\{PORT\}\/health"\]/g),
+    ).toHaveLength(2);
+  });
+
+  it('swaps one replica through the shared script and never runs a whole-stack up', () => {
+    expect(
+      DEPLOY.match(/uses: inite-ai\/inite-shared\/\.github\/actions\/gapless-swap@/g),
+    ).toHaveLength(2);
+    expect(ROLLOUT).toMatch(/bash "\$GAPLESS_SWAP" --service "\$SERVICE" --name "\$API_NAME"/);
+    expect(ROLLOUT).toContain('--probe-url "https://${PUBLIC_HOST}/ready"');
+    for (const up of ROLLOUT.split('\n').filter((l) => /docker-compose up /.test(l))) {
+      expect(up).toContain('--no-deps');
+    }
+    expect(ROLLOUT).not.toContain('--remove-orphans');
+  });
+
+  it('stops the old worker before it starts the new one', () => {
+    const stop = ROLLOUT.indexOf('docker-compose stop "$WORKER_SERVICE"');
+    const start = ROLLOUT.indexOf('docker-compose up -d --no-deps --scale "$WORKER_SERVICE=');
+    const swap = ROLLOUT.indexOf('"$GAPLESS_SWAP"');
+    expect(swap).toBeGreaterThan(-1);
+    expect(stop).toBeGreaterThan(swap);
+    expect(start).toBeGreaterThan(stop);
   });
 });
