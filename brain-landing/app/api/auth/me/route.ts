@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withSession } from '@/lib/server-auth'
+import { callerOf } from '@/lib/access'
+import { sectionsFor } from '@/lib/access-policy'
 import { demoEnabled } from '@/lib/demo-tenant'
 
 /**
@@ -15,6 +17,9 @@ import { demoEnabled } from '@/lib/demo-tenant'
  * `{ isAuthenticated: true, isAdmin: <bool> }`. Always 200 (never 401)
  * so the hook can branch cleanly. `demo` marks a demo persona's session;
  * `demoEnabled` says whether the «Try the demo» button may show.
+ * `sections` is what the access policy opens to this session (lib/access.ts):
+ * the two shells draw their menus from it, so a link is shown exactly when
+ * the server would serve its page.
  *
  * Through `withSession`, not the bare getter: this route is the first
  * thing an open tab calls once the access token has expired, so it is
@@ -25,7 +30,7 @@ import { demoEnabled } from '@/lib/demo-tenant'
 export const GET = withSession(async (session) => {
   if (!session) {
     return NextResponse.json(
-      { isAuthenticated: false, isAdmin: false, demo: false, demoEnabled: demoEnabled() },
+      { isAuthenticated: false, isAdmin: false, demo: false, demoEnabled: demoEnabled(), sections: [] },
       { status: 200 },
     )
   }
@@ -36,5 +41,6 @@ export const GET = withSession(async (session) => {
     isAdmin: session.isAdmin,
     demo: session.demo,
     demoEnabled: demoEnabled(),
+    sections: sectionsFor(callerOf(session)),
   })
 })

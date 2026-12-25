@@ -21,7 +21,7 @@ import {
   X,
 } from 'lucide-react'
 import { Header } from '../../../components/Header'
-import { ShellNav, type ShellGroup } from '../../../components/ShellNav'
+import { ShellNav, openGroups, type ShellGroup } from '../../../components/ShellNav'
 import { ProxyBaseProvider } from '../../../components/playground/usePlaygroundCall'
 import { useAuth } from '../../../hooks/useAuth'
 import { getMessages, normalizeLang } from '../../../lib/i18n'
@@ -40,6 +40,7 @@ interface Props {
 const GROUPS: ShellGroup[] = [
   {
     label: 'Explore',
+    section: 'memory',
     items: [
       { slug: 'search', title: 'Search & Ask', icon: Search },
       { slug: 'entities', title: 'Entities', icon: Boxes },
@@ -53,9 +54,9 @@ const GROUPS: ShellGroup[] = [
   {
     label: 'Develop',
     items: [
-      { slug: 'playground', title: 'Playground', icon: FlaskConical },
-      { slug: 'keys', title: 'Keys & integrations', icon: KeyRound },
-      { slug: 'usage', title: 'Usage', icon: BarChart3 },
+      { slug: 'playground', title: 'Playground', icon: FlaskConical, section: 'playground' },
+      { slug: 'keys', title: 'Keys & integrations', icon: KeyRound, section: 'keys' },
+      { slug: 'usage', title: 'Usage', icon: BarChart3, section: 'usage' },
     ],
   },
 ]
@@ -108,14 +109,18 @@ export default function AppLayout({ children }: Props) {
   }
 
   const closeNav = () => setMobileNavOpen(false)
-  const groups: ShellGroup[] = auth.demo
+  // The menu draws what the access policy opens to this session: a demo
+  // persona the demo workspace, a workspace role its own sections.
+  const all: ShellGroup[] = auth.demo
     ? [
         {
           label: getMessages(lang).demo.workspace.org,
+          section: 'demo',
           items: [{ slug: 'demo', title: getMessages(lang).demo.workspace.nav, icon: Network }],
         },
       ]
     : GROUPS
+  const groups = auth.loading ? all : openGroups(all, auth.sections)
 
   return (
     <div className="min-h-screen bg-[var(--bg)]">
