@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.24.3](https://github.com/inite-ai/inite-brain-service/compare/v2.24.2...v2.24.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **admin:** platform-wide admin routes take the operator, and a tenant can be suspended ([a66a33e](https://github.com/inite-ai/inite-brain-service/commit/a66a33e3e415418ceb9bbb41ba903b7ebddf8620))
+* **admin:** platform-wide admin routes take the operator, and reach-widening settings are deploy-only ([3dbfec6](https://github.com/inite-ai/inite-brain-service/commit/3dbfec6013507e00f9252cab0d2b8760b334048b))
+* **admin:** settings that decide reach, disk access and trust are deploy-only ([2c2c32b](https://github.com/inite-ai/inite-brain-service/commit/2c2c32b5dc77dd6e61b6a59b14a7e1ecfad15220))
+* **auth:** a demo session is never an admin, a credential or a key holder ([#1130](https://github.com/inite-ai/inite-brain-service/issues/1130)) ([572338e](https://github.com/inite-ai/inite-brain-service/commit/572338ef59cd656373042edfa4f5c5984788fbd0))
+* **auth:** a person token without an organisation is not a tenant ([#1131](https://github.com/inite-ai/inite-brain-service/issues/1131)) ([5866ccd](https://github.com/inite-ai/inite-brain-service/commit/5866ccd996691249f781a4263236bec602d0cc17))
+* **auth:** close the gaps left around the operator fence ([24e00d8](https://github.com/inite-ai/inite-brain-service/commit/24e00d83718b720f5915b9f41a0d3cb5729054ea))
+* **auth:** limits follow the caller, and an ended account loses its keys ([#1132](https://github.com/inite-ai/inite-brain-service/issues/1132)) ([5003284](https://github.com/inite-ai/inite-brain-service/commit/5003284931035544d3d8fc991b428efe92461ebe))
+* **deploy:** the api container is replaced beside the old one, and the worker stops before the new one starts ([#1134](https://github.com/inite-ai/inite-brain-service/issues/1134)) ([e59d918](https://github.com/inite-ai/inite-brain-service/commit/e59d91864ef8cc0ae4292b24447e2932d0374b8e))
+
 ## [2.24.2](https://github.com/inite-ai/inite-brain-service/compare/v2.24.1...v2.24.2) (2026-12-21)
 
 
