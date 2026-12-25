@@ -219,7 +219,7 @@ describe('the topology the deploy writes', () => {
 
 describe('the deploy and its rollback cover the model host', () => {
   it('scales, counts, probes and image-checks it with the other services', () => {
-    expect(DEPLOY).toMatch(/--scale "\$\{PROJECT_NAME\}-models=\$\{DESIRED_MODELS\}"/);
+    expect(DEPLOY).toMatch(/--scale "\$MODELS_SERVICE=\$DESIRED_MODELS" "\$MODELS_SERVICE"/);
     expect(ROLLBACK).toMatch(/--scale "\$\{PROJECT_NAME\}-models=\$\{DESIRED_MODELS:-0\}"/);
     expect(DEPLOY).toMatch(
       /\[err\] only \$\{models\}\/\$\{DESIRED_MODELS\} model host\(s\) started/,
@@ -230,23 +230,23 @@ describe('the deploy and its rollback cover the model host', () => {
   });
 
   it('checks the target can host models before bringing it up, on deploy and on rollback', () => {
-    const deployUp = DEPLOY.indexOf('docker-compose up -d --remove-orphans');
+    const deployUp = DEPLOY.indexOf('rollout "${IMAGE_REF}"');
     expect(DEPLOY.lastIndexOf('match_models_topology "${IMAGE_REF}"', deployUp)).toBeGreaterThan(
       -1,
     );
-    const rollbackUp = ROLLBACK.indexOf('docker-compose up -d --remove-orphans');
+    const rollbackUp = ROLLBACK.indexOf('rollout "${TARGET}"');
     expect(ROLLBACK.lastIndexOf('match_models_topology "${TARGET}"', rollbackUp)).toBeGreaterThan(
       -1,
     );
   });
 
   it('stages a change of topology before bringing everything up, on deploy and on rollback', () => {
-    const deployUp = DEPLOY.indexOf('docker-compose up -d --remove-orphans');
+    const deployUp = DEPLOY.indexOf('rollout "${IMAGE_REF}"');
     const deployStage = DEPLOY.lastIndexOf('stage_topology_change\n', deployUp);
     expect(deployStage).toBeGreaterThan(
       DEPLOY.lastIndexOf('match_models_topology "${IMAGE_REF}"', deployUp),
     );
-    const rollbackUp = ROLLBACK.indexOf('docker-compose up -d --remove-orphans');
+    const rollbackUp = ROLLBACK.indexOf('rollout "${TARGET}"');
     const rollbackStage = ROLLBACK.lastIndexOf('stage_topology_change\n', rollbackUp);
     expect(rollbackStage).toBeGreaterThan(
       ROLLBACK.lastIndexOf('match_models_topology "${TARGET}"', rollbackUp),
@@ -276,13 +276,18 @@ describe('the deploy and its rollback cover the model host', () => {
       env,
     });
     // docker-compose stubbed: records every call; `ps -q <models>` answers
-    // a running container only when MODELS_UP=1; every probe succeeds.
+    // a running container when MODELS_UP=1 or once an `up` named the
+    // service, `ps -q` of another service always does; every probe (a
+    // `docker exec` into the container `ps` named) succeeds.
     const stub = (modelsUp: boolean, desired: number) => `
       timeout() { shift; "$@"; }
       docker() { echo running; }
       docker-compose() {
         case "$1" in
-          ps) [ "$3" = "inite-brain-service-models" ] && ${modelsUp ? 'echo m1' : 'true'}; return 0 ;;
+          ps)
+            if [ "$3" != "inite-brain-service-models" ]; then echo c1
+            elif ${modelsUp ? 'true' : 'grep -q "^CALL up .* $3\$" calls.log'}; then echo m1; fi
+            return 0 ;;
           exec) return 0 ;;
           *) echo "CALL $*" >> calls.log ;;
         esac

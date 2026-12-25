@@ -6,7 +6,7 @@ observed — for whoever operates the deploy pipeline.
 Production target: `brain.inite.ai`
 Docker host: `inite-temporal` droplet (SFO), self-hosted GitHub runner `[self-hosted, sfo]`
 Reverse proxy: Traefik global, automatic Let's Encrypt
-Workflow: `.github/workflows/deploy-brain.yml` (manual dispatch)
+Workflow: `.github/workflows/deploy-brain.yml` (on a release; manual dispatch)
 
 ## Stack
 
@@ -127,10 +127,90 @@ verdict on that commit and ships the image digest CI smoke-tested.
 Deploys queue (one concurrency group, never cancelled mid-transaction).
 
 `Run workflow → action=deploy` deploys the dispatched ref by hand —
-CI must have gone green on that commit. The container
-restart is **not zero-downtime** — single replica today; brain in-flight
-requests get aborted on swap. Acceptable for current traffic; revisit
-when caller volume warrants.
+CI must have gone green on that commit.
+
+### What a deploy does to the containers
+
+`deploy-lib.sh`'s `rollout` replaces one service at a time; nothing runs a
+whole-stack `docker-compose up`.
+
+1. **The model host**, if its definition changed, is recreated in place and
+   waited for (as before). While it warms, the api serves without vectors.
+2. **The api** is swapped with no gap (one replica, the production shape):
+   the new container starts beside the old one, with Traefik routers of its
+   own named `…-<SWAP_ID>` at a higher priority. Docker reports it healthy
+   only once `/ready` answered (the healthcheck asks `/ready` until the first
+   200, `/health` from then on); Traefik admits it at that moment and its
+   routers take the traffic. The swap then waits for Traefik's access log to
+   show a request through the new routers and for
+   `https://brain.inite.ai/ready`, renames the containers (the live one is
+   always `inite-brain-service-api`), sends the old one SIGTERM with 30 s for
+   requests in flight, and removes it. If the new container is not healthy
+   in 300 s, or the edge never switches, it is removed: the old one never
+   stopped serving, the job fails, and `finalize` puts the worker and model
+   host back on the previous image.
+3. **The worker** is never doubled: the old one gets SIGTERM and its drain
+   (`docker-compose stop`, 30 s), then the new one starts. Jobs enqueued in
+   between wait in the queue.
+
+The script is `deploy/gapless-swap.sh` (`--help` lists its options). It is
+the family's swap script, the one inite-auth-service deploys with, carried in
+this repository because a public repository cannot use an action from the
+private inite-shared; from `set -euo pipefail` down it is that file byte for
+byte and `test/deploy-replicas-truth.unit-spec.ts` pins its hash. The deploy
+and finalize jobs check out that one file on the host. The compose service is
+`inite-brain-service`, the live name `inite-brain-service-api`, the directory
+`/opt/projects/inite-brain-service`; "When a deploy stops half-way" below has
+the commands. With `BRAIN_REPLICAS` above 1 the swap
+does not apply (it replaces one container) and compose recreates the
+replicas as before. The automatic rollback in `finalize` and
+`action: rollback` go through the same `rollout`; `action: restart` restarts
+the containers in place and has a gap.
+
+Rules this puts on a change:
+
+- Two api versions run side by side for about a minute. Per-tenant
+  migrations are applied on first request under a lease, so the old
+  container meets the new schema: a migration must be one the previous
+  release can work with.
+- A new Traefik router or service label carries the `-${SWAP_ID:-0}` suffix,
+  a router's priority is `1${SWAP_ID:-000000000}`. The landing's catch-all
+  is 100, the host's edge rules 9·10¹⁵.
+- Nothing else may run `docker-compose up` on the api service: without the
+  deploy's `SWAP_ID` compose sees different labels and recreates the
+  container in place.
+- Inside the docker network, `inite-brain-service` (the compose alias) names
+  every api container, also one that is still starting; the landing's BFF
+  uses it. `inite-brain-service-api` names the live one only.
+
+`test/deploy-swap/config.sh` reproduces the rollout under load with the
+family's harness (`devops/gapless-swap/test/repro.sh` in inite-shared, for
+members of the organisation) and this repository's script.
+
+### When a deploy stops half-way
+
+On the host, in `/opt/projects/inite-brain-service`:
+
+```bash
+docker ps -a --filter label=com.docker.compose.service=inite-brain-service \
+  --format '{{.Names}}\t{{.Status}}\t{{.CreatedAt}}'
+```
+
+Running the deploy again is enough in every state: the swap keeps the
+container called `inite-brain-service-api` as the live one (or the newest
+running one if nothing carries the name), removes any other api container and
+swaps afresh. By hand:
+
+- Two running, the new one not yet named
+  (`inite-brain-service-inite-brain-service-N`): Traefik already sends
+  requests to the newer one. Back: `docker rm -f` the newer one. Forward:
+  rename the old one to `inite-brain-service-api-retiring`, the new one to
+  `inite-brain-service-api`, then `docker stop -t 30` and `docker rm` the
+  retiring one.
+- Renamed, the old one (`inite-brain-service-api-retiring-<id>`) still
+  running: `docker stop -t 30` it, then `docker rm` it.
+- Nothing running: `docker start` the newest stopped one; if none is left,
+  `SWAP_ID=$(date +%s) docker-compose up -d --no-deps inite-brain-service`.
 
 ## Where the container's env comes from
 
