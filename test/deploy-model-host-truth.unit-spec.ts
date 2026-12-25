@@ -276,13 +276,18 @@ describe('the deploy and its rollback cover the model host', () => {
       env,
     });
     // docker-compose stubbed: records every call; `ps -q <models>` answers
-    // a running container only when MODELS_UP=1; every probe succeeds.
+    // a running container when MODELS_UP=1 or once an `up` named the
+    // service, `ps -q` of another service always does; every probe (a
+    // `docker exec` into the container `ps` named) succeeds.
     const stub = (modelsUp: boolean, desired: number) => `
       timeout() { shift; "$@"; }
       docker() { echo running; }
       docker-compose() {
         case "$1" in
-          ps) [ "$3" = "inite-brain-service-models" ] && ${modelsUp ? 'echo m1' : 'true'}; return 0 ;;
+          ps)
+            if [ "$3" != "inite-brain-service-models" ]; then echo c1
+            elif ${modelsUp ? 'true' : 'grep -q "^CALL up .* $3\$" calls.log'}; then echo m1; fi
+            return 0 ;;
           exec) return 0 ;;
           *) echo "CALL $*" >> calls.log ;;
         esac
