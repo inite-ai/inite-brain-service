@@ -54,8 +54,10 @@ env:
   DOMAIN: brain.inite.ai
   PORT: 3000
 
-# Least-privilege default token: checkout only. Registry auth uses Docker Hub
-# secrets, not GITHUB_TOKEN; deploy runs on a self-hosted runner via compose.
+# Least-privilege default token: checkout only. The image is this
+# repository's own package (ghcr.io/inite-ai/inite-brain-service), read with
+# the job's own token by the jobs that say `packages: read`; the deploy runs
+# on a self-hosted runner via compose and the host holds no registry login.
 permissions:
   contents: read
 
@@ -102,6 +104,8 @@ jobs:
       contents: read
       # Reading another workflow's run status, and downloading its artifact.
       actions: read
+      # Reading the image's signature from the registry.
+      packages: read
     outputs:
       image: ${{ steps.manifest.outputs.image }}
       digest: ${{ steps.manifest.outputs.digest }}
@@ -130,6 +134,35 @@ jobs:
           EXPECTED_SHA: ${{ github.sha }}
         run: node scripts/ci/read-deploy-manifest.mjs
 
+      # The image about to run must carry the signature CI's publish made
+      # with its own OIDC identity (ci.yml on main, keyless Sigstore —
+      # #855); an image pushed any other way is refused before anything is
+      # pulled. It is checked here, on GitHub's runner, where a registry
+      # login ends with the job: the signature sits beside the image in a
+      # private package, and the host keeps no login to read it with. The
+      # deploy job runs only when this job succeeded, on the digest checked
+      # here. Restart, logs and rollback bring no new image and skip this
+      # job: a rollback target already passed these gates when it first ran.
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Verify the image signature
+        env:
+          IMAGE: ${{ steps.manifest.outputs.image }}
+        run: |
+          set -euo pipefail
+          [ -n "$IMAGE" ] || { echo "[err] no image digest to verify"; exit 1; }
+          cosign verify "$IMAGE" \
+            --certificate-identity-regexp '^https://github\.com/inite-ai/inite-brain-service/\.github/workflows/ci\.yml@refs/heads/main$' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            > /dev/null
+          echo "[deploy] signature verified for $IMAGE"
+
   deploy:
     needs: verify
     # Run the deploy job when:
@@ -142,15 +175,11 @@ jobs:
         (github.event_name == 'workflow_dispatch' && (needs.verify.result == 'success' || github.event.inputs.action == 'restart' || github.event.inputs.action == 'logs' || github.event.inputs.action == 'rollback'))
       )
     runs-on: [self-hosted, sfo]
+    permissions:
+      contents: read
+      packages: read
 
     steps:
-      - name: Login to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        if: github.event.inputs.action != 'logs'
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-
       # deploy/gapless-swap.sh, the one file of the repository this job reads:
       # deploy-lib.sh's rollout calls it through GAPLESS_SWAP. Nothing is
       # built on the host. A ref from before the script has no such file;
@@ -407,26 +436,52 @@ jobs:
           echo "BRAIN_OPERATOR_TENANTS=${OPERATOR_TENANTS}" >> "${PROJECT_DIR}/enablement.env"
           echo "[ok] wrote $(grep -c . "${PROJECT_DIR}/enablement.env") enablement.env lines"
 
-      # The image about to run must carry the signature CI's publish made
-      # with its own OIDC identity (ci.yml on main, keyless Sigstore —
-      # #855); an image pushed any other way is refused before anything is
-      # pulled. Restart, logs and rollback bring no new image: a rollback
-      # target already passed this deploy's gates when it first ran.
-      - name: Install cosign
-        if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
-        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Verify the image signature
-        if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart' && github.event.inputs.action != 'rollback'
+      # The one pull of the run, before the script below touches anything on
+      # the host. A deploy starts the digest the verify job checked; a
+      # rollback starts a digest of the confirmed-good history, the one the
+      # script below will choose by the same two lines. An image already on
+      # the disk is not asked for again. A ghcr.io digest is read with the
+      # job's own token, kept in a Docker config of the step's own and
+      # removed with it (ghcr-pull): the host holds no registry login. A
+      # digest recorded before the image moved is the public one and is read
+      # without a login.
+      - name: Name the image this run starts
+        id: image
+        if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart'
         env:
-          IMAGE: ${{ needs.verify.outputs.image }}
+          IMAGE_FROM_CI: ${{ needs.verify.outputs.image }}
+          ACTION: ${{ github.event.inputs.action }}
+          IMAGE_INPUT: ${{ github.event.inputs.image_digest }}
         run: |
           set -euo pipefail
-          [ -n "$IMAGE" ] || { echo "[err] no image digest to verify"; exit 1; }
-          cosign verify "$IMAGE" \
-            --certificate-identity-regexp '^https://github\.com/inite-ai/inite-brain-service/\.github/workflows/ci\.yml@refs/heads/main$' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            > /dev/null
-          echo "[deploy] signature verified for $IMAGE"
+          REF="${IMAGE_FROM_CI}"
+          case "${ACTION}" in rollback)
+            REF=""
+            cd "/opt/projects/${PROJECT_NAME}"
+            if [ -s .good-image-history ]; then
+              if [ -n "${IMAGE_INPUT}" ]; then
+                # Only a digest of the history; the script refuses any other.
+                if grep -qxF "${IMAGE_INPUT}" .good-image-history; then REF="${IMAGE_INPUT}"; fi
+              else
+                PINNED="$(awk '/^[[:space:]]+image:/ {print $2; exit}' docker-compose.yml 2>/dev/null || true)"
+                REF="$(grep -vxF "${PINNED:-__none__}" .good-image-history | tail -n 1 || true)"
+              fi
+            fi
+            ;;
+          esac
+          if [ -z "$REF" ] || docker image inspect "$REF" >/dev/null 2>&1; then
+            echo "[deploy] nothing to pull (${REF:-no image named})"
+            exit 0
+          fi
+          case "$REF" in
+            ghcr.io/inite-ai/*) echo "pull=${REF}" >> "$GITHUB_OUTPUT" ;;
+            *) echo "[deploy] pulling ${REF} (recorded before the image moved)"; docker pull -q "$REF" ;;
+          esac
+      - name: Pull the image
+        if: steps.image.outputs.pull != ''
+        uses: inite-ai/family-ci/.github/actions/ghcr-pull@2205c8e5859bed6d0daf00bf3e952e617661226b # main, 26.12.2026
+        with:
+          images: ${{ steps.image.outputs.pull }}
 
       - name: Deploy to server
         if: github.event.inputs.action != 'logs'
@@ -1568,8 +1623,9 @@ jobs:
             if [ "$(running_models)" -ge 1 ]; then docker-compose restart "${PROJECT_NAME}-models"; fi
             docker-compose restart "${PROJECT_NAME}" "${PROJECT_NAME}-worker"
           else
-            echo "[deploy] pulling image..."
-            docker-compose pull "${PROJECT_NAME}"
+            # The image came with the step "Pull the image", before this
+            # script ran; nothing here asks a registry.
+            docker image inspect "${IMAGE_REF}" >/dev/null 2>&1 || { echo "[err] ${IMAGE_REF} is not on this host"; exit 1; }
             # A (manual rollback) target from before the model host cannot
             # run PROCESS_ROLE=models: give the models back to the processes.
             match_models_topology "${IMAGE_REF}"
@@ -1717,7 +1773,7 @@ jobs:
           # an image a container uses cannot be removed. Never a host-wide prune:
           # the host is shared, and `docker system prune` deleted the stopped shared
           # postgres on 25.10 and 30.10.2026.
-          docker images "${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service" --format '{{if eq .Tag "<none>"}}{{.ID}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | tail -n +4 | xargs -r docker rmi 2>/dev/null || true
+          docker images "ghcr.io/inite-ai/inite-brain-service" --format '{{if eq .Tag "<none>"}}{{.ID}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | tail -n +4 | xargs -r docker rmi 2>/dev/null || true
 
   # ---------------------------------------------------------------------
   # Post-deploy smoke test of the real surface, off-box and through
@@ -1772,6 +1828,9 @@ jobs:
     if: always() && github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart'
     runs-on: [self-hosted, sfo]
     timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
     steps:
       # deploy/gapless-swap.sh, the one file of the repository this job reads:
       # deploy-lib.sh's rollout calls it through GAPLESS_SWAP. Nothing is
@@ -1860,6 +1919,39 @@ jobs:
       # happened. Nothing was touched, so nothing needs undoing. Only a
       # deploy that actually ran and went wrong, or a smoke test that
       # actually failed, is a reason to move the running image.
+      # The image a rollback returns to ran on this host before and is
+      # normally still on its disk (Cleanup keeps the newest three and never
+      # one a container uses). When it is not, it is pulled here, before the
+      # step below moves anything: a ghcr.io digest with the job's own token
+      # (ghcr-pull), a digest recorded before the image moved without a login.
+      - name: Name the image a rollback returns to
+        id: back
+        if: (needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled' || needs.smoke.result == 'failure') && steps.txn.outputs.ours == '1'
+        run: |
+          set -euo pipefail
+          cd "${PROJECT_DIR:-/opt/projects/${PROJECT_NAME}}"
+          TARGET=""
+          if [ -s .last-good-image ]; then
+            TARGET="$(cat .last-good-image)"
+          elif [ -s .previous-image ]; then
+            TARGET="$(cat .previous-image)"
+          fi
+          if [ -z "$TARGET" ] || docker image inspect "$TARGET" >/dev/null 2>&1; then
+            echo "[rollback] nothing to pull (${TARGET:-no image recorded})"
+            exit 0
+          fi
+          case "$TARGET" in
+            ghcr.io/inite-ai/*) echo "pull=${TARGET}" >> "$GITHUB_OUTPUT" ;;
+            # A failed pull is not this step's to judge: the step below
+            # refuses a target that is not on the disk, and says so.
+            *) echo "[rollback] pulling ${TARGET} (recorded before the image moved)"; docker pull -q "$TARGET" || true ;;
+          esac
+      - name: Pull the rollback image
+        if: steps.back.outputs.pull != ''
+        uses: inite-ai/family-ci/.github/actions/ghcr-pull@2205c8e5859bed6d0daf00bf3e952e617661226b # main, 26.12.2026
+        with:
+          images: ${{ steps.back.outputs.pull }}
+
       - name: Roll back to the previous image
         if: (needs.deploy.result == 'failure' || needs.deploy.result == 'cancelled' || needs.smoke.result == 'failure') && steps.txn.outputs.ours == '1'
         env:
@@ -1904,8 +1996,8 @@ jobs:
           fi
 
           echo "[rollback] $CURRENT -> $TARGET"
+          docker image inspect "${TARGET}" >/dev/null 2>&1 || { echo "[rollback] ${TARGET} is not on this host and could not be pulled"; exit 1; }
           sed -i "s|^\([[:space:]]*image:\).*|\1 ${TARGET}|" docker-compose.yml
-          docker-compose pull "${PROJECT_NAME}"
           # The known-good release may predate the model host: then every
           # process loads its own models again, on the in-process budget.
           match_models_topology "${TARGET}"

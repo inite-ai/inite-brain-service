@@ -48,8 +48,8 @@ deploy:
 
 | Secret                      | Where it goes                                            | Notes                                                                                                                                             |
 | --------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DOCKERHUB_USERNAME`        | docker login                                             | shared with other inite services                                                                                                                  |
-| `DOCKERHUB_TOKEN`           | docker login                                             | —                                                                                                                                                 |
+| `DOCKERHUB_USERNAME`        | `release-image.yml` login                                | the versioned public image of a release only; the deploy reads `ghcr.io/inite-ai/inite-brain-service` with the job's own token                    |
+| `DOCKERHUB_TOKEN`           | `release-image.yml` login                                | —                                                                                                                                                 |
 | `INITE_SHARED_PAT`          | `ci.yml` second checkout                                 | optional — CI workflow only, not read by `deploy-brain.yml`; falls back to `github.token` if same-org                                             |
 | `BRAIN_SURREAL_USER`        | brain SURREALDB_USERNAME                                 | root user for the shared inite-surrealdb                                                                                                          |
 | `BRAIN_SURREAL_PASS`        | brain SURREALDB_PASSWORD                                 | —                                                                                                                                                 |
