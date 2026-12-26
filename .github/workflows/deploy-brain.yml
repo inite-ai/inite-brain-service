@@ -1942,7 +1942,9 @@ jobs:
           fi
           case "$TARGET" in
             ghcr.io/inite-ai/*) echo "pull=${TARGET}" >> "$GITHUB_OUTPUT" ;;
-            *) echo "[rollback] pulling ${TARGET} (recorded before the image moved)"; docker pull -q "$TARGET" ;;
+            # A failed pull is not this step's to judge: the step below
+            # refuses a target that is not on the disk, and says so.
+            *) echo "[rollback] pulling ${TARGET} (recorded before the image moved)"; docker pull -q "$TARGET" || true ;;
           esac
       - name: Pull the rollback image
         if: steps.back.outputs.pull != ''
