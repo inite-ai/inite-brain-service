@@ -72,6 +72,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+      # The image is this repository's package; the deploy reads it.
+      packages: read
 
   # The landing (brain.inite.ai) moves on the same release, not on a push.
   deploy-landing:
@@ -81,3 +83,5 @@ jobs:
     secrets: inherit
     permissions:
       contents: read
+      # The landing's image is built and pushed in that workflow.
+      packages: write

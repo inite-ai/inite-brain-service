@@ -24,11 +24,13 @@ concurrency:
 
 env:
   PROJECT_NAME: inite-brain-landing
+  # This repository's own package. The build job writes it, the host reads it.
+  IMAGE_NAME: ghcr.io/inite-ai/inite-brain-landing
   DOMAIN: brain.inite.ai
   PORT: 3030
 
-# Least-privilege default token: checkout only. Registry auth uses Docker Hub
-# secrets, not GITHUB_TOKEN; deploy runs on a self-hosted runner via compose.
+# Least-privilege default token: checkout only. The registry is read and
+# written with the job's own token, by the two jobs that say `packages:`.
 permissions:
   contents: read
 
@@ -41,6 +43,9 @@ jobs:
     # the host: the layer cache is in the registry (:buildcache) and the only
     # build arg is a public URL. The host only pulls and restarts (deploy).
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
 
     steps:
       - name: Checkout code
@@ -68,29 +73,28 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Login to Docker Hub
+      - name: Login to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: brain-landing
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:${{ github.sha }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:buildcache
-          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:buildcache,mode=max
+          tags: ${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE_NAME }}:buildcache,mode=max
           platforms: linux/amd64
           build-args: |
             NEXT_PUBLIC_BRAIN_API_URL=https://${{ env.DOMAIN }}
 
       - name: Build info
         run: |
-          echo "[ok] Image pushed: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:${{ github.sha }}"
+          echo "[ok] Image pushed: ${{ env.IMAGE_NAME }}:${{ github.sha }}"
 
   deploy:
     needs: build-and-push
@@ -100,14 +104,20 @@ jobs:
         (github.event_name == 'workflow_dispatch' && (needs.build-and-push.result == 'success' || github.event.inputs.action == 'restart' || github.event.inputs.action == 'logs'))
       )
     runs-on: [self-hosted, sfo]
+    permissions:
+      contents: read
+      packages: read
 
     steps:
-      - name: Login to Docker Hub
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
-        if: github.event.inputs.action != 'logs'
+      # The one pull of the deploy, before anything on the host changes: this
+      # commit's image, read with the job's own token, which is kept in a
+      # Docker config of the step's own and removed with it. The host holds
+      # no registry login. A restart brings no new image.
+      - name: Pull this commit's image
+        if: github.event.inputs.action != 'logs' && github.event.inputs.action != 'restart'
+        uses: inite-ai/family-ci/.github/actions/ghcr-pull@2205c8e5859bed6d0daf00bf3e952e617661226b # main, 26.12.2026
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          images: ${{ env.IMAGE_NAME }}:${{ github.sha }}
 
       - name: Logs
         if: github.event.inputs.action == 'logs'
@@ -121,6 +131,15 @@ jobs:
           mkdir -p /opt/projects/${{ env.PROJECT_NAME }}
           cd /opt/projects/${{ env.PROJECT_NAME }}
 
+          # The image is this commit's, pulled by the step above. A restart
+          # brings no new image: it keeps the one the file on disk pins.
+          IMAGE_REF="${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          if [ "${{ github.event.inputs.action }}" = "restart" ] && [ -f docker-compose.yml ]; then
+            PINNED="$(awk '/^[[:space:]]+image:/ {print $2; exit}' docker-compose.yml)"
+            [ -z "$PINNED" ] || IMAGE_REF="$PINNED"
+          fi
+          echo "[deploy] image: ${IMAGE_REF}"
+
           # Landing handles Host(brain.inite.ai) as a catch-all. Backend
           # owns the explicit /v1, /mcp, /health, /metrics prefixes via
           # priority=200 + PathPrefix rules. Traefik picks the longest
@@ -130,7 +149,7 @@ jobs:
           tee docker-compose.yml > /dev/null << EOF
           services:
             ${{ env.PROJECT_NAME }}:
-              image: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing:latest
+              image: ${IMAGE_REF}
               container_name: ${{ env.PROJECT_NAME }}
               restart: unless-stopped
               expose:
@@ -203,8 +222,6 @@ jobs:
             echo "[deploy] restart only"
             docker-compose restart ${{ env.PROJECT_NAME }}
           else
-            echo "[deploy] pulling image..."
-            docker-compose pull ${{ env.PROJECT_NAME }}
             echo "[deploy] up -d (no --remove-orphans: on the shared host it removes every container of a colliding project; this file defines one service)"
             docker-compose up -d
           fi
@@ -259,7 +276,7 @@ jobs:
           # an image a container uses cannot be removed. Never a host-wide prune:
           # the host is shared, and `docker system prune` deleted the stopped shared
           # postgres on 25.10 and 30.10.2026.
-          docker images "${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-landing" --format '{{if eq .Tag "<none>"}}{{.ID}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | tail -n +4 | xargs -r docker rmi 2>/dev/null || true
+          docker images "${{ env.IMAGE_NAME }}" --format '{{if eq .Tag "<none>"}}{{.ID}}{{else}}{{.Repository}}:{{.Tag}}{{end}}' | tail -n +4 | xargs -r docker rmi 2>/dev/null || true
 
   smoke:
     needs: deploy

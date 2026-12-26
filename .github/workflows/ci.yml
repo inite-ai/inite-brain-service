@@ -494,6 +494,9 @@ jobs:
     timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.engine == 'true'
+    env:
+      # The image production runs: this repository's own package.
+      IMAGE_REPO: ghcr.io/inite-ai/inite-brain-service
     permissions:
       contents: read
       # Keyless signing (Sigstore): the job's OIDC token is the identity
@@ -501,6 +504,10 @@ jobs:
       # GitHub's own build attestation is written with it too (#855).
       id-token: write
       attestations: write
+      # The image production runs is pushed to this repository's package
+      # with the job's own token, on main only (the steps below say so; a
+      # pull request's token cannot write a package).
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -520,12 +527,13 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Login to Docker Hub
+      - name: Login to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and publish image (main)
         id: publish
@@ -534,11 +542,11 @@ jobs:
         with:
           context: .
           push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service:${{ github.sha }}
-          cache-from: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service:buildcache
-          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service:buildcache,mode=max
+          # By commit only: the deploy pins the digest, and nothing reads a
+          # moving tag.
+          tags: ${{ env.IMAGE_REPO }}:${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.IMAGE_REPO }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE_REPO }}:buildcache,mode=max
           platforms: linux/amd64
           # What is inside and how it was built travel with the image: an
           # SPDX SBOM and SLSA v1 provenance, attached by BuildKit (#855).
@@ -554,13 +562,13 @@ jobs:
       - name: Sign the published digest
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service@${{ steps.publish.outputs.digest }}
+          IMAGE: ${{ env.IMAGE_REPO }}@${{ steps.publish.outputs.digest }}
         run: cosign sign --yes "$IMAGE"
       - name: Attest build provenance
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: index.docker.io/${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service
+          subject-name: ${{ env.IMAGE_REPO }}
           subject-digest: ${{ steps.publish.outputs.digest }}
           push-to-registry: true
 
@@ -572,7 +580,7 @@ jobs:
       - name: Pull back the published digest
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service@${{ steps.publish.outputs.digest }}
+          IMAGE: ${{ env.IMAGE_REPO }}@${{ steps.publish.outputs.digest }}
         run: |
           set -euo pipefail
           echo "[ci] pulling $IMAGE"
@@ -631,7 +639,6 @@ jobs:
       - name: Record the deploy manifest
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          IMAGE_REPO: ${{ secrets.DOCKERHUB_USERNAME }}/inite-brain-service
           DIGEST: ${{ steps.publish.outputs.digest }}
         run: |
           set -euo pipefail
