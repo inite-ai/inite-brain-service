@@ -228,7 +228,7 @@ describe('the rollout swaps the api side by side and restarts the worker', () =>
     const script = readFileSync(join(ROOT, 'deploy', 'gapless-swap.sh'), 'utf8');
     const body = script.slice(script.indexOf('set -euo pipefail\n'));
     expect(createHash('sha256').update(body).digest('hex')).toBe(
-      '0f08d5a09396dd11126e0800a6454c6aa70cf08d26b0f477b216106abf8f4d6e',
+      'a113166ca7102485bc3cc90e6dff6942432e7dd9a83039dd6c7f44ebc3fefa8f',
     );
   });
 
