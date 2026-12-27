@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.1](https://github.com/inite-ai/inite-brain-service/compare/v2.25.0...v2.25.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **openapi:** the served OpenAPI document lists only public operations ([#1142](https://github.com/inite-ai/inite-brain-service/issues/1142)) ([d610357](https://github.com/inite-ai/inite-brain-service/commit/d6103574298afdfef786c73d553d4b84485c11d1))
+
 ## [2.25.0](https://github.com/inite-ai/inite-brain-service/compare/v2.24.3...v2.25.0) (2026-12-25)
 
 
