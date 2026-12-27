@@ -57,8 +57,9 @@
  * Output: docs/openapi.json (committed artifact, keys sorted so
  * regenerate-and-diff is deterministic), and the served copy,
  * brain-landing/public/openapi.json: the same document without the
- * operations declared `access: 'operator'` — the `/v1/admin/*`
- * administration surface (see buildPublicOpenApiDocument).
+ * operations declared `access: 'operator'` — the administration
+ * surface under `/v1/admin/*`; the registry publishing operations there
+ * are declared `publisher` and stay (see buildPublicOpenApiDocument).
  *
  * Run:
  *   pnpm openapi:build
@@ -733,11 +734,13 @@ interface OperationSpec {
    */
   scope: string | readonly string[];
   /**
-   * Who the route is for. `operator` marks the administration surface
-   * (`/v1/admin/*`): it is in docs/openapi.json and not in the served
-   * document (see buildPublicOpenApiDocument).
+   * Who a `/v1/admin/*` route is for. `operator` marks the administration
+   * surface: it is in docs/openapi.json and not in the served document
+   * (see buildPublicOpenApiDocument). `publisher` marks what a pack
+   * publisher calls with a `registry:publish` key: integrator-facing, and
+   * served.
    */
-  access?: 'operator';
+  access?: 'operator' | 'publisher';
   parameters?: Json[];
   requestBody?: Json;
   responses: Json;
@@ -841,7 +844,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs': {
       post: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'publishRegistryPack',
         tag: 'Registry publishing',
         summary: 'Publish a pack version to the global registry',
@@ -862,7 +865,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/{version}/yank': {
       post: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'yankRegistryPack',
         tag: 'Registry publishing',
         summary: 'Yank a published version',
@@ -884,7 +887,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/{version}/unyank': {
       post: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'unyankRegistryPack',
         tag: 'Registry publishing',
         summary: 'Restore a yanked version',
@@ -928,7 +931,7 @@ function marketplacePaths(): Json {
   return {
     '/v1/admin/registry/packs/{packId}/pricing': {
       put: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'setRegistryPackPricing',
         tag: 'Marketplace',
         summary: 'Price a pack (publisher-owned)',
@@ -951,7 +954,7 @@ function marketplacePaths(): Json {
         },
       }),
       delete: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'clearRegistryPackPricing',
         tag: 'Marketplace',
         summary: 'Make a pack free again (publisher-owned)',
@@ -1004,7 +1007,7 @@ function marketplacePaths(): Json {
     },
     '/v1/admin/registry/publishers/{publisher}': {
       put: operation({
-        access: 'operator',
+        access: 'publisher',
         operationId: 'upsertRegistryPublisherProfile',
         tag: 'Marketplace',
         summary: "Write a publisher's public profile",
@@ -4406,8 +4409,8 @@ function componentsInUse(document: Json): Set<string> {
  *
  * The served copy is what a caller nobody has identified is handed, so it
  * describes what an integration codes against — memory, search, entities,
- * facts, documents, the registry's reads, the source-plane agent protocol —
- * and leaves the administration surface to docs/openapi.json and
+ * facts, documents, the registry's reads and publishing, the source-plane
+ * agent protocol — and leaves the administration surface to docs/openapi.json and
  * docs/api.md in the repository. Which operation is which is declared on
  * the operation (`access` in its OperationSpec), not worked out here.
  *

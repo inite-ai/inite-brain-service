@@ -292,32 +292,61 @@ describe('docs/openapi.json', () => {
 /**
  * The served document (brain-landing/public/openapi.json) is the full one
  * without the administration surface. An operation is left out because it
- * is DECLARED `access: 'operator'` in scripts/build-openapi.ts; the tests
- * below hold the declaration and the paths to each other, so a new
- * `/v1/admin/…` operation cannot reach the served document by being added
- * without the declaration.
+ * is DECLARED `access: 'operator'` in scripts/build-openapi.ts. Every
+ * operation under `/v1/admin/…` declares `operator` or `publisher`, and the
+ * publisher ones are the list below, so a new `/v1/admin/…` operation
+ * cannot reach the served document by being added without a declaration,
+ * nor by being called a publisher's without this list changing.
  */
 describe('brain-landing/public/openapi.json (the served document)', () => {
   const operationOf = (doc: Json, key: string): Json => {
     const [method, path] = key.split(' ') as [string, string];
     return ((doc.paths as Json)[path] as Json)[method] as Json;
   };
-  const expectedServed = PLATFORM_OPERATIONS.filter(([path]) => !isAdminPath(path))
-    .map(([path, method]) => `${method} ${path}`)
+  const accessOf = (doc: Json, key: string): unknown => operationOf(doc, key)[ACCESS_EXTENSION];
+
+  /** What a third-party pack publisher calls with a `registry:publish` key. */
+  const PUBLISHER_OPERATIONS = [
+    'delete /v1/admin/registry/packs/{packId}/pricing',
+    'post /v1/admin/registry/packs',
+    'post /v1/admin/registry/packs/{packId}/{version}/unyank',
+    'post /v1/admin/registry/packs/{packId}/{version}/yank',
+    'put /v1/admin/registry/packs/{packId}/pricing',
+    'put /v1/admin/registry/publishers/{publisher}',
+  ].sort();
+
+  const expectedServed = PLATFORM_OPERATIONS.map(([path, method]) => `${method} ${path}`)
+    .filter((key) => !isAdminPath(key.split(' ')[1]!) || PUBLISHER_OPERATIONS.includes(key))
     .sort();
 
-  it('every administration operation is declared operator, and nothing else is', () => {
+  it('every /v1/admin operation is declared operator or publisher, and nothing else is', () => {
     const all = operationKeys(built);
-    const declared = all.filter((key) => operationOf(built, key)[ACCESS_EXTENSION] === 'operator');
     const underAdmin = all.filter((key) => isAdminPath(key.split(' ')[1]!));
     expect(underAdmin.length).toBeGreaterThan(0);
-    expect(declared).toEqual(underAdmin);
+    expect(all.filter((key) => accessOf(built, key) !== undefined)).toEqual(underAdmin);
+    for (const key of underAdmin) {
+      expect([key, accessOf(built, key)]).toEqual([
+        key,
+        expect.stringMatching(/^(operator|publisher)$/),
+      ]);
+    }
   });
 
-  it('has no operation declared operator and no path of the administration surface', () => {
+  it('the publisher operations are exactly the pinned list, each behind registry:publish', () => {
+    const declared = operationKeys(built).filter((key) => accessOf(built, key) === 'publisher');
+    expect(declared).toEqual(PUBLISHER_OPERATIONS);
+    for (const key of declared) {
+      expect(operationOf(built, key).description).toMatch(/Required scope: `registry:publish`\./);
+    }
+  });
+
+  it('never has an operation declared operator; its only /v1/admin ones are the publisher list', () => {
     const keys = operationKeys(served);
-    expect(keys.filter((key) => ACCESS_EXTENSION in operationOf(served, key))).toEqual([]);
-    expect(Object.keys(served.paths as Json).filter(isAdminPath)).toEqual([]);
+    expect(keys.filter((key) => accessOf(served, key) === 'operator')).toEqual([]);
+    expect(keys.filter((key) => isAdminPath(key.split(' ')[1]!))).toEqual(PUBLISHER_OPERATIONS);
+    const operator = operationKeys(built).filter((key) => accessOf(built, key) === 'operator');
+    expect(operator).toHaveLength(34);
+    expect(operator.filter((key) => keys.includes(key))).toEqual([]);
   });
 
   // What an integration codes against stays: the SDK (@inite/brain-sdk),
@@ -325,7 +354,7 @@ describe('brain-landing/public/openapi.json (the served document)', () => {
   // the schemas of these operations.
   it('still has every other platform operation, unchanged', () => {
     expect(operationKeys(served)).toEqual(expectedServed);
-    expect(expectedServed).toHaveLength(85);
+    expect(expectedServed).toHaveLength(91);
     for (const key of expectedServed) {
       expect(operationOf(served, key)).toEqual(operationOf(built, key));
     }
@@ -341,6 +370,7 @@ describe('brain-landing/public/openapi.json (the served document)', () => {
     'post /v1/keys',
     'put /v1/memory-files',
     'get /v1/registry/packs',
+    'post /v1/admin/registry/packs',
     'post /v1/ingest/document',
     'get /v1/indexer/work',
     'get /v1/episodes',

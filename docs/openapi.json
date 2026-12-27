@@ -12403,7 +12403,7 @@
         "tags": [
           "Registry publishing"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/checkout": {
@@ -12554,7 +12554,7 @@
         "tags": [
           "Marketplace"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       },
       "put": {
         "description": "Marks the pack paid: ensures the billing product exists (entitlement key `domain_pack:<packId>`), mints a fresh immutable price, and stores the priceCode + display price in the instance-local registry meta. Only the company that published the pack may price it. Answers 400 while the billing integration is disabled. Source: src/registry/marketplace-admin.controller.ts.\n\nRequired scope: `registry:publish`.",
@@ -12608,7 +12608,7 @@
         "tags": [
           "Marketplace"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/unfeature": {
@@ -12703,7 +12703,7 @@
         "tags": [
           "Registry publishing"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/{version}/yank": {
@@ -12765,7 +12765,7 @@
         "tags": [
           "Registry publishing"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/publishers/{publisher}": {
@@ -12818,7 +12818,7 @@
         "tags": [
           "Marketplace"
         ],
-        "x-inite-access": "operator"
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/safety/report": {

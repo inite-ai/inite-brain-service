@@ -234,7 +234,8 @@ in that module's `controllers` → request/response shape as a zod contract in
 `src/contracts/<area>/` with a `test/contracts-*.unit-spec.ts` parity guard →
 if integrator-facing, add the path in `scripts/build-openapi.ts` (a
 `/v1/admin/…` operation is declared `access: 'operator'`: it stays in
-`docs/openapi.json` and out of the served `brain-landing/public/openapi.json`)
+`docs/openapi.json` and out of the served `brain-landing/public/openapi.json`;
+one a pack publisher calls is declared `'publisher'` and is served)
 and run `pnpm openapi:build` (`test/openapi-doc.unit-spec.ts` checks both
 documents) →
 document in [docs/api.md](docs/api.md).
