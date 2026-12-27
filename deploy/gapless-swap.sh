@@ -187,7 +187,9 @@ edge_switched() {
   deadline=$(($(date +%s) + EDGE_TIMEOUT))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     fire_probes
-    if docker exec "$TRAEFIK" sh -c "tail -n 5000 '$log' | grep -qF -- '-$SWAP_ID@docker'" 2>/dev/null; then
+    # By bytes, not lines: counting lines back through a log of hundreds of
+    # megabytes took longer than EDGE_TIMEOUT, so the check never got a second look.
+    if docker exec "$TRAEFIK" sh -c "tail -c 8388608 '$log' | grep -qF -- '-$SWAP_ID@docker'" 2>/dev/null; then
       return 0
     fi
     sleep 1
