@@ -7,7 +7,10 @@ surface — the memory core (fact ingest, search, multi-hop, synthesize,
 entity and fact reads), registry, packs, documents, indexer work,
 episodes and evidence — with full request / response schemas.
 Regenerate with `pnpm openapi:build`; this page stays an index, not a
-second spec. Deliberately outside that document: the operator/ops
+second spec. The copy served at `brain.inite.ai/openapi.json` is the same
+document without the `/v1/admin/*` administration operations, which are
+described here and in the repository's copy only (registry publishing,
+behind `registry:publish`, stays in the served copy). Deliberately outside that document: the operator/ops
 surface below, and the MCP transport, which is JSON-RPC over
 Streamable HTTP rather than REST (clients discover it through
 `tools/list`).

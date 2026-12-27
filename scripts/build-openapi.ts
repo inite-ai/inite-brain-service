@@ -55,14 +55,18 @@
  * pinning them would publish a promise the engine never made.
  *
  * Output: docs/openapi.json (committed artifact, keys sorted so
- * regenerate-and-diff is deterministic).
+ * regenerate-and-diff is deterministic), and the served copy,
+ * brain-landing/public/openapi.json: the same document without the
+ * operations declared `access: 'operator'` — the administration
+ * surface under `/v1/admin/*`; the registry publishing operations there
+ * are declared `publisher` and stay (see buildPublicOpenApiDocument).
  *
  * Run:
  *   pnpm openapi:build
  *
  * Drift gate: test/openapi-doc.unit-spec.ts re-builds the document and
- * asserts deep-equality with BOTH committed copies (docs/ and
- * brain-landing/public/ — see OUT_PATHS).
+ * asserts deep-equality with BOTH committed documents (docs/ and
+ * brain-landing/public/ — see FULL_PATH, PUBLIC_PATH).
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -716,6 +720,9 @@ function queryParam(name: string, description: string, schema?: Json): Json {
   };
 }
 
+/** The extension an operation carries its declared audience in. */
+export const ACCESS_EXTENSION = 'x-inite-access';
+
 interface OperationSpec {
   operationId: string;
   tag: string;
@@ -726,6 +733,14 @@ interface OperationSpec {
    * the any-of of @RequireAnyScope (any one of them is enough).
    */
   scope: string | readonly string[];
+  /**
+   * Who a `/v1/admin/*` route is for. `operator` marks the administration
+   * surface: it is in docs/openapi.json and not in the served document
+   * (see buildPublicOpenApiDocument). `publisher` marks what a pack
+   * publisher calls with a `registry:publish` key: integrator-facing, and
+   * served.
+   */
+  access?: 'operator' | 'publisher';
   parameters?: Json[];
   requestBody?: Json;
   responses: Json;
@@ -745,6 +760,7 @@ function operation(spec: OperationSpec): Json {
     ...(spec.parameters ? { parameters: spec.parameters } : {}),
     ...(spec.requestBody ? { requestBody: spec.requestBody } : {}),
     responses: spec.responses,
+    ...(spec.access ? { [ACCESS_EXTENSION]: spec.access } : {}),
   };
 }
 
@@ -828,6 +844,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs': {
       post: operation({
+        access: 'publisher',
         operationId: 'publishRegistryPack',
         tag: 'Registry publishing',
         summary: 'Publish a pack version to the global registry',
@@ -848,6 +865,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/{version}/yank': {
       post: operation({
+        access: 'publisher',
         operationId: 'yankRegistryPack',
         tag: 'Registry publishing',
         summary: 'Yank a published version',
@@ -869,6 +887,7 @@ function registryPaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/{version}/unyank': {
       post: operation({
+        access: 'publisher',
         operationId: 'unyankRegistryPack',
         tag: 'Registry publishing',
         summary: 'Restore a yanked version',
@@ -912,6 +931,7 @@ function marketplacePaths(): Json {
   return {
     '/v1/admin/registry/packs/{packId}/pricing': {
       put: operation({
+        access: 'publisher',
         operationId: 'setRegistryPackPricing',
         tag: 'Marketplace',
         summary: 'Price a pack (publisher-owned)',
@@ -934,6 +954,7 @@ function marketplacePaths(): Json {
         },
       }),
       delete: operation({
+        access: 'publisher',
         operationId: 'clearRegistryPackPricing',
         tag: 'Marketplace',
         summary: 'Make a pack free again (publisher-owned)',
@@ -951,6 +972,7 @@ function marketplacePaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/feature': {
       post: operation({
+        access: 'operator',
         operationId: 'featureRegistryPack',
         tag: 'Marketplace',
         summary: 'Feature a pack (hosting-operator curation)',
@@ -969,6 +991,7 @@ function marketplacePaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/unfeature': {
       post: operation({
+        access: 'operator',
         operationId: 'unfeatureRegistryPack',
         tag: 'Marketplace',
         summary: 'Remove a pack from the featured section',
@@ -984,6 +1007,7 @@ function marketplacePaths(): Json {
     },
     '/v1/admin/registry/publishers/{publisher}': {
       put: operation({
+        access: 'publisher',
         operationId: 'upsertRegistryPublisherProfile',
         tag: 'Marketplace',
         summary: "Write a publisher's public profile",
@@ -1005,6 +1029,7 @@ function marketplacePaths(): Json {
     },
     '/v1/admin/registry/packs/{packId}/checkout': {
       post: operation({
+        access: 'operator',
         operationId: 'createRegistryPackCheckout',
         tag: 'Marketplace',
         summary: 'Start a hosted checkout for a paid pack',
@@ -1038,6 +1063,7 @@ function packsAdminPaths(): Json {
   return {
     '/v1/admin/packs': {
       get: operation({
+        access: 'operator',
         operationId: 'listDomainPacks',
         tag: 'Domain Packs',
         summary: 'List available + installed packs for this tenant',
@@ -1051,6 +1077,7 @@ function packsAdminPaths(): Json {
         },
       }),
       post: operation({
+        access: 'operator',
         operationId: 'installDomainPack',
         tag: 'Domain Packs',
         summary: 'Install a pack manifest into this tenant',
@@ -1068,6 +1095,7 @@ function packsAdminPaths(): Json {
     },
     '/v1/admin/packs/from-registry': {
       post: operation({
+        access: 'operator',
         operationId: 'installDomainPackFromRegistry',
         tag: 'Domain Packs',
         summary: 'Install a pack from the global registry',
@@ -1098,6 +1126,7 @@ function packsAdminPaths(): Json {
     },
     '/v1/admin/packs/{packId}': {
       delete: operation({
+        access: 'operator',
         operationId: 'uninstallDomainPack',
         tag: 'Domain Packs',
         summary: 'Uninstall a pack from this tenant',
@@ -1113,6 +1142,7 @@ function packsAdminPaths(): Json {
     },
     '/v1/admin/packs/{packId}/eval': {
       post: operation({
+        access: 'operator',
         operationId: 'evalDomainPack',
         tag: 'Domain Packs',
         summary: "Run a pack's eval fixtures against the live extractor",
@@ -1706,6 +1736,7 @@ function sourcePlanePaths(): Json {
   return {
     '/v1/admin/source-connections': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceConnections',
         tag: 'Source Plane',
         summary: 'List this tenant’s source connections',
@@ -1723,6 +1754,7 @@ function sourcePlanePaths(): Json {
         },
       }),
       post: operation({
+        access: 'operator',
         operationId: 'createSourceConnection',
         tag: 'Source Plane',
         summary: 'Connect a pack’s declared source',
@@ -1749,6 +1781,7 @@ function sourcePlanePaths(): Json {
     },
     '/v1/admin/source-connections/catalog': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceCatalog',
         tag: 'Source Plane',
         summary: 'What this tenant can connect here',
@@ -1774,6 +1807,7 @@ function sourcePlanePaths(): Json {
     },
     '/v1/admin/source-connections/{id}': {
       get: operation({
+        access: 'operator',
         operationId: 'getSourceConnection',
         tag: 'Source Plane',
         summary: 'One source connection',
@@ -1788,6 +1822,7 @@ function sourcePlanePaths(): Json {
         },
       }),
       patch: operation({
+        access: 'operator',
         operationId: 'updateSourceConnection',
         tag: 'Source Plane',
         summary: 'Change a connection’s label, config, credential, schedule, policies or status',
@@ -1807,6 +1842,7 @@ function sourcePlanePaths(): Json {
         },
       }),
       delete: operation({
+        access: 'operator',
         operationId: 'deleteSourceConnection',
         tag: 'Source Plane',
         summary: 'Disconnect a source',
@@ -1835,6 +1871,7 @@ function sourcePlanePaths(): Json {
     },
     '/v1/admin/source-connections/{id}/items': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceItems',
         tag: 'Source Plane',
         summary: 'The connection’s catalogue',
@@ -1865,6 +1902,7 @@ function sourcePlanePaths(): Json {
     },
     '/v1/admin/source-connections/{id}/sync': {
       post: operation({
+        access: 'operator',
         operationId: 'syncSourceConnection',
         tag: 'Source Plane',
         summary: 'Sync now',
@@ -1930,6 +1968,7 @@ function recordsPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/preview': {
       post: operation({
+        access: 'operator',
         operationId: 'previewSourceRecords',
         tag: 'Source Plane',
         summary: 'Preview a records connector before connecting',
@@ -1950,6 +1989,7 @@ function recordsPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/assist': {
       post: operation({
+        access: 'operator',
         operationId: 'assistSourceMapping',
         tag: 'Source Plane',
         summary: 'Propose a rest_records config from an OpenAPI document or sample answers',
@@ -1975,6 +2015,7 @@ function recordsPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/webhook': {
       post: operation({
+        access: 'operator',
         operationId: 'setupSourceWebhook',
         tag: 'Source Plane',
         summary: 'Switch a connection’s inbound webhook on',
@@ -1999,6 +2040,7 @@ function recordsPaths(idParam: Json): Json {
         },
       }),
       delete: operation({
+        access: 'operator',
         operationId: 'disableSourceWebhook',
         tag: 'Source Plane',
         summary: 'Switch a connection’s inbound webhook off',
@@ -2062,6 +2104,7 @@ function oauthPaths(): Json {
   return {
     '/v1/admin/source-connections/oauth/start': {
       post: operation({
+        access: 'operator',
         operationId: 'startSourceOAuth',
         tag: 'Source Plane',
         summary: 'Begin connecting an account',
@@ -2084,6 +2127,7 @@ function oauthPaths(): Json {
     },
     '/v1/admin/source-connections/oauth/mcp/start': {
       post: operation({
+        access: 'operator',
         operationId: 'startSourceMcpOAuth',
         tag: 'Source Plane',
         summary: 'Sign in at an MCP server (discovered authorization server)',
@@ -2110,6 +2154,7 @@ function oauthPaths(): Json {
     },
     '/v1/admin/source-connections/oauth/grants': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceOAuthGrants',
         tag: 'Source Plane',
         summary: 'The accounts connected, and the providers this deployment can connect',
@@ -2128,6 +2173,7 @@ function oauthPaths(): Json {
     },
     '/v1/admin/source-connections/oauth/grants/{id}': {
       delete: operation({
+        access: 'operator',
         operationId: 'revokeSourceOAuthGrant',
         tag: 'Source Plane',
         summary: 'Disconnect an account',
@@ -2183,6 +2229,7 @@ function inspectPaths(idParam: Json): Json {
   return {
     '/v1/admin/source-connections/agents': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceAgents',
         tag: 'Source Plane',
         summary: 'The local agents this tenant has heard from',
@@ -2201,6 +2248,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/browse': {
       get: operation({
+        access: 'operator',
         operationId: 'browseSourceFolders',
         tag: 'Source Plane',
         summary: 'One level of the brain host’s disk, inside SOURCE_FS_ROOTS',
@@ -2224,6 +2272,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/stats': {
       get: operation({
+        access: 'operator',
         operationId: 'getSourceConnectionStats',
         tag: 'Source Plane',
         summary: 'What the connection produced',
@@ -2245,6 +2294,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/runs': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourceConnectionRuns',
         tag: 'Source Plane',
         summary: 'The connection’s runs',
@@ -2269,6 +2319,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/principals': {
       get: operation({
+        access: 'operator',
         operationId: 'listSourcePrincipals',
         tag: 'Source Plane',
         summary: 'The ACL the connection mirrors',
@@ -2293,6 +2344,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/principals/link': {
       post: operation({
+        access: 'operator',
         operationId: 'linkSourcePrincipal',
         tag: 'Source Plane',
         summary: 'Say who an external account is',
@@ -2316,6 +2368,7 @@ function inspectPaths(idParam: Json): Json {
     },
     '/v1/admin/source-connections/{id}/items/{itemId}': {
       get: operation({
+        access: 'operator',
         operationId: 'inspectSourceItem',
         tag: 'Source Plane',
         summary: 'One catalogue row, followed to its facts',
@@ -3355,6 +3408,7 @@ function affectPaths(): Json {
     },
     '/v1/admin/safety/report': {
       get: operation({
+        access: 'operator',
         operationId: 'safetyReport',
         tag: 'Users',
         summary: 'Safety protocol counts, without identifiers',
@@ -3726,6 +3780,7 @@ function indexerOperatorPaths(): Json {
   return {
     '/v1/admin/indexers': {
       get: operation({
+        access: 'operator',
         operationId: 'listIndexerOperatorView',
         tag: 'Indexer operations',
         summary: "List the tenant's installed indexers and their run health",
@@ -3759,6 +3814,7 @@ function indexerOperatorPaths(): Json {
     },
     '/v1/admin/indexers/{packId}/runs': {
       get: operation({
+        access: 'operator',
         operationId: 'listIndexerRuns',
         tag: 'Indexer operations',
         summary: 'Recent runs of one indexer',
@@ -4310,8 +4366,97 @@ export function buildOpenApiDocument(): Json {
   return sortKeysDeep(document) as Json;
 }
 
+const HTTP_METHODS = ['get', 'put', 'post', 'delete', 'patch', 'options', 'head', 'trace'];
+
+const isJson = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function collectRefs(value: unknown, found: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) collectRefs(entry, found);
+    return;
+  }
+  if (!isJson(value)) return;
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === '$ref' && typeof entry === 'string') found.add(entry);
+    else collectRefs(entry, found);
+  }
+}
+
+/** The components the document refers to outside `components`, and theirs in turn. */
+function componentsInUse(document: Json): Set<string> {
+  const components = (document.components ?? {}) as Json;
+  const roots = new Set<string>();
+  collectRefs({ ...document, components: undefined }, roots);
+  const kept = new Set<string>();
+  const queue = [...roots];
+  for (let ref = queue.pop(); ref !== undefined; ref = queue.pop()) {
+    if (kept.has(ref)) continue;
+    const [, , section, name] = ref.split('/');
+    const target = (components[section ?? ''] as Json | undefined)?.[name ?? ''];
+    if (target === undefined) continue;
+    kept.add(ref);
+    const inner = new Set<string>();
+    collectRefs(target, inner);
+    queue.push(...inner);
+  }
+  return kept;
+}
+
 /**
- * Where the document is written.
+ * The document that is SERVED (brain.inite.ai/openapi.json): the full
+ * document without the operations declared `access: 'operator'`.
+ *
+ * The served copy is what a caller nobody has identified is handed, so it
+ * describes what an integration codes against — memory, search, entities,
+ * facts, documents, the registry's reads and publishing, the source-plane
+ * agent protocol — and leaves the administration surface to docs/openapi.json and
+ * docs/api.md in the repository. Which operation is which is declared on
+ * the operation (`access` in its OperationSpec), not worked out here.
+ *
+ * Whatever only the removed operations used goes with them: a path with no
+ * operation left, a tag nothing carries, a schema nothing refers to.
+ */
+export function buildPublicOpenApiDocument(full: Json = buildOpenApiDocument()): Json {
+  const paths: Json = {};
+  for (const [url, item] of Object.entries(full.paths as Record<string, Json>)) {
+    const kept = Object.fromEntries(
+      Object.entries(item).filter(
+        ([key, value]) =>
+          !HTTP_METHODS.includes(key) || (value as Json)[ACCESS_EXTENSION] !== 'operator',
+      ),
+    );
+    if (HTTP_METHODS.some((method) => method in kept)) paths[url] = kept;
+  }
+
+  const usedTags = new Set<string>();
+  for (const item of [...Object.values(paths), ...Object.values((full.webhooks ?? {}) as Json)]) {
+    for (const method of HTTP_METHODS) {
+      const tags = ((item as Json)[method] as Json | undefined)?.tags;
+      if (Array.isArray(tags)) for (const tag of tags) usedTags.add(String(tag));
+    }
+  }
+
+  const document: Json = {
+    ...full,
+    paths,
+    tags: (full.tags as Json[]).filter((tag) => usedTags.has(tag.name as string)),
+  };
+  const used = componentsInUse(document);
+  const components = full.components as Json;
+  document.components = {
+    ...components,
+    schemas: Object.fromEntries(
+      Object.entries(components.schemas as Json).filter(([name]) =>
+        used.has(`#/components/schemas/${name}`),
+      ),
+    ),
+  };
+  return sortKeysDeep(document) as Json;
+}
+
+/**
+ * Where the documents are written.
  *
  * Two copies, because brain.inite.ai/openapi.json is a URL three things
  * already promise — the landing's footer on every page, its llms.txt, and
@@ -4329,21 +4474,30 @@ export function buildOpenApiDocument(): Json {
  * brain-landing/, so a route reaching up to ../../docs would work locally and
  * 404 in production.
  *
- * The copies cannot drift: one run of this script produces both, and
+ * The two are not the same document. docs/openapi.json is the full one:
+ * the artifact the breaking-change gate compares (scripts/ci/
+ * openapi-breaking.ts) and the reference in the repository. The landing
+ * serves the public one (buildPublicOpenApiDocument), without the
+ * administration surface.
+ *
+ * They cannot drift: one run of this script produces both, and
  * test/openapi-doc.unit-spec.ts asserts both against a fresh build.
  */
-const OUT_PATHS = [
-  join(__dirname, '..', 'docs', 'openapi.json'),
-  join(__dirname, '..', 'brain-landing', 'public', 'openapi.json'),
-];
+const FULL_PATH = join(__dirname, '..', 'docs', 'openapi.json');
+const PUBLIC_PATH = join(__dirname, '..', 'brain-landing', 'public', 'openapi.json');
 
 function main(): void {
-  const document = buildOpenApiDocument();
-  const body = JSON.stringify(document, null, 2) + '\n';
-  for (const outPath of OUT_PATHS) writeFileSync(outPath, body, 'utf8');
-  const paths = Object.keys(document.paths as Json).length;
-  const schemas = Object.keys((document.components as Json).schemas as Json).length;
-  process.stdout.write(`wrote ${OUT_PATHS.length} copies (${paths} paths, ${schemas} schemas)\n`);
+  const full = buildOpenApiDocument();
+  const served = buildPublicOpenApiDocument(full);
+  for (const [outPath, document] of [
+    [FULL_PATH, full],
+    [PUBLIC_PATH, served],
+  ] as const) {
+    writeFileSync(outPath, JSON.stringify(document, null, 2) + '\n', 'utf8');
+    const paths = Object.keys(document.paths as Json).length;
+    const schemas = Object.keys((document.components as Json).schemas as Json).length;
+    process.stdout.write(`wrote ${outPath} (${paths} paths, ${schemas} schemas)\n`);
+  }
 }
 
 if (require.main === module) main();

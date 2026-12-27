@@ -7,7 +7,11 @@
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { buildOpenApiDocument } from '../scripts/build-openapi';
+import {
+  ACCESS_EXTENSION,
+  buildOpenApiDocument,
+  buildPublicOpenApiDocument,
+} from '../scripts/build-openapi';
 
 type Json = Record<string, unknown>;
 
@@ -15,6 +19,20 @@ const built = buildOpenApiDocument();
 const committed = JSON.parse(
   readFileSync(join(__dirname, '..', 'docs', 'openapi.json'), 'utf8'),
 ) as Json;
+
+const served = buildPublicOpenApiDocument(built);
+
+const METHODS = ['get', 'put', 'post', 'delete', 'patch'];
+
+/** `method path` of every operation a document has. */
+function operationKeys(doc: Json): string[] {
+  return Object.entries(doc.paths as Record<string, Json>)
+    .flatMap(([path, item]) => METHODS.filter((m) => item[m]).map((m) => `${m} ${path}`))
+    .sort();
+}
+
+/** Is the path part of the administration surface (`/v1/admin/…`)? */
+const isAdminPath = (path: string): boolean => path.split('/').includes('admin');
 
 /** Every platform path+method the spec promises to document. */
 const PLATFORM_OPERATIONS: Array<[string, string]> = [
@@ -192,20 +210,23 @@ describe('docs/openapi.json', () => {
     expect(stripVersion(committed)).toEqual(stripVersion(built));
   });
 
-  // The landing serves a second copy at brain.inite.ai/openapi.json — the URL
-  // its own footer, llms.txt and .well-known/agent-actions have always pointed
-  // at, and which 404'd because deploy-brain.yml routed the path to this
-  // service, which has no route for it. It has to be a copy rather than a
-  // reference: brain-landing's Docker build copies only from inside
-  // brain-landing/, so a route reaching up to ../../docs would work locally
-  // and fail in production. Something then has to notice when the two stop
-  // agreeing, and this is that something.
-  it('is published byte-identically to brain-landing/public', () => {
-    const published = readFileSync(
-      join(__dirname, '..', 'brain-landing', 'public', 'openapi.json'),
-      'utf8',
-    );
-    expect(published).toBe(readFileSync(join(__dirname, '..', 'docs', 'openapi.json'), 'utf8'));
+  // The landing serves brain.inite.ai/openapi.json — the URL its own footer,
+  // llms.txt and .well-known/agent-actions point at. It is a file of its own
+  // rather than a reference: brain-landing's Docker build copies only from
+  // inside brain-landing/, so a route reaching up to ../../docs would work
+  // locally and fail in production. And it is the PUBLIC document, not a
+  // copy of docs/openapi.json (see the next describe). Something has to
+  // notice when the committed file and the build stop agreeing, and this is
+  // that something.
+  it('brain-landing/public serves the public document (regenerate: pnpm openapi:build)', () => {
+    const published = JSON.parse(
+      readFileSync(join(__dirname, '..', 'brain-landing', 'public', 'openapi.json'), 'utf8'),
+    ) as Json;
+    const stripVersion = (doc: Json): Json => ({
+      ...doc,
+      info: { ...(doc.info as Json), version: 'NORMALIZED' },
+    });
+    expect(stripVersion(published)).toEqual(stripVersion(served));
   });
 
   it.each(PLATFORM_OPERATIONS)('documents %s %s with operationId and responses', (path, method) => {
@@ -264,6 +285,129 @@ describe('docs/openapi.json', () => {
         cursor = (cursor as Json | undefined)?.[part];
       }
       expect(cursor).toBeDefined();
+    }
+  });
+});
+
+/**
+ * The served document (brain-landing/public/openapi.json) is the full one
+ * without the administration surface. An operation is left out because it
+ * is DECLARED `access: 'operator'` in scripts/build-openapi.ts. Every
+ * operation under `/v1/admin/…` declares `operator` or `publisher`, and the
+ * publisher ones are the list below, so a new `/v1/admin/…` operation
+ * cannot reach the served document by being added without a declaration,
+ * nor by being called a publisher's without this list changing.
+ */
+describe('brain-landing/public/openapi.json (the served document)', () => {
+  const operationOf = (doc: Json, key: string): Json => {
+    const [method, path] = key.split(' ') as [string, string];
+    return ((doc.paths as Json)[path] as Json)[method] as Json;
+  };
+  const accessOf = (doc: Json, key: string): unknown => operationOf(doc, key)[ACCESS_EXTENSION];
+
+  /** What a third-party pack publisher calls with a `registry:publish` key. */
+  const PUBLISHER_OPERATIONS = [
+    'delete /v1/admin/registry/packs/{packId}/pricing',
+    'post /v1/admin/registry/packs',
+    'post /v1/admin/registry/packs/{packId}/{version}/unyank',
+    'post /v1/admin/registry/packs/{packId}/{version}/yank',
+    'put /v1/admin/registry/packs/{packId}/pricing',
+    'put /v1/admin/registry/publishers/{publisher}',
+  ].sort();
+
+  const expectedServed = PLATFORM_OPERATIONS.map(([path, method]) => `${method} ${path}`)
+    .filter((key) => !isAdminPath(key.split(' ')[1]!) || PUBLISHER_OPERATIONS.includes(key))
+    .sort();
+
+  it('every /v1/admin operation is declared operator or publisher, and nothing else is', () => {
+    const all = operationKeys(built);
+    const underAdmin = all.filter((key) => isAdminPath(key.split(' ')[1]!));
+    expect(underAdmin.length).toBeGreaterThan(0);
+    expect(all.filter((key) => accessOf(built, key) !== undefined)).toEqual(underAdmin);
+    for (const key of underAdmin) {
+      expect([key, accessOf(built, key)]).toEqual([
+        key,
+        expect.stringMatching(/^(operator|publisher)$/),
+      ]);
+    }
+  });
+
+  it('the publisher operations are exactly the pinned list, each behind registry:publish', () => {
+    const declared = operationKeys(built).filter((key) => accessOf(built, key) === 'publisher');
+    expect(declared).toEqual(PUBLISHER_OPERATIONS);
+    for (const key of declared) {
+      expect(operationOf(built, key).description).toMatch(/Required scope: `registry:publish`\./);
+    }
+  });
+
+  it('never has an operation declared operator; its only /v1/admin ones are the publisher list', () => {
+    const keys = operationKeys(served);
+    expect(keys.filter((key) => accessOf(served, key) === 'operator')).toEqual([]);
+    expect(keys.filter((key) => isAdminPath(key.split(' ')[1]!))).toEqual(PUBLISHER_OPERATIONS);
+    const operator = operationKeys(built).filter((key) => accessOf(built, key) === 'operator');
+    expect(operator).toHaveLength(34);
+    expect(operator.filter((key) => keys.includes(key))).toEqual([]);
+  });
+
+  // What an integration codes against stays: the SDK (@inite/brain-sdk),
+  // the memory tool (@inite/brain-memory-tool) and the docs link here for
+  // the schemas of these operations.
+  it('still has every other platform operation, unchanged', () => {
+    expect(operationKeys(served)).toEqual(expectedServed);
+    expect(expectedServed).toHaveLength(91);
+    for (const key of expectedServed) {
+      expect(operationOf(served, key)).toEqual(operationOf(built, key));
+    }
+  });
+
+  it.each([
+    'post /v1/ingest/fact',
+    'post /v1/ingest/mention',
+    'post /v1/search',
+    'post /v1/synthesize',
+    'get /v1/entities/{id}',
+    'get /v1/facts/{id}',
+    'post /v1/keys',
+    'put /v1/memory-files',
+    'get /v1/registry/packs',
+    'post /v1/admin/registry/packs',
+    'post /v1/ingest/document',
+    'get /v1/indexer/work',
+    'get /v1/episodes',
+    'post /v1/runs',
+    'post /v1/experience',
+  ])('still has %s', (key) => {
+    expect(operationKeys(served)).toContain(key);
+  });
+
+  it('keeps the webhook, the security scheme and the document header', () => {
+    expect(served.webhooks).toEqual(built.webhooks);
+    expect(served.info).toEqual(built.info);
+    expect(served.security).toEqual(built.security);
+    expect((served.components as Json).securitySchemes).toEqual(
+      (built.components as Json).securitySchemes,
+    );
+  });
+
+  it('keeps the tags and schemas it uses and no others; every $ref resolves', () => {
+    const tags = new Set(
+      [
+        ...operationKeys(served).map((key) => operationOf(served, key)),
+        ...Object.values(served.webhooks as Record<string, Json>).map((item) => item.post as Json),
+      ].flatMap((op) => op.tags as string[]),
+    );
+    expect((served.tags as Json[]).map((tag) => tag.name).sort()).toEqual([...tags].sort());
+
+    const schemas = (served.components as Json).schemas as Json;
+    const text = JSON.stringify(served);
+    const referred = new Set(
+      [...text.matchAll(/"#\/components\/schemas\/([^"]+)"/g)].map((match) => match[1]!),
+    );
+    expect([...referred].filter((name) => !(name in schemas))).toEqual([]);
+    expect(Object.keys(schemas).filter((name) => !referred.has(name))).toEqual([]);
+    const responses = (served.components as Json).responses as Json;
+    for (const match of text.matchAll(/"#\/components\/responses\/([^"]+)"/g)) {
+      expect(responses[match[1]!]).toBeDefined();
     }
   });
 });

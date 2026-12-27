@@ -12052,7 +12052,8 @@
         "summary": "List the tenant's installed indexers and their run health",
         "tags": [
           "Indexer operations"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/indexers/{packId}/runs": {
@@ -12121,7 +12122,8 @@
         "summary": "Recent runs of one indexer",
         "tags": [
           "Indexer operations"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/packs": {
@@ -12149,7 +12151,8 @@
         "summary": "List available + installed packs for this tenant",
         "tags": [
           "Domain Packs"
-        ]
+        ],
+        "x-inite-access": "operator"
       },
       "post": {
         "description": "Validates and installs a community / custom manifest, seeding its predicates. `expectedChecksum` pins the exact content.\n\nRequired scope: `brain:admin`.",
@@ -12188,7 +12191,8 @@
         "summary": "Install a pack manifest into this tenant",
         "tags": [
           "Domain Packs"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/packs/from-registry": {
@@ -12248,7 +12252,8 @@
         "summary": "Install a pack from the global registry",
         "tags": [
           "Domain Packs"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/packs/{packId}": {
@@ -12290,7 +12295,8 @@
         "summary": "Uninstall a pack from this tenant",
         "tags": [
           "Domain Packs"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/packs/{packId}/eval": {
@@ -12351,7 +12357,8 @@
         "summary": "Run a pack's eval fixtures against the live extractor",
         "tags": [
           "Domain Packs"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/registry/packs": {
@@ -12395,7 +12402,8 @@
         "summary": "Publish a pack version to the global registry",
         "tags": [
           "Registry publishing"
-        ]
+        ],
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/checkout": {
@@ -12459,7 +12467,8 @@
         "summary": "Start a hosted checkout for a paid pack",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/registry/packs/{packId}/feature": {
@@ -12501,7 +12510,8 @@
         "summary": "Feature a pack (hosting-operator curation)",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/registry/packs/{packId}/pricing": {
@@ -12543,7 +12553,8 @@
         "summary": "Make a pack free again (publisher-owned)",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "publisher"
       },
       "put": {
         "description": "Marks the pack paid: ensures the billing product exists (entitlement key `domain_pack:<packId>`), mints a fresh immutable price, and stores the priceCode + display price in the instance-local registry meta. Only the company that published the pack may price it. Answers 400 while the billing integration is disabled. Source: src/registry/marketplace-admin.controller.ts.\n\nRequired scope: `registry:publish`.",
@@ -12596,7 +12607,8 @@
         "summary": "Price a pack (publisher-owned)",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/unfeature": {
@@ -12638,7 +12650,8 @@
         "summary": "Remove a pack from the featured section",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/registry/packs/{packId}/{version}/unyank": {
@@ -12689,7 +12702,8 @@
         "summary": "Restore a yanked version",
         "tags": [
           "Registry publishing"
-        ]
+        ],
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/packs/{packId}/{version}/yank": {
@@ -12750,7 +12764,8 @@
         "summary": "Yank a published version",
         "tags": [
           "Registry publishing"
-        ]
+        ],
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/registry/publishers/{publisher}": {
@@ -12802,7 +12817,8 @@
         "summary": "Write a publisher's public profile",
         "tags": [
           "Marketplace"
-        ]
+        ],
+        "x-inite-access": "publisher"
       }
     },
     "/v1/admin/safety/report": {
@@ -12853,7 +12869,8 @@
         "summary": "Safety protocol counts, without identifiers",
         "tags": [
           "Users"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections": {
@@ -12884,7 +12901,8 @@
         "summary": "List this tenant’s source connections",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       },
       "post": {
         "description": "Instantiates one `sources[]` entry of an installed (and consented — `acceptSources`) or builtin pack: a `native` entry must name a connector this brain ships, `mcp` is harvested by brain, `external` is a catalogue the publisher fills. The connection becomes a `source_registry` recorder (`vertical:recorder`) so per-connection trust is learned; `ownerUserId` makes it personal (every row it writes is user-fenced). Defaults for schedule / policies come from the entry. Source plane operator surface (docs/roadmap/raw-evidence-sources-2026-09.md) — answers a bare 404 until `SOURCE_PLANE_ENABLED=1`.\n\nRequired scope: `brain:admin`.",
@@ -12926,7 +12944,8 @@
         "summary": "Connect a pack’s declared source",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/agents": {
@@ -12957,7 +12976,8 @@
         "summary": "The local agents this tenant has heard from",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/assist": {
@@ -13001,7 +13021,8 @@
         "summary": "Propose a rest_records config from an OpenAPI document or sample answers",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/browse": {
@@ -13046,7 +13067,8 @@
         "summary": "One level of the brain host’s disk, inside SOURCE_FS_ROOTS",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/catalog": {
@@ -13077,7 +13099,8 @@
         "summary": "What this tenant can connect here",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/oauth/grants": {
@@ -13108,7 +13131,8 @@
         "summary": "The accounts connected, and the providers this deployment can connect",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/oauth/grants/{id}": {
@@ -13153,7 +13177,8 @@
         "summary": "Disconnect an account",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/oauth/mcp/start": {
@@ -13197,7 +13222,8 @@
         "summary": "Sign in at an MCP server (discovered authorization server)",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/oauth/start": {
@@ -13241,7 +13267,8 @@
         "summary": "Begin connecting an account",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/preview": {
@@ -13285,7 +13312,8 @@
         "summary": "Preview a records connector before connecting",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}": {
@@ -13344,7 +13372,8 @@
         "summary": "Disconnect a source",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       },
       "get": {
         "description": "The connection as listed. Source plane operator surface (docs/roadmap/raw-evidence-sources-2026-09.md) — answers a bare 404 until `SOURCE_PLANE_ENABLED=1`.\n\nRequired scope: `brain:admin`.",
@@ -13387,7 +13416,8 @@
         "summary": "One source connection",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       },
       "patch": {
         "description": "Partial update; `null` clears an optional field. `status` takes `active` | `paused` — a paused connection is skipped by the scheduler and by sync-now. Source plane operator surface (docs/roadmap/raw-evidence-sources-2026-09.md) — answers a bare 404 until `SOURCE_PLANE_ENABLED=1`.\n\nRequired scope: `brain:admin`.",
@@ -13440,7 +13470,8 @@
         "summary": "Change a connection’s label, config, credential, schedule, policies or status",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/items": {
@@ -13518,7 +13549,8 @@
         "summary": "The connection’s catalogue",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/items/{itemId}": {
@@ -13572,7 +13604,8 @@
         "summary": "One catalogue row, followed to its facts",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/principals": {
@@ -13617,7 +13650,8 @@
         "summary": "The ACL the connection mirrors",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/principals/link": {
@@ -13672,7 +13706,8 @@
         "summary": "Say who an external account is",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/runs": {
@@ -13726,7 +13761,8 @@
         "summary": "The connection’s runs",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/stats": {
@@ -13771,7 +13807,8 @@
         "summary": "What the connection produced",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/sync": {
@@ -13826,7 +13863,8 @@
         "summary": "Sync now",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/admin/source-connections/{id}/webhook": {
@@ -13873,7 +13911,8 @@
         "summary": "Switch a connection’s inbound webhook off",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       },
       "post": {
         "description": "Freshness for the records connectors (docs/roadmap/crm-sources-2026-09.md § 4.4): the address to register at the vendor (the tenant and the connection under an HMAC), the secret shown once (generated, or the vendor’s own — a Bitrix24 application token, a HubSpot app’s client secret), and the vendor’s how-to. Calling it again rotates the secret. Needs `SOURCE_WEBHOOKS=1` and `SOURCE_CREDENTIAL_ENCRYPTION_KEY`. Records (docs/roadmap/crm-sources-2026-09.md): a CRM row enters as FACTS — its mapped attributes become deterministic candidates under the record’s own id, never prose a model re-extracts. Source plane operator surface (docs/roadmap/raw-evidence-sources-2026-09.md) — answers a bare 404 until `SOURCE_PLANE_ENABLED=1`.\n\nRequired scope: `brain:admin`.",
@@ -13926,7 +13965,8 @@
         "summary": "Switch a connection’s inbound webhook on",
         "tags": [
           "Source Plane"
-        ]
+        ],
+        "x-inite-access": "operator"
       }
     },
     "/v1/beliefs": {
