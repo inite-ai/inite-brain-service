@@ -66,7 +66,9 @@ services:
     expose:
       - "4317" # OTLP gRPC in (from alloy)
       - "3200" # query API (grafana datasource)
-    mem_limit: 160m
+    # Leave room for file cache alongside the Go heap (issue #1144).
+    mem_limit: 512m
+    memswap_limit: 672m
     networks:
       - monitoring
 
