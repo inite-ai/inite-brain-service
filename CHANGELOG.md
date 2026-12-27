@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.2](https://github.com/inite-ai/inite-brain-service/compare/v2.25.1...v2.25.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deploy:** read the end of the Traefik access log by bytes in the edge check ([#1147](https://github.com/inite-ai/inite-brain-service/issues/1147)) ([bf283ba](https://github.com/inite-ai/inite-brain-service/commit/bf283ba2f1f0f52c49842045faf3b236861a0f3c))
+* **monitoring:** give Tempo room for its working set ([#1145](https://github.com/inite-ai/inite-brain-service/issues/1145)) ([2893e0e](https://github.com/inite-ai/inite-brain-service/commit/2893e0efd505a9ee5a24fba45791fbee273bec6b))
+
 ## [2.25.1](https://github.com/inite-ai/inite-brain-service/compare/v2.25.0...v2.25.1) (2026-12-27)
 
 
