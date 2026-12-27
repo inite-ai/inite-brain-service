@@ -232,8 +232,11 @@ input schema); an e2e like `test/mcp-fact-tools.e2e-spec.ts` → list it in
 `rest.*` entry in `ACTIONS`; model: `src/facts/facts.controller.ts`), register it
 in that module's `controllers` → request/response shape as a zod contract in
 `src/contracts/<area>/` with a `test/contracts-*.unit-spec.ts` parity guard →
-if integrator-facing, add the path in `scripts/build-openapi.ts` and run
-`pnpm openapi:build` (`test/openapi-doc.unit-spec.ts` checks both copies) →
+if integrator-facing, add the path in `scripts/build-openapi.ts` (a
+`/v1/admin/…` operation is declared `access: 'operator'`: it stays in
+`docs/openapi.json` and out of the served `brain-landing/public/openapi.json`)
+and run `pnpm openapi:build` (`test/openapi-doc.unit-spec.ts` checks both
+documents) →
 document in [docs/api.md](docs/api.md).
 
 **Add a migration (red zone):** `src/db/migrations/<next NNNN>_<what>.surql`,
