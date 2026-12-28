@@ -233,7 +233,7 @@ export class DreamsService implements OnModuleInit {
    * Job-row lifecycle: managed by WorkerLoopService.dispatch (claimed
    * to 'running' on claimNext; written to 'succeeded'/'failed'/
    * 'cancelled' depending on this method's outcome). We never touch
-   * the row directly — skipJobRowLifecycle=true tells the inner
+   * the row directly — queuedRunId tells the inner
    * method not to start()/finish() either.
    *
    * Cancellation: ctx.abortSignal fires when (a) an operator hit
@@ -249,13 +249,14 @@ export class DreamsService implements OnModuleInit {
     const opsRaw = ctx.payload?.operations as DreamsOperation[] | undefined;
     const ops = opsRaw && opsRaw.length ? opsRaw : [...this.defaultOps];
     this.throwIfAborted(ctx);
-    const stats = await this.runForTenantInner({
+    const stats = await this.exclusive({
       companyId: ctx.companyId,
       operations: ops,
       triggered: { triggeredBy: 'cron', triggeredByActor: ctx.workerId },
-      opts: { skipJobRowLifecycle: true, abortSignal: ctx.abortSignal },
+      opts: { queuedRunId: ctx.runId, abortSignal: ctx.abortSignal },
     });
     this.throwIfAborted(ctx);
+    if (!stats) throw new Error('Dreams tenant run already in flight');
     return dreamResult(stats);
   }
 
@@ -282,7 +283,6 @@ export class DreamsService implements OnModuleInit {
       } catch (err) {
         const e = err as Error;
         this.logger.error(`Dreams failed for ${companyId}: ${e.message}`);
-        this.metrics?.countDreams('failed');
         out.push({
           companyId,
           durationSeconds: 0,
@@ -318,11 +318,7 @@ export class DreamsService implements OnModuleInit {
       triggeredByActor?: string;
     },
   ): Promise<DreamsTenantStats> {
-    const guarded = this.guard
-      ? await this.guard.run(tenantLeaseName('dreams_tenant_', companyId), () =>
-          this.runForTenantInner({ companyId, operations, triggered }),
-        )
-      : await this.runForTenantInner({ companyId, operations, triggered });
+    const guarded = await this.exclusive({ companyId, operations, triggered });
     if (guarded !== null) return guarded;
     this.logger.warn(`dreams skipped for ${companyId} — previous run still in flight`);
     return {
@@ -330,6 +326,14 @@ export class DreamsService implements OnModuleInit {
       durationSeconds: 0,
       error: 'skipped: previous run still in flight',
     };
+  }
+
+  // A queue claim fences one job, not a simultaneous manual invocation.
+  private exclusive(input: Parameters<DreamsService['runForTenantInner']>[0]) {
+    const execute = () => this.runForTenantInner(input);
+    return this.guard
+      ? this.guard.run(tenantLeaseName('dreams_tenant_', input.companyId), execute, 1200)
+      : execute();
   }
 
   private async runForTenantInner({
@@ -346,33 +350,43 @@ export class DreamsService implements OnModuleInit {
           triggeredByActor?: string;
         }
       | undefined;
-    opts?: { skipJobRowLifecycle?: boolean; abortSignal?: AbortSignal };
+    opts?: { queuedRunId?: string; abortSignal?: AbortSignal };
   }): Promise<DreamsTenantStats> {
     const t0 = Date.now();
     const stats: DreamsTenantStats = { companyId, durationSeconds: 0 };
     const opSet = new Set(operations);
     const signal = opts?.abortSignal;
-    // Queue mode (skipJobRowLifecycle): WorkerLoopService owns the job_run
+    // Queue mode (queuedRunId): WorkerLoopService owns the job_run
     // row's lifecycle — already wrote claimedBy/leaseUntil on claim, will write
     // status='succeeded'/'failed' on dispatch return. Skip start()/finish() to
     // avoid double-row + double-terminal.
-    const jobRow = opts?.skipJobRowLifecycle
+    const jobRow = opts?.queuedRunId
       ? null
       : await this.startDreamsJobRow(companyId, triggered, opSet);
 
     try {
       await this.surreal.withCompany(companyId, (db) =>
-        this.runGraphLegs({ db, companyId, opSet, stats, jobRow, signal }),
+        this.runGraphLegs({
+          db,
+          companyId,
+          opSet,
+          stats,
+          jobRow,
+          signal,
+          runId: opts?.queuedRunId ?? jobRow?.runId,
+        }),
       );
       if (opSet.has('summarize')) {
         await this.runSummarizeLeg(companyId, stats, signal);
       }
       stats.durationSeconds = (Date.now() - t0) / 1000;
-      this.recordDreamsMetrics(stats);
+      this.assertNotAborted(signal);
       await this.finishDreamsJobRow(jobRow, stats);
+      this.recordDreamsMetrics(stats);
       return stats;
     } catch (err) {
       const e = err as Error;
+      if (!signal?.aborted) this.metrics?.countDreams('failed');
       if (jobRow) {
         await this.jobs?.finish(jobRow, {
           status: 'failed',
@@ -422,6 +436,7 @@ export class DreamsService implements OnModuleInit {
     opSet: Set<DreamsOperation>;
     stats: DreamsTenantStats;
     jobRow: JobRunRow | null;
+    runId: string | undefined;
     signal?: AbortSignal | undefined;
   }): Promise<void> {
     const { db, companyId, opSet, stats, jobRow, signal } = args;
@@ -484,8 +499,9 @@ export class DreamsService implements OnModuleInit {
         });
       }
     }
-    if (jobRow) {
-      await this.writeEmits(db, jobRow.runId, stats);
+    if (args.runId) {
+      this.assertNotAborted(signal);
+      await this.writeEmits(db, args.runId, stats);
     }
   }
 
@@ -515,7 +531,7 @@ export class DreamsService implements OnModuleInit {
 
   /** Emit the per-run dreams counters. */
   private recordDreamsMetrics(stats: DreamsTenantStats): void {
-    this.metrics?.countDreams('ok');
+    this.metrics?.countDreams(stats.summarized === false ? 'failed' : 'ok');
     if (stats.dedup) {
       this.metrics?.countDreamsEmitted('identity_link', stats.dedup.identityLinksCreated);
     }

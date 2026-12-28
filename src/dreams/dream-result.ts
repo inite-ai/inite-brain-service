@@ -6,6 +6,7 @@ function writes(s: DreamsTenantStats) {
     identityLinksCreated: dedup?.identityLinksCreated ?? 0,
     resolutionsApplied: resolve?.resolutionsApplied ?? 0,
     corroborationsApplied: corroborate?.corroborationsApplied ?? 0,
+    communitiesRemoved: communities?.communitiesRemoved ?? 0,
     communitiesBuilt: communities?.communitiesBuilt ?? 0,
     summariesCreated: compaction?.summariesCreated ?? 0,
     factsCompacted: compaction?.factsCompacted ?? 0,
@@ -18,6 +19,7 @@ export function dreamResult(s: DreamsTenantStats) {
   const { dedup, resolve, corroborate } = s;
   return {
     ...counts,
+    ...graphEvidence(s),
     durationSeconds: s.durationSeconds,
     summarized: s.summarized ?? false,
     outcome:
@@ -45,6 +47,7 @@ export function aggregateDreams(
     identityLinksCreated: 0,
     resolutionsApplied: 0,
     corroborationsApplied: 0,
+    communitiesRemoved: 0,
     communitiesBuilt: 0,
     summariesCreated: 0,
     factsCompacted: 0,
@@ -77,5 +80,14 @@ export function aggregateDreams(
     unchangedRuns,
     incompleteRuns,
     measuredRuns: changedRuns + unchangedRuns + incompleteRuns,
+  };
+}
+
+function graphEvidence(s: DreamsTenantStats) {
+  return {
+    graphState: s.communities?.graphState ?? (s.communities ? 'unknown' : 'not_requested'),
+    liveEdges: s.communities?.liveEdges ?? null,
+    communitiesReused: s.communities?.communitiesReused ?? 0,
+    entitiesClustered: s.communities?.entitiesClustered ?? 0,
   };
 }
