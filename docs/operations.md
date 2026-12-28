@@ -2282,3 +2282,11 @@ against a local stand — mistakes here burn paid multi-hour runs:
 - [Deploy runbook](DEPLOY.md) — the production deployment + observability stack.
 - [API reference](api.md) — the endpoint families these flags gate.
 - [Document pipeline](document-pipeline.md) — the architecture behind the pipeline flags.
+
+### Cold graph reads
+
+Connection filters load persisted tenant policies, including proposed predicates,
+with seed defaults for missing definitions. They do not wait for embedding
+backfill. Full registry use still performs bootstrap and refreshes the snapshot.
+When investigating graph latency, compare the link receipt and directed readback
+separately. A disconnected caller can leave an HTTP 200 in the request log.
