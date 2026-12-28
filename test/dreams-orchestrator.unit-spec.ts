@@ -114,6 +114,58 @@ describe('DreamsService', () => {
     expect(out.summarized).toBeUndefined();
   });
 
+  it('uses the manual tenant lock and the queue run id for evidence without opening another job', async () => {
+    const query = jest.fn().mockResolvedValue([]);
+    const db = {
+      withCompany: async (_: string, fn: (db: unknown) => Promise<void>) => fn({ query }),
+    };
+    const jobs = { start: jest.fn(), finish: jest.fn() };
+    const guard = { run: jest.fn(async (_: string, work: () => Promise<unknown>) => work()) };
+    const dedup = makeDedup({
+      enabled: true,
+      result: {
+        suspectsEvaluated: 1,
+        llmJudgements: 1,
+        identityLinksCreated: 1,
+        unsurePairs: 0,
+        identityLinks: [{ survivorId: 'a', loserId: 'b', cosine: 0.99 }],
+      },
+    });
+    const svc = new DreamsService(
+      db as never,
+      makeApiKeys(['a']),
+      dedup,
+      makeResolver({ enabled: false }),
+      makeCompaction(),
+      makeConfig({}),
+      undefined,
+      jobs as never,
+      undefined,
+      undefined,
+      guard as never,
+    );
+    const ctx = {
+      runId: 'queued',
+      companyId: 'a',
+      workerId: 'worker',
+      jobType: 'dreams' as const,
+      payload: { operations: ['dedup'] },
+      attempts: 1,
+      abortSignal: new AbortController().signal,
+    };
+    await expect(svc.executeFromQueue(ctx)).resolves.toMatchObject({ outcome: 'changed' });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('dream_emit'), {
+      rows: [expect.objectContaining({ runId: 'queued' })],
+    });
+    expect(jobs.start).not.toHaveBeenCalled();
+    expect(jobs.finish).not.toHaveBeenCalled();
+    guard.run.mockResolvedValueOnce(null);
+    await expect(svc.executeFromQueue(ctx)).rejects.toThrow('in flight');
+    await svc.runForTenant('a', []);
+    expect(guard.run.mock.calls[0]?.[0]).toBe(guard.run.mock.calls[2]?.[0]);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('runs dedup when requested even if env-default is empty', async () => {
     const dedup = makeDedup({
       enabled: true,

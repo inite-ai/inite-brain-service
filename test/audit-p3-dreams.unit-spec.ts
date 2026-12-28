@@ -234,6 +234,8 @@ describe('CommunityBuilderService signature short-circuit', () => {
     const out = await svc.run({ query } as never);
 
     expect(out).toEqual({
+      graphState: 'unchanged',
+      liveEdges: 42,
       communitiesBuilt: 0,
       communitiesReused: 0,
       communitiesRemoved: 0,

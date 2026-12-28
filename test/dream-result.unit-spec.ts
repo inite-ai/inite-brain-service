@@ -35,3 +35,26 @@ it('distinguishes measured changes, no-ops and partial failures from legacy runs
     factsCompacted: 7,
   });
 });
+
+it('counts removals as changes, never turns graph reuse into work', () => {
+  const base = { companyId: 'a', durationSeconds: 0 };
+  const empty = {
+    communitiesBuilt: 0,
+    communitiesReused: 0,
+    entitiesClustered: 0,
+    communitiesRemoved: 0,
+  };
+  expect(
+    dreamResult({
+      ...base,
+      communities: { ...empty, graphState: 'empty', liveEdges: 0, communitiesRemoved: 1 },
+    }),
+  ).toMatchObject({ outcome: 'changed', graphState: 'empty', liveEdges: 0 });
+  expect(
+    dreamResult({
+      ...base,
+      communities: { ...empty, graphState: 'evaluated', communitiesReused: 3 },
+    }),
+  ).toMatchObject({ outcome: 'unchanged', communitiesReused: 3 });
+  expect(dreamResult(base)).toMatchObject({ graphState: 'not_requested', liveEdges: null });
+});

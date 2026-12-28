@@ -7,6 +7,8 @@ import { ClientStrategyDistillService } from './client-strategy-distill.service'
 
 export interface ClientStrategyPassStats {
   tenants: number;
+  experiences: number;
+  harness: number;
   clusters: number;
   added: number;
   merged: number;
@@ -43,6 +45,8 @@ export class ClientStrategyCronService {
   async runNightly(): Promise<ClientStrategyPassStats> {
     const stats: ClientStrategyPassStats = {
       tenants: 0,
+      experiences: 0,
+      harness: 0,
       clusters: 0,
       added: 0,
       merged: 0,
@@ -73,6 +77,8 @@ export class ClientStrategyCronService {
           const swept = await this.distill.sweep(companyId);
           stats.deprecated += swept.deprecated;
           const done = await this.distill.distillTenant(companyId);
+          stats.experiences += done.experiences;
+          if (done.harness) stats.harness++;
           stats.clusters += done.clusters;
           stats.added += done.added;
           stats.merged += done.merged;
@@ -82,6 +88,7 @@ export class ClientStrategyCronService {
           this.logger.warn(`client strategy pass for ${companyId} failed: ${(e as Error).message}`);
         }
       }
+      this.logger.log(`[client_strategy.pass] ${JSON.stringify(stats)}`);
       return stats;
     } finally {
       this.inFlight = false;

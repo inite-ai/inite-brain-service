@@ -81,7 +81,7 @@ export class CommunityBuilderService {
       communitiesRemoved: 0,
       entitiesClustered: 0,
     };
-    if (!this.enabled) return result;
+    if (!this.enabled) return { ...result, graphState: 'disabled' };
 
     // Tenant-level short-circuit (0061): probe the live-edge signature
     // (count + newest createdAt) with one aggregate query; when nothing
@@ -94,10 +94,12 @@ export class CommunityBuilderService {
       this.logger.log(
         `[communities] graph unchanged (edges=${signature.liveEdgeCount}, maxEdgeAt=${signature.maxEdgeAt ?? 'none'}) — skipping rebuild`,
       );
-      return result;
+      return { ...result, graphState: 'unchanged', liveEdges: signature.liveEdgeCount };
     }
 
     const edges = await this.loadEdges(db);
+    result.liveEdges = edges.length;
+    result.graphState = edges.length ? 'evaluated' : 'empty';
     if (edges.length === 0) {
       // No edges → no communities. Still drop any stale ones left over
       // from a prior denser graph so the scope doesn't serve ghosts.
@@ -496,6 +498,8 @@ export class CommunityBuilderService {
 }
 
 export interface CommunityBuildResult {
+  graphState?: 'disabled' | 'unchanged' | 'empty' | 'evaluated';
+  liveEdges?: number;
   communitiesBuilt: number;
   communitiesReused: number;
   communitiesRemoved: number;

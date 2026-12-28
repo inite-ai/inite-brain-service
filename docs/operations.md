@@ -1594,7 +1594,16 @@ the REST routes and the distill pass.
   that user's strategies and a shared one only into a shared one.
   `distillableExperienceCondition`: verified, undistilled, durable
   (`runId` NONE) experiences with an owner (a user, or `share = 'tenant'`).
-- **The pass.** `ClientStrategyCronService`, 04:20 UTC, after dreams, under
+- **Evidence.** The 04:00 UTC Dreams queue and manual runs take the same
+  tenant lease. Queue attempts attach their audit rows to the existing run.
+  Read `job_run.result.graphState` alongside `liveEdges`. A graph can be empty,
+  unchanged since the prior build, evaluated, disabled or outside the request.
+  Removal counts as a change. Reuse alone does not. An incomplete summary
+  retains the completed graph work but counts as failed in runner metrics.
+- **The pass.** `ClientStrategyCronService`, 04:20 UTC, independently scheduled
+  (the 04:00 jobs may still be running). The aggregate `[client_strategy.pass]`
+  log gives tenant, harness, experience, cluster, strategy and failure counts
+  even on an idle pass. Runs under
   the lease `client_strategy_pass`; off with `DREAMS_ENABLED=0`. Per tenant:
   the sweep (an active strategy with harmful − helpful ≥ 2, or 90 days since
   it was created or last validated, is deprecated), then the distill: at
