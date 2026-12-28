@@ -12,6 +12,8 @@ export interface AuthState {
   demo: boolean
   /** The deployment offers the demo (DEMO_ENABLED=1). */
   demoEnabled: boolean
+  /** The sections the access policy opens to this session (lib/access-policy.ts). */
+  sections: string[]
 }
 
 const INITIAL: AuthState = {
@@ -22,6 +24,7 @@ const INITIAL: AuthState = {
   email: null,
   demo: false,
   demoEnabled: false,
+  sections: [],
 }
 
 const ANON: AuthState = { ...INITIAL, loading: false }
@@ -55,6 +58,7 @@ export function useAuth(): AuthState {
           email: data.email ?? null,
           demo: data.demo === true,
           demoEnabled: data.demoEnabled === true,
+          sections: Array.isArray(data.sections) ? data.sections : [],
         })
       })
       .catch(() => {

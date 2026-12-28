@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withUser, extractAccessToken, type UserSession } from '@/lib/server-auth'
+import { extractAccessToken } from '@/lib/server-auth'
+import { access, type Asked, type Scope } from '@/lib/access'
+import type { Section } from '@/lib/access-policy'
 import { brainFetch, USER_SCOPE } from '@/lib/brain-api'
-import { extractProxyPath, collectQuery, isPathAllowed } from '@/lib/bff-proxy'
+import { extractProxyPath, collectQuery, isPathAllowed, sectionOfPath } from '@/lib/bff-proxy'
 
 /**
  * /api/app/proxy/[...path] — end-user BFF for the brain backend.
@@ -16,11 +18,16 @@ import { extractProxyPath, collectQuery, isPathAllowed } from '@/lib/bff-proxy'
  *      to. Until per-user companyId propagation exists, the end-user
  *      surface is only safe on a single-company deployment — so it is
  *      OFF unless the operator explicitly opts in, asserting that.
- *   2. `withUser` — any authenticated OAuth user (not admin-only).
+ *   2. The access policy (lib/access.ts `access.route`): the caller's role in
+ *      the organisation their token names must hold the section the path
+ *      belongs to, for reading or for writing. Being signed in is not
+ *      enough: a storefront customer, a custom role and a token that
+ *      names no organisation hold nothing here.
  *   3. A tight, segment-anchored allow-list of user-facing endpoints.
  *      No `v1/admin/*` path is reachable; `/forget` is denied outright.
- *   4. Writes default to admins only; open to all authenticated users
- *      only when `BRAIN_APP_ALLOW_USER_WRITES=1`.
+ *   4. Writes by people are additionally a deployment's choice: the
+ *      operator always, a role the policy lets write only when
+ *      `BRAIN_APP_ALLOW_USER_WRITES=1`.
  *   5. The M2M token is minted with USER_SCOPE (`brain:read
  *      brain:write`) — no admin, no PII. PII predicates come back
  *      redacted.
@@ -31,31 +38,34 @@ import { extractProxyPath, collectQuery, isPathAllowed } from '@/lib/bff-proxy'
 
 const ROUTE_PREFIX = '/api/app/proxy/'
 
-// Read paths every authenticated user may reach.
-const READ_PREFIXES = [
+// The paths offered, each with the workspace section it belongs to.
+const SECTION_OF: ReadonlyArray<readonly [string, Section]> = [
   // Self-serve credentials. Listing is a read: the backend shows a
   // user-bound caller only its own keys, and never a secret or a hash.
-  'v1/keys',
-  'v1/search',
-  'v1/synthesize',
-  'v1/entities/',
-  'v1/communities',
+  ['v1/keys', 'keys'],
+  ['v1/search', 'memory'],
+  ['v1/synthesize', 'memory'],
+  ['v1/entities/', 'memory'],
+  ['v1/communities', 'memory'],
   // The episodic and semantic planes: scenes (what happened, together,
   // when) and the beliefs promoted from them. Both read surfaces fence
   // by the token's own user on the brain side.
-  'v1/scenes',
-  'v1/beliefs',
-  'v1/stats',
-  'health',
+  ['v1/scenes', 'memory'],
+  ['v1/beliefs', 'memory'],
+  ['v1/ingest/fact', 'memory'],
+  ['v1/ingest/mention', 'memory'],
+  ['v1/ingest/link', 'memory'],
+  ['v1/facts/', 'memory'],
+  ['v1/stats', 'usage'],
+  ['health', 'memory'],
 ]
 
-// Write paths (still brain:write scope). Gated additionally by role —
-// see canWrite() — so a read-only visitor can't mutate the company's
-// memory just by being logged in.
+// Paths where any method but GET/HEAD changes something. Elsewhere a POST
+// asks a question (search, synthesize) and is a read.
 const WRITE_PREFIXES = [
   // Issuing and revoking. Held to the same bar as writing memory on
   // purpose: a key carries `brain:write`, so handing one out delegates
-  // exactly the authority canWrite() governs.
+  // exactly the authority a writer holds.
   'v1/keys',
   'v1/ingest/fact',
   'v1/ingest/mention',
@@ -72,29 +82,28 @@ function appEnabled(): boolean {
   return process.env.BRAIN_APP_ENABLED === '1'
 }
 
-function isWritePath(subpath: string): boolean {
-  return isPathAllowed(subpath, { allow: WRITE_PREFIXES })
+const subpathOf = (request: NextRequest): string =>
+  extractProxyPath(request, ROUTE_PREFIX).join('/')
+
+function isWrite(request: NextRequest, subpath: string): boolean {
+  const writing = request.method !== 'GET' && request.method !== 'HEAD'
+  return writing && isPathAllowed(subpath, { allow: WRITE_PREFIXES })
 }
 
-function canWrite(session: UserSession): boolean {
-  return session.isAdmin || process.env.BRAIN_APP_ALLOW_USER_WRITES === '1'
+/** The workspace section a request's path belongs to, and whether it reads or writes it. */
+function asked(request: NextRequest): Asked | null {
+  const subpath = subpathOf(request)
+  const section = sectionOfPath(subpath, SECTION_OF, DENIED_SUFFIXES)
+  return section ? { section, action: isWrite(request, subpath) ? 'write' : 'read' } : null
 }
 
-async function forward(
-  session: UserSession,
-  request: NextRequest,
-): Promise<NextResponse> {
-  // A demo persona never reaches a real tenant's memory through here: it
-  // reads the demo workspace (`/api/app/demo`) and writes nothing.
-  if (session.demo) {
-    const writing = request.method !== 'GET' && request.method !== 'HEAD'
-    return NextResponse.json(
-      writing
-        ? { error: 'The demo is read-only', code: 'demo_read_only' }
-        : { error: 'The demo reads the demo workspace only', code: 'demo_workspace_only' },
-      { status: 403 },
-    )
-  }
+/** Whether this deployment lets people, not only its operator, write. */
+function writesOpen(scope: Scope): boolean {
+  return scope.operator || process.env.BRAIN_APP_ALLOW_USER_WRITES === '1'
+}
+
+async function forward(scope: Scope, request: NextRequest): Promise<NextResponse> {
+  const session = scope.session
   if (!appEnabled()) {
     return NextResponse.json(
       {
@@ -105,16 +114,9 @@ async function forward(
     )
   }
 
-  const subpath = extractProxyPath(request, ROUTE_PREFIX).join('/')
-  if (!isPathAllowed(subpath, { allow: READ_PREFIXES.concat(WRITE_PREFIXES), deny: DENIED_SUFFIXES })) {
-    return NextResponse.json(
-      { error: `path '/${subpath}' is not in the app proxy allow-list` },
-      { status: 403 },
-    )
-  }
-
+  const subpath = subpathOf(request)
   const writing = request.method !== 'GET' && request.method !== 'HEAD'
-  if (writing && isWritePath(subpath) && !canWrite(session)) {
+  if (isWrite(request, subpath) && !writesOpen(scope)) {
     return NextResponse.json(
       { error: 'write access requires an admin or BRAIN_APP_ALLOW_USER_WRITES=1' },
       { status: 403 },
@@ -177,7 +179,7 @@ async function forward(
   })
 }
 
-export const GET = withUser(forward)
-export const POST = withUser(forward)
-export const PUT = withUser(forward)
-export const DELETE = withUser(forward)
+export const GET = access.route(asked, forward)
+export const POST = access.route(asked, forward)
+export const PUT = access.route(asked, forward)
+export const DELETE = access.route(asked, forward)

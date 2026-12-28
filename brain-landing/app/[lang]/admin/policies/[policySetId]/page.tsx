@@ -1,11 +1,8 @@
-'use client'
+import { access } from '@/lib/access'
+import View from './view'
 
-import { useParams } from 'next/navigation'
-import { PolicySetEditor } from '../../../../../components/admin/policies/PolicySetEditor'
-
-export default function PolicySetPage() {
-  const params = useParams<{ policySetId: string }>()
-  const name = decodeURIComponent(params?.policySetId ?? '')
-  if (!name) return null
-  return <PolicySetEditor name={name} />
+/** The gate is asked here, on the server; the page itself is the client component beside it. */
+export default async function PolicySetPage() {
+  await access.page('policies')
+  return <View />
 }

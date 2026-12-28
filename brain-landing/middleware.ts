@@ -10,6 +10,10 @@ import { claimsToBeDemo, isAdminFromToken, isDemoToken, isLiveSession } from '@/
  * Strategy: lightweight JWT verify on the edge (signature + audience).
  *   - /admin/**: requires a token whose `isAdmin` is true.
  *   - /app/**:   requires any valid token (the end-user product shell).
+ * This is the outer line only. What a session may open is decided by the
+ * access policy, asked by each page itself and by each BFF route
+ * (lib/access.ts); this guard sends a visitor with no session to sign in
+ * and renews an expired one before the page runs.
  * On a missing/invalid (or non-admin, for /admin) token we redirect
  * into the OAuth init flow (`/api/auth/login?return_url=...`). The init
  * endpoint generates PKCE and bounces the user to auth.inite.ai.
@@ -114,7 +118,11 @@ export async function middleware(req: NextRequest) {
   if (!fresh.valid || fresh.demo || (isAdminPath && !fresh.isAdmin)) {
     return loginRedirect(req)
   }
-  const res = NextResponse.next()
+  // The page's own gate (lib/access.ts) reads this request's cookie and a
+  // server component cannot renew, so the fresh token rides the request on
+  // to the page as well as back to the browser.
+  req.cookies.set('access_token', renewed.access_token)
+  const res = NextResponse.next({ request: { headers: req.headers } })
   setSessionCookies(res, renewed)
   return res
 }

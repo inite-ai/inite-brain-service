@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAdmin, extractAccessToken } from '@/lib/server-auth'
+import { extractAccessToken } from '@/lib/server-auth'
+import { access, type Asked, type Scope } from '@/lib/access'
+import type { Section } from '@/lib/access-policy'
 import { brainFetch } from '@/lib/brain-api'
-import { extractProxyPath, collectQuery, isPathAllowed } from '@/lib/bff-proxy'
+import { extractProxyPath, collectQuery, sectionOfPath } from '@/lib/bff-proxy'
 import { LeasesResponseSchema } from '@/lib/contracts/admin-leases'
 import { SchedulerResponseSchema } from '@/lib/contracts/admin-scheduler'
 import { ChangefeedStateResponseSchema } from '@/lib/contracts/admin-changefeed-state'
@@ -395,88 +397,92 @@ function findSchema(method: string, subpath: string): ZodType | undefined {
 }
 
 /**
- * /api/admin/proxy/[...path] — admin-gated BFF for brain backend.
+ * /api/admin/proxy/[...path] — the operator console's BFF for the brain backend.
  *
- * The browser never sees BRAIN_SERVICE_KEY. After the admin session
- * check passes, this route forwards the request to brain with the
- * server-side service key. Only whitelisted brain paths can be
+ * The browser never sees BRAIN_SERVICE_KEY. Every method is behind the
+ * access policy (lib/access.ts `access.route`): the path names the console
+ * section it belongs to, the method says read or write, and the caller
+ * must hold that section. Only the brain paths listed below can be
  * proxied — a defense layer in case of a path-traversal attempt or a
  * misuse of the proxy to reach an endpoint we never intended to expose
- * via the admin UI.
+ * via the admin UI. A path with no section here is not offered.
  */
 
-const ALLOWED_PREFIXES = [
-  // Admin
-  'v1/admin/overview',
-  'v1/admin/audit',
-  'v1/admin/dreams/run',
-  'v1/admin/scenarios',
-  'v1/admin/baselines',
-  'v1/admin/traces',
-  'v1/admin/tenants/',
-  'v1/admin/demo/',
-  'v1/admin/predicates',
-  'v1/admin/router/stats',
-  'v1/admin/reindex/',
-  'v1/admin/calibration',
-  'v1/admin/cost',
-  'v1/admin/jobs',
-  'v1/admin/scheduler',
-  'v1/admin/leases',
-  'v1/admin/changefeed',
-  'v1/admin/maintenance/',
-  'v1/admin/dreams',
-  'v1/admin/config',
-  'v1/admin/dlq',
-  'v1/admin/forgotten',
-  'v1/admin/pii',
-  'v1/admin/operator-actions',
-  'v1/admin/health/components',
-  'v1/admin/migrations',
-  'v1/admin/throttler',
-  'v1/admin/now',
-  // Domain packs + global registry marketplace + source reputation
-  'v1/admin/packs',
-  'v1/admin/registry',
-  'v1/registry',
-  'v1/admin/sources',
-  // Source plane — connections the brain reads existing evidence through
-  'v1/admin/source-connections',
+const SECTION_OF: ReadonlyArray<readonly [string, Section]> = [
+  // Ops
+  ['v1/admin/overview', 'ops'],
+  ['v1/admin/audit', 'ops'],
+  ['v1/admin/dreams', 'ops'],
+  ['v1/admin/cost', 'ops'],
+  ['v1/admin/jobs', 'ops'],
+  ['v1/admin/scheduler', 'ops'],
+  ['v1/admin/changefeed', 'ops'],
+  ['v1/admin/maintenance/', 'ops'],
+  ['v1/admin/operator-actions', 'ops'],
+  ['v1/admin/router/stats', 'ops'],
+  ['v1/admin/predicates', 'ops'],
+  ['v1/admin/sources', 'ops'],
+  // Platform: domain packs, the registry marketplace, and the source plane
+  // (connections the brain reads existing evidence through)
+  ['v1/admin/packs', 'platform'],
+  ['v1/admin/registry', 'platform'],
+  ['v1/registry', 'platform'],
+  ['v1/admin/source-connections', 'platform'],
   // Self-serve keys: the Local agents section issues a brain:write key
   // for an agent. Narrowed server-side to what the admin credential holds.
-  'v1/keys',
+  ['v1/keys', 'platform'],
   // ABAC (policy editor + Key Lens + decisions feed)
-  'v1/admin/policy-sets',
-  'v1/admin/policy/',
-  'v1/admin/keys',
-  // Brain user-facing endpoints used by the Playground tabs
-  'v1/search',
-  'v1/synthesize',
-  'v1/entities/',
-  'v1/scenes',
-  'v1/beliefs',
-  'v1/ingest/mention',
-  'v1/ingest/fact',
-  'v1/ingest/link',
-  'v1/facts/',
-  // Read-aware ops
-  'v1/dreams/run',
-  'v1/search/multi-hop',
-  // Health for the overview header
-  'health',
+  ['v1/admin/policy-sets', 'policies'],
+  ['v1/admin/policy/', 'policies'],
+  ['v1/admin/keys', 'policies'],
+  // Compliance
+  ['v1/admin/config', 'compliance'],
+  ['v1/admin/dlq', 'compliance'],
+  ['v1/admin/forgotten', 'compliance'],
+  ['v1/admin/pii', 'compliance'],
+  // Infra
+  ['health', 'infra'],
+  ['v1/admin/health/components', 'infra'],
+  ['v1/admin/migrations', 'infra'],
+  ['v1/admin/throttler', 'infra'],
+  ['v1/admin/now', 'infra'],
+  ['v1/admin/leases', 'infra'],
+  // Eval
+  ['v1/admin/scenarios', 'evals'],
+  ['v1/admin/baselines', 'evals'],
+  ['v1/admin/calibration', 'evals'],
+  ['v1/admin/traces', 'evals'],
+  // Dev: reindex (and its tenant drop), and the brain user-facing
+  // endpoints the Playground tabs and the graph explorer call
+  ['v1/admin/reindex/', 'dev'],
+  ['v1/admin/tenants/', 'dev'],
+  ['v1/search', 'dev'],
+  ['v1/synthesize', 'dev'],
+  ['v1/entities/', 'dev'],
+  ['v1/scenes', 'dev'],
+  ['v1/beliefs', 'dev'],
+  ['v1/ingest/mention', 'dev'],
+  ['v1/ingest/fact', 'dev'],
+  ['v1/ingest/link', 'dev'],
+  ['v1/facts/', 'dev'],
+  ['v1/dreams/run', 'dev'],
+  // Live
+  ['v1/admin/demo/', 'demoDeck'],
 ]
 
-async function forward(
-  request: NextRequest,
-  path: string[],
-): Promise<NextResponse> {
-  const subpath = path.join('/')
-  if (!isPathAllowed(subpath, { allow: ALLOWED_PREFIXES })) {
-    return NextResponse.json(
-      { error: `path '/${subpath}' is not in the admin proxy allow-list` },
-      { status: 403 },
-    )
-  }
+const ADMIN_ROUTE_PREFIX = '/api/admin/proxy/'
+
+const subpathOf = (request: NextRequest): string =>
+  extractProxyPath(request, ADMIN_ROUTE_PREFIX).join('/')
+
+/** The console section a request's path belongs to. */
+function asked(request: NextRequest): Asked | null {
+  const section = sectionOfPath(subpathOf(request), SECTION_OF)
+  return section ? { section } : null
+}
+
+async function forward(_scope: Scope, request: NextRequest): Promise<NextResponse> {
+  const subpath = subpathOf(request)
 
   const query = collectQuery(request)
 
@@ -543,23 +549,11 @@ async function forward(
   })
 }
 
-const ADMIN_ROUTE_PREFIX = '/api/admin/proxy/'
-
-export const GET = withAdmin((_session, request) =>
-  forward(request, extractProxyPath(request, ADMIN_ROUTE_PREFIX)),
-)
-export const POST = withAdmin((_session, request) =>
-  forward(request, extractProxyPath(request, ADMIN_ROUTE_PREFIX)),
-)
-export const PUT = withAdmin((_session, request) =>
-  forward(request, extractProxyPath(request, ADMIN_ROUTE_PREFIX)),
-)
+export const GET = access.route(asked, forward)
+export const POST = access.route(asked, forward)
+export const PUT = access.route(asked, forward)
 // PATCH had schemas registered (predicates) but no handler — Next
 // answered 405 before the proxy ever saw the call. The source-plane
 // panel pauses/resumes/edits connections through it.
-export const PATCH = withAdmin((_session, request) =>
-  forward(request, extractProxyPath(request, ADMIN_ROUTE_PREFIX)),
-)
-export const DELETE = withAdmin((_session, request) =>
-  forward(request, extractProxyPath(request, ADMIN_ROUTE_PREFIX)),
-)
+export const PATCH = access.route(asked, forward)
+export const DELETE = access.route(asked, forward)

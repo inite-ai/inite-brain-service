@@ -4,39 +4,41 @@
 // admin credentials in here from ever being bundled into JS sent
 // to the browser.
 import 'server-only'
+import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
-import { verifyAccessToken, isAdminFromToken } from './jwt-verify'
+import { verifyAccessToken, isAdminFromToken, type VerifiedToken } from './jwt-verify'
 import { claimsToBeDemo, isDemoToken } from './token-claims'
 import { renewSession, setSessionCookies, type RefreshedTokens } from './token-refresh'
 
-export interface AdminSession {
-  userId: string
-  email: string | null
-  isAdmin: true
-}
-
 /**
- * Any authenticated OAuth user (not necessarily an admin). Backs the
- * end-user product UI under `/[lang]/app/**` and its BFF
- * (`/api/app/proxy`). `isAdmin` is surfaced so the UI can reveal
- * admin-only affordances, but it is never required to enter the app.
+ * A verified session: any authenticated OAuth user. What the person may
+ * open is not decided here; lib/access.ts asks the access policy
+ * (lib/access-policy.ts) with the two claims carried below.
  */
 export interface UserSession {
   userId: string
   email: string | null
+  /** The platform's operator (`platform_role: "superadmin"`), never an organisation role. */
   isAdmin: boolean
   /**
    * A demo persona (auth's demo grant, `/api/auth/demo`): read-only, never
    * an admin, and it reads only the demo workspace (`/api/app/demo`).
    */
   demo: boolean
+  /** The organisation the token names (`org`, the engine's tenant), or null. */
+  orgId: string | null
+  /** The person's role in that one organisation (`org_role`), or null. */
+  orgRole: string | null
 }
 
 // Sentinel value used by dev-bypass + reused by /api/auth/me.
-const DEV_BYPASS_SESSION: AdminSession = {
+const DEV_BYPASS_SESSION: UserSession = {
   userId: 'dev-bypass',
   email: 'dev@local',
   isAdmin: true,
+  demo: false,
+  orgId: 'dev-bypass',
+  orgRole: 'owner',
 }
 
 export async function extractAccessToken(
@@ -53,7 +55,7 @@ export async function extractAccessToken(
  * bypass is ignored when NODE_ENV==='production' regardless of the flag,
  * so a leaked/copied env var can't expose the full-scope admin BFF.
  */
-function devBypass(): AdminSession | null {
+function devBypass(): UserSession | null {
   if (process.env.NODE_ENV === 'production') return null
   if (process.env.ADMIN_DEV_BYPASS !== '1') return null
   return DEV_BYPASS_SESSION
@@ -83,52 +85,50 @@ async function verifiedSession(request: NextRequest): Promise<{
   return fresh && !isDemoToken(fresh) ? { decoded: fresh, renewed } : null
 }
 
-async function getAdminSessionWithRenewal(
-  request: NextRequest,
-): Promise<{ session: AdminSession; renewed: RefreshedTokens | null } | null> {
-  const bypass = devBypass()
-  if (bypass) return { session: bypass, renewed: null }
+const text = (value: unknown): string | null =>
+  typeof value === 'string' && value.length > 0 ? value : null
 
-  const verified = await verifiedSession(request)
-  if (!verified) return null
-  const { decoded, renewed } = verified
-  // A demo persona is never an admin, whatever its token says.
-  if (!isAdminFromToken(decoded)) return null
-
+/** The session a verified token makes. */
+function sessionOf(decoded: VerifiedToken): UserSession {
   return {
-    session: {
-      userId: decoded.sub,
-      email: (decoded.email as string) ?? null,
-      isAdmin: true,
-    },
-    renewed,
+    userId: decoded.sub,
+    email: (decoded.email as string) ?? null,
+    // A demo persona is never an admin, whatever its token says.
+    isAdmin: isAdminFromToken(decoded),
+    demo: isDemoToken(decoded),
+    orgId: text(decoded.org) ?? text(decoded.org_id),
+    orgRole: text(decoded.org_role),
   }
 }
 
 /**
- * Like getAdminSessionWithRenewal but does NOT require admin. Returns a
- * session for any valid OAuth token (audience='brain-landing'). The
+ * A session for any valid OAuth token (audience='brain-landing'). The
  * dev-bypass still applies so local development without auth works.
  */
 async function getUserSessionWithRenewal(
   request: NextRequest,
 ): Promise<{ session: UserSession; renewed: RefreshedTokens | null } | null> {
   const bypass = devBypass()
-  if (bypass) return { session: { ...bypass, demo: false }, renewed: null }
+  if (bypass) return { session: bypass, renewed: null }
 
   const verified = await verifiedSession(request)
   if (!verified) return null
   const { decoded, renewed } = verified
 
-  return {
-    session: {
-      userId: decoded.sub,
-      email: (decoded.email as string) ?? null,
-      isAdmin: isAdminFromToken(decoded),
-      demo: isDemoToken(decoded),
-    },
-    renewed,
-  }
+  return { session: sessionOf(decoded), renewed }
+}
+
+/**
+ * The session of a page render, from the request's cookies. Never renews:
+ * a server component cannot set a cookie, so the edge guard (middleware.ts)
+ * renews before the page runs and hands the fresh token on in the request.
+ */
+export async function pageSession(): Promise<UserSession | null> {
+  const bypass = devBypass()
+  if (bypass) return bypass
+  const token = (await cookies()).get('access_token')?.value
+  const decoded = token ? await verifyAccessToken(token) : null
+  return decoded ? sessionOf(decoded) : null
 }
 
 /** A handler's response, carrying the renewed session cookies when a
@@ -140,8 +140,8 @@ function withRenewedCookies(res: NextResponse, renewed: RefreshedTokens | null):
 
 /**
  * Wraps a Next.js API handler that answers with or without a session
- * (`/api/auth/me`): the handler gets the session or null and always
- * runs. The point is the cookies: a session getter that renews without
+ * (`/api/auth/me`, and under every guard of lib/access.ts): the handler
+ * gets the session or null and always runs. The point is the cookies: a session getter that renews without
  * a wrapper rotates the refresh token at the provider and then DROPS
  * the new one, so the browser keeps a revoked token and the next renewal
  * is read as theft (the provider revokes the whole family). Every route
@@ -159,45 +159,5 @@ export function withSession(
       await handler(resolved?.session ?? null, request),
       resolved?.renewed ?? null,
     )
-  }
-}
-
-/**
- * Wraps a Next.js API handler so it runs for any authenticated user.
- * Returns 401 when there is no valid session. Used by the end-user BFF
- * (`/api/app/proxy`) — access control beyond "is logged in" is enforced
- * by the proxy's allow-list and the reduced M2M scope it requests.
- */
-export function withUser(
-  handler: (
-    session: UserSession,
-    request: NextRequest,
-  ) => Promise<NextResponse>,
-) {
-  return async (request: NextRequest): Promise<NextResponse> => {
-    const resolved = await getUserSessionWithRenewal(request)
-    if (!resolved) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    return withRenewedCookies(await handler(resolved.session, request), resolved.renewed)
-  }
-}
-
-/**
- * Wraps a Next.js API handler so it only runs for admins. Returns 401
- * when no session, 403 when session exists but `isAdmin === false`.
- */
-export function withAdmin(
-  handler: (
-    session: AdminSession,
-    request: NextRequest,
-  ) => Promise<NextResponse>,
-) {
-  return async (request: NextRequest): Promise<NextResponse> => {
-    const resolved = await getAdminSessionWithRenewal(request)
-    if (!resolved) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-    return withRenewedCookies(await handler(resolved.session, request), resolved.renewed)
   }
 }

@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withAdmin, extractAccessToken } from '@/lib/server-auth'
+import { extractAccessToken } from '@/lib/server-auth'
+import { access, type Asked } from '@/lib/access'
+import type { Section } from '@/lib/access-policy'
+import { sectionOfPath } from '@/lib/bff-proxy'
 import { getBrainToken, TokenExchangeError } from '@/lib/brain-api'
 
 /**
@@ -11,38 +14,36 @@ import { getBrainToken, TokenExchangeError } from '@/lib/brain-api'
  * connection, mint the same service-side OAuth token used by the JSON
  * proxy, and pipe the body straight to the browser.
  *
- * Allowlist mirrors the JSON proxy but is intentionally narrower —
- * SSE endpoints are a small fixed set. Anything outside the allowlist
+ * Behind the access policy like the JSON proxy (lib/access.ts `access.route`):
+ * each stream names its console section. The list is intentionally
+ * narrower — SSE endpoints are a small fixed set. Anything outside it
  * rejects with 403.
  */
 
-const ALLOWED_PREFIXES = [
-  'v1/admin/traces/stream',
-  'v1/admin/jobs/stream',
+const SECTION_OF: ReadonlyArray<readonly [string, Section]> = [
+  ['v1/admin/traces/stream', 'evals'],
+  ['v1/admin/jobs/stream', 'ops'],
 ]
 
-function isAllowed(path: string): boolean {
-  const normalized = path.replace(/^\/+/, '').replace(/\?.*$/, '')
-  return ALLOWED_PREFIXES.some(
-    (p) => normalized === p || normalized.startsWith(p),
-  )
+const ROUTE_PREFIX = '/api/admin/sse/'
+
+const subpathOf = (request: NextRequest): string => {
+  const { pathname } = request.nextUrl
+  return pathname.startsWith(ROUTE_PREFIX) ? pathname.slice(ROUTE_PREFIX.length) : ''
+}
+
+/** The console section a stream belongs to. */
+function asked(request: NextRequest): Asked | null {
+  const section = sectionOfPath(subpathOf(request), SECTION_OF)
+  return section ? { section } : null
 }
 
 const SSE_SCOPE =
   process.env.BRAIN_SCOPE || 'brain:read brain:write brain:admin brain:read_pii'
 
-export const GET = withAdmin(async (_session, request) => {
+export const GET = access.route(asked, async (_scope, request) => {
   const u = request.nextUrl
-  const prefix = '/api/admin/sse/'
-  const subpath = u.pathname.startsWith(prefix)
-    ? u.pathname.slice(prefix.length)
-    : ''
-  if (!isAllowed(subpath)) {
-    return NextResponse.json(
-      { error: `path '/${subpath}' is not in the SSE allow-list` },
-      { status: 403 },
-    )
-  }
+  const subpath = subpathOf(request)
   const target =
     (process.env.BRAIN_API_URL || 'https://brain.inite.ai') +
     `/${subpath}${u.search}`
@@ -89,4 +90,4 @@ export const GET = withAdmin(async (_session, request) => {
       'X-Accel-Buffering': 'no',
     },
   })
-}) as unknown as (req: NextRequest) => Promise<NextResponse>
+})

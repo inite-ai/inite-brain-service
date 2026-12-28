@@ -1,11 +1,8 @@
-'use client'
+import { access } from '@/lib/access'
+import View from './view'
 
-import { useParams } from 'next/navigation'
-import { DemoWorkspace } from '../../../../components/demo-session/DemoWorkspace'
-import { normalizeLang } from '../../../../lib/i18n'
-
-/** /[lang]/app/demo — Ana's workspace at Atlântica Group (demo), for a demo session. */
-export default function DemoPage() {
-  const params = useParams<{ lang: string }>()
-  return <DemoWorkspace lang={normalizeLang(params?.lang)} />
+/** The gate is asked here, on the server; the page itself is the client component beside it. */
+export default async function DemoPage() {
+  await access.page('demo')
+  return <View />
 }

@@ -58,3 +58,23 @@ export function isPathAllowed(
     return normalized.startsWith(boundary)
   })
 }
+
+/**
+ * The section a path belongs to: the value of the longest prefix that
+ * matches it on a segment boundary (so `v1/admin/health/components` is not
+ * read as `health`), or null when no prefix does or a deny suffix applies.
+ * One table is both the allow-list and the map to the access policy: a path
+ * that names no section is not offered.
+ */
+export function sectionOfPath<S>(
+  rawPath: string,
+  table: ReadonlyArray<readonly [prefix: string, section: S]>,
+  deny: string[] = [],
+): S | null {
+  let best: readonly [string, S] | null = null
+  for (const entry of table) {
+    if (!isPathAllowed(rawPath, { allow: [entry[0]], deny })) continue
+    if (!best || entry[0].length > best[0].length) best = entry
+  }
+  return best ? best[1] : null
+}
