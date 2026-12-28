@@ -402,6 +402,20 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: brain-landing/pnpm-lock.yaml
 
+      # Shared @inite packages are installed from GitHub Packages
+      # (brain-landing/.npmrc). The token goes to the runner's own ~/.npmrc,
+      # never into the repository. A run without the secret (a pull request
+      # from a fork has none) stops here and says why.
+      - name: Registry token
+        env:
+          INITE_PACKAGES_TOKEN: ${{ secrets.INITE_PACKAGES_TOKEN }}
+        run: |
+          if [ -z "$INITE_PACKAGES_TOKEN" ]; then
+            echo "::error::The secret INITE_PACKAGES_TOKEN is not available to this run (a token with read:packages for the inite-ai organisation; for Dependabot pull requests it is a Dependabot secret of the same name). brain-landing cannot install its @inite-ai packages without it."
+            exit 1
+          fi
+          printf '//npm.pkg.github.com/:_authToken=%s\n' "$INITE_PACKAGES_TOKEN" > "$HOME/.npmrc"
+
       - name: Install
         run: pnpm install --frozen-lockfile
 

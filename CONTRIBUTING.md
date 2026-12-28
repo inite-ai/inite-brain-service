@@ -55,6 +55,24 @@ pnpm start:dev
 If something breaks at setup, **file an issue** — that probably means our
 onboarding docs are wrong. Don't suffer in silence.
 
+
+### The landing app (`brain-landing/`)
+
+`brain-landing` has its own lockfile and installs one shared package,
+`@inite/landing`, from GitHub Packages (`brain-landing/.npmrc` names the
+registry; `package.json` aliases it to `@inite-ai/landing`). That registry
+needs a token even to read, so `pnpm install` in `brain-landing/` works only
+with a token that has `read:packages` for the `inite-ai` organisation in your
+own `~/.npmrc`:
+
+```
+//npm.pkg.github.com/:_authToken=<token>
+```
+
+The engine (everything outside `brain-landing/`) needs no token. A pull
+request from a fork cannot run the landing's CI job, which reads the token
+from a repository secret; a maintainer runs it.
+
 ## The four hard bars for a PR
 
 ### 1. Tests pass

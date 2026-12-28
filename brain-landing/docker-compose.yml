@@ -6,8 +6,16 @@ services:
       context: .
       args:
         NEXT_PUBLIC_BRAIN_API_URL: ${NEXT_PUBLIC_BRAIN_API_URL:-https://brain.inite.ai}
+      # The registry token for the shared @inite packages (see .npmrc),
+      # mounted for the install steps only.
+      secrets:
+        - npmrc
     image: inite/brain-landing:latest
     container_name: brain-landing-local
     ports:
       - "${LANDING_HOST_PORT:-3030}:3030"
     restart: unless-stopped
+
+secrets:
+  npmrc:
+    file: ${NPMRC:-~/.npmrc}

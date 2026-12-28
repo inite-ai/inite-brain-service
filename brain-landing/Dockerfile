@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ────────────────────────────────────────────────────────────────
 # brain-landing — Next.js 16 + Tailwind 4 + MDX
 #
@@ -5,6 +6,14 @@
 # to already be in place. Run `pnpm skills:pack` from the parent
 # inite-brain-service repo before `docker build`, or wire it into
 # CI before the build-push step.
+#
+# Shared @inite packages come from GitHub Packages (.npmrc names the
+# registry). The install needs a token, passed as a build secret so it is
+# in no layer and not in the image:
+#
+#   docker build --secret id=npmrc,src=$HOME/.npmrc brain-landing
+#
+# where the file holds `//npm.pkg.github.com/:_authToken=<token>`.
 # ────────────────────────────────────────────────────────────────
 
 FROM node:22-alpine@sha256:16e22a550f3863206a3f701448c45f7912c6896a62de43add43bb9c86130c3e2 AS builder
@@ -15,11 +24,11 @@ RUN corepack enable && corepack prepare pnpm@10 --activate
 
 # Deps first for cache hits. pnpm-workspace.yaml makes this folder its own
 # workspace root, so the local pnpm-lock.yaml is the single source of truth.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# @inite/landing (the family research block under blog posts) is a vendored
-# tarball the lockfile points at, so it has to be in place before install.
-COPY vendor ./vendor
-RUN pnpm install --frozen-lockfile
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+# @inite/landing (the family research block under blog posts) is installed
+# from the registry; the token is mounted for this step only.
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
+    pnpm install --frozen-lockfile
 
 # Then sources.
 COPY tsconfig.json next.config.js postcss.config.js tailwind.config.js next-env.d.ts mdx-components.tsx ./
@@ -44,9 +53,9 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@10 --activate
 
 # Only what's needed at runtime.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY vendor ./vendor
-RUN pnpm install --frozen-lockfile --prod
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+RUN --mount=type=secret,id=npmrc,target=/root/.npmrc,required=true \
+    pnpm install --frozen-lockfile --prod
 
 COPY --from=builder /app/.next ./.next
 COPY --from=builder /app/public ./public
