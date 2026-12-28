@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.3](https://github.com/inite-ai/inite-brain-service/compare/v2.25.2...v2.25.3) (2026-12-28)
+
+
+### Bug Fixes
+
+* **dreams:** serialize tenant runs and retain evidence for queued jobs ([#1148](https://github.com/inite-ai/inite-brain-service/issues/1148)) ([5dc57a6](https://github.com/inite-ai/inite-brain-service/commit/5dc57a61548feddff3529ce492c9eb30d377614d))
+
 ## [2.25.2](https://github.com/inite-ai/inite-brain-service/compare/v2.25.1...v2.25.2) (2026-12-27)
 
 
