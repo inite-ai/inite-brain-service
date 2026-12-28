@@ -146,7 +146,7 @@ export class PredicateRegistryService {
    * Idempotently INSERT every CORE_PREDICATE that isn't already in the
    * tenant's knowledge_predicate table. Pre-existing rows are NOT touched
    * (operator overrides + admin-added predicates survive bootstrap).
-   * Called lazily on first registry read per tenant per process.
+   * Called lazily on first full snapshot or registry maintenance, never by a row filter.
    */
   private async ensureBootstrap(companyId: string): Promise<void> {
     if (this.bootstrapped.has(companyId)) return;
@@ -254,6 +254,8 @@ export class PredicateRegistryService {
         }
       }
     });
+    // A model-free reader may have loaded the pre-seed rows during this pass.
+    this.invalidate(companyId);
     this.bootstrapped.set(companyId, true);
   }
 
@@ -265,6 +267,11 @@ export class PredicateRegistryService {
    */
   async getSnapshot(companyId: string): Promise<PredicateSnapshot> {
     await this.ensureBootstrap(companyId);
+    return this.readSnapshot(companyId);
+  }
+
+  /** Read persisted policy without triggering seed writes or model work. */
+  private async readSnapshot(companyId: string): Promise<PredicateSnapshot> {
     const cached = this.cache.get(companyId);
     if (cached && Date.now() - cached.loadedAt < SNAPSHOT_TTL_MS) {
       return cached.snapshot;
@@ -273,13 +280,17 @@ export class PredicateRegistryService {
     // load and registers the promise; concurrent callers await the same one.
     const inFlight = this.snapshotInFlight.get(companyId);
     if (inFlight) return inFlight;
-    const load = this.loadFresh(companyId)
+    const load: Promise<PredicateSnapshot> = this.loadFresh(companyId)
       .then((snapshot) => {
+        // An invalidated read may finish after a newer one. Never publish it.
+        if (this.snapshotInFlight.get(companyId) !== load) return snapshot;
         this.cache.set(companyId, { snapshot, loadedAt: Date.now() });
         this.coldWarned.delete(companyId);
         return snapshot;
       })
-      .finally(() => this.snapshotInFlight.delete(companyId));
+      .finally(() => {
+        if (this.snapshotInFlight.get(companyId) === load) this.snapshotInFlight.delete(companyId);
+      });
     this.snapshotInFlight.set(companyId, load);
     return load;
   }
@@ -331,6 +342,10 @@ export class PredicateRegistryService {
     // Fallback: CORE seed table by predicate id. Covers the case where the
     // tenant snapshot wasn't preloaded yet (early-boot search path) — the
     // policy reflects the code-side defaults until the cache populates.
+    return this.seedPolicy(predicate);
+  }
+
+  private seedPolicy(predicate: string): PredicateDefinition {
     const seed = SEED_PREDICATES.find((p) => p.predicateId === predicate);
     return seed ? withClassScope(seed) : DEFAULT_FALLBACK;
   }
@@ -347,7 +362,11 @@ export class PredicateRegistryService {
    */
   async rowPolicyLookup(companyId: string): Promise<(predicate: string) => PredicateDefinition> {
     try {
-      await this.getSnapshot(companyId);
+      // A connections read must not start embedding backfill. Keep a reference
+      // for this request even if a concurrent bootstrap evicts the cache.
+      const snapshot = await this.readSnapshot(companyId);
+      const policies = snapshot.policyById ?? snapshot.byId;
+      return (predicate) => policies.get(predicate) ?? this.seedPolicy(predicate);
     } catch (e) {
       this.logger.warn(
         `rowPolicyLookup: snapshot load failed for ${companyId} (${(e as Error).message}); using seed policies`,
@@ -358,6 +377,7 @@ export class PredicateRegistryService {
 
   /** Invalidate cache for a tenant (called after admin edits). */
   invalidate(companyId: string): void {
+    this.snapshotInFlight.delete(companyId);
     this.cache.delete(companyId);
   }
 

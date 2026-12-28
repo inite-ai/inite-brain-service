@@ -147,3 +147,43 @@ describe('noteAutoInsert — the freshly written policy is readable at once', ()
     expect(s.policyFor('co_x', 'coined').predicateId).toBe(DEFAULT_FALLBACK.predicateId);
   });
 });
+
+describe('cold connection reads', () => {
+  it('uses persisted scopes without starting a model or writing, then lets bootstrap refresh the cache', async () => {
+    const queries: string[] = [];
+    let embeds = 0;
+    const db = {
+      query: async (sql: string) => {
+        queries.push(sql);
+        if (sql.includes('OMIT embedding')) {
+          const row = {
+            predicateId: 'review_of',
+            status: 'proposed',
+            requiresScope: 'brain:read_pii',
+          };
+          return [[], [row]];
+        }
+        return [[]];
+      },
+    };
+    const store = { withCompany: (_: string, cb: (conn: typeof db) => unknown) => cb(db) };
+    const embedder = {
+      embedManyForWrite: async () => {
+        embeds++;
+        return [];
+      },
+    };
+    const svc = new PredicateRegistryService(store as never, embedder as never, makeConfig());
+    const [first, second] = await Promise.all([svc.rowPolicyLookup('a'), svc.rowPolicyLookup('a')]);
+    expect(queries.filter((q) => q.includes('OMIT embedding'))).toHaveLength(1);
+    expect(queries.every((q) => q.trim().startsWith('SELECT'))).toBe(true);
+    expect(embeds).toBe(0);
+    expect(first('review_of').requiresScope).toBe('brain:read_pii');
+    expect(second('review_of')).toEqual(first('review_of'));
+    await svc.getSnapshot('a');
+    expect(embeds).toBe(1);
+    expect(queries.filter((q) => q.includes('OMIT embedding'))).toHaveLength(2);
+    svc.invalidate('a');
+    expect(first('review_of').requiresScope).toBe('brain:read_pii');
+  });
+});
