@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.4](https://github.com/inite-ai/inite-brain-service/compare/v2.25.3...v2.25.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* **ai:** read graph policies without triggering model backfill ([#1150](https://github.com/inite-ai/inite-brain-service/issues/1150)) ([1ecb4f9](https://github.com/inite-ai/inite-brain-service/commit/1ecb4f97008517ebd26de42eb9371eec288ed021))
+
 ## [2.25.3](https://github.com/inite-ai/inite-brain-service/compare/v2.25.2...v2.25.3) (2026-12-28)
 
 
