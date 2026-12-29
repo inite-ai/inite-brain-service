@@ -1,11 +1,11 @@
 import { independent, requiresRoots } from '../src/strategy/independent-evidence';
 
-const agentRole = 'atlas-review';
+const agentRole = 'ev1.s.' + 'f'.repeat(32);
 const lesson = { agentRole, sourceExperienceIds: ['a', 'b'], textExperienceIds: ['a', 'b'] };
 const source = (id: string, root: string) => ({
   id,
   agentRole,
-  verifiedRef: 'review-source:' + root.repeat(32),
+  verifiedRef: 'ev1:s:' + 'f'.repeat(32) + ':' + root.repeat(32),
   outcome: 'success',
 });
 const evidence = () =>
@@ -37,27 +37,27 @@ it('counts originating sources, never copies, summaries, or partial labels', () 
 });
 
 it('keeps independent full UTC days within one product and measurement', () => {
-  const role = 'family-failure-shop';
+  const role = 'ev1.d.' + 'a'.repeat(32);
   expect(requiresRoots(role)).toBe(true);
-  expect(requiresRoots('site-reliability')).toBe(true);
+
   expect(requiresRoots('coder')).toBe(false);
   const rows = evidence();
   const probe = (id: string, ref: string) => ({
     ...source(id, id),
     agentRole: role,
-    verifiedRef: 'probe-window:' + ref,
+    verifiedRef: 'ev1:d:' + ref,
   });
-  rows.set('a', probe('a', 'failure-v1-shop-2025-02-01'));
+  rows.set('a', probe('a', 'a'.repeat(32) + ':2025-02-01'));
   for (const invalid of [
-    'failure-v1-shop-2025-02-01',
-    'failure-v1-shop-2025-02-30',
-    'failure-v1-shop-2999-01-12',
-    'failure-v1-food-2025-02-02',
-    'latency-v1-shop-2025-02-02',
+    'a'.repeat(32) + ':2025-02-01',
+    'a'.repeat(32) + ':2025-02-30',
+    'a'.repeat(32) + ':2999-01-12',
+    'b'.repeat(32) + ':2025-02-02',
+    'c'.repeat(32) + ':2025-02-02',
   ]) {
     rows.set('b', probe('b', invalid));
     expect(independent({ ...lesson, agentRole: role }, rows)).toBe(false);
   }
-  rows.set('b', probe('b', 'failure-v1-shop-2025-02-02'));
+  rows.set('b', probe('b', 'a'.repeat(32) + ':2025-02-02'));
   expect(independent({ ...lesson, agentRole: role }, rows)).toBe(true);
 });

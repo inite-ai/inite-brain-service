@@ -286,13 +286,19 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
   });
 
   it('keeps family lessons in shadow until two independent days and rejects circular ratings', async () => {
-    const agentRole = 'probe-latency-shop';
+    const agentRole = 'ev1.d.' + 'a'.repeat(32);
+    await record(f.apiKey, {
+      task: JEST_TASK,
+      agentRole: 'legacy',
+      share: 'tenant',
+      verified: { by: 'checker', ref: 'old' },
+    });
     const day = async (n: number) => {
       const r = await record(f.apiKey, {
         task: JEST_TASK,
         agentRole,
         share: 'tenant',
-        verified: { by: 'checker', ref: 'probe-window:latency-v1-shop-2024-05-0' + n },
+        verified: { by: 'checker', ref: 'ev1:d:' + 'a'.repeat(32) + ':2024-05-0' + n },
       });
       expect(r.status).toBe(201);
       return r.body.experienceId as string;
@@ -304,6 +310,10 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
     const first = await day(1);
     await distill();
     expect(await get()).toHaveLength(0);
+    const unfiltered = await mcp(f.apiKey, 'recall_strategies', { task: JEST_TASK });
+    expect(
+      unfiltered.structuredContent.strategies.map((s: { agentRole: string }) => s.agentRole),
+    ).not.toContain('legacy');
     await day(1);
     await distill();
     expect(await get()).toHaveLength(0);
