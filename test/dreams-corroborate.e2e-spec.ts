@@ -39,6 +39,12 @@ describe('dreams corroborate — apply statement (real SurrealDB)', () => {
     return res.body.factId as string;
   };
 
+  const withdraw = (id: string) =>
+    f.http
+      .post('/v1/facts/' + encodeURIComponent(id) + '/retract')
+      .set(auth())
+      .send({ reason: 'withdrawal test', retractedBy: { source: 'human' } });
+
   it('retags the younger row and bumps the incumbent with origin-dedup', async () => {
     // Different wording → stub embeddings diverge → both land active
     // (no ingest-time corroboration to get in the way).
@@ -106,6 +112,10 @@ describe('dreams corroborate — apply statement (real SurrealDB)', () => {
       const second = await readIncumbent();
       expect(second.count).toBe(1);
       expect(second.originKeys).toEqual(['rent:bot_b']);
+      expect((await withdraw(youngerId)).status).toBe(201);
+      expect(await readIncumbent()).toMatchObject({ count: 0, originKeys: [], sourceKeys: [] });
+      expect((await withdraw(youngerId)).body.cascadedFactIds).toEqual([]);
+      expect((await readIncumbent()).count).toBe(0);
     });
   });
 
@@ -137,6 +147,73 @@ describe('dreams corroborate — apply statement (real SurrealDB)', () => {
         ids,
       );
       expect(rows).toEqual(['retracted']);
+    });
+  });
+
+  it('keeps a second witness from one origin until the last copy is withdrawn, including a cascade', async () => {
+    const primary = await ingest('reservations open in June', 'office');
+    const a = await ingest('June reservations now available', 'booking');
+    const b = await ingest('bookings available from June', 'booking');
+    const independent = await ingest('June dates released', 'calendar');
+    const parent = await ingest('published schedule', 'source');
+    const service = f.app.get(DreamsCorroborateService);
+    await f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
+      for (const id of [a, b, independent]) {
+        expect(
+          await service.applyCorroboration(db, { incumbent: { id: primary }, younger: { id } }),
+        ).toBe(true);
+      }
+      const read = async () => {
+        const [rows] = await db.query<
+          [Array<{ count: number; originKeys: string[]; sourceKeys: string[] }>]
+        >("SELECT VALUE corroboration FROM type::record('knowledge_fact',$id)", {
+          id: primary.split(':')[1],
+        });
+        return rows[0]!;
+      };
+      expect((await read()).count).toBe(2);
+      expect((await withdraw(a)).status).toBe(201);
+      expect((await read()).count).toBe(2);
+      // Legacy summaries used to be eligible for corroboration.
+      await db.query(
+        "UPDATE type::record('knowledge_fact',$b) SET derivedFrom = [type::record('knowledge_fact',$parent)]",
+        { b: b.split(':')[1], parent: parent.split(':')[1] },
+      );
+      const result = await withdraw(parent);
+      expect(result.status).toBe(201);
+      expect(result.body.cascadedFactIds).toContain(b);
+      expect(await read()).toMatchObject({
+        count: 1,
+        originKeys: ['rent:calendar'],
+        sourceKeys: ['rent:calendar'],
+      });
+      expect((await withdraw(independent)).status).toBe(201);
+      expect((await read()).count).toBe(0);
+    });
+  });
+
+  it('does not replace a withdrawn witness with a foreign owner or run', async () => {
+    const primary = await ingest('service covers the city', 'city');
+    const witness = await ingest('coverage in town', 'map');
+    const foreign = await ingest('inside municipal limits', 'map');
+    const run = await ingest('urban coverage', 'map');
+    const service = f.app.get(DreamsCorroborateService);
+    await f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
+      for (const id of [witness, foreign, run]) {
+        expect(
+          await service.applyCorroboration(db, { incumbent: { id: primary }, younger: { id } }),
+        ).toBe(true);
+      }
+      await db.query(
+        "UPDATE type::record('knowledge_fact',$foreign) SET userId='another'; UPDATE type::record('knowledge_fact',$run) SET runId='another-run'",
+        { foreign: foreign.split(':')[1], run: run.split(':')[1] },
+      );
+      expect((await withdraw(witness)).status).toBe(201);
+      const [counts] = await db.query(
+        "SELECT VALUE corroboration.count FROM type::record('knowledge_fact',$id)",
+        { id: primary.split(':')[1] },
+      );
+      expect(counts).toEqual([0]);
     });
   });
 });
