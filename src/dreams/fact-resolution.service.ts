@@ -401,7 +401,10 @@ export class FactResolutionService {
       return out;
     }
     for (const action of actions) {
-      await this.write(db, action);
+      if ((await this.write(db, action)) === false) {
+        out.stale++;
+        continue;
+      }
       await this.writeSupportEdges(db, action);
       if (action.kind === 'supersede') out.superseded += 1;
       else if (action.kind === 'corroborate') out.corroborated += 1;
@@ -444,7 +447,7 @@ export class FactResolutionService {
     }
   }
 
-  private async write(db: Surreal, action: ResolutionAction): Promise<void> {
+  private async write(db: Surreal, action: ResolutionAction): Promise<void | boolean> {
     switch (action.kind) {
       case 'supersede':
         // A winner that was competing against the loser becomes active
@@ -453,11 +456,14 @@ export class FactResolutionService {
         await this.resolver.markSuperseded(db, action.loser, action.winner);
         return;
       case 'corroborate':
-        await this.corroborate.applyCorroboration(db, {
-          incumbent: { id: action.incumbent } as never,
-          younger: { id: action.younger } as never,
-        });
-        return;
+        return this.corroborate.applyCorroboration(
+          db,
+          {
+            incumbent: { id: action.incumbent },
+            younger: { id: action.younger },
+          },
+          true,
+        );
       case 'dispute':
         // The claim competes beside the record value, linked to it so it
         // keeps a rival (fn::fact_has_rival); the record is not touched.

@@ -102,7 +102,7 @@ function mkDb(opts: {
       return [opts.membersByGroup[key] ?? []];
     }
     if (sql.includes(`status = 'corroborating'`)) {
-      return [[]];
+      return [true];
     }
     throw new Error(`unexpected query: ${sql}`);
   });

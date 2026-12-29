@@ -131,7 +131,7 @@ function dreamsWork(query: Query, over: Record<string, unknown> = {}) {
     findCandidateGroups: jest.fn(async () => ({ groups: [], backlog: 0 })),
     fetchGroupMembers: jest.fn(async () => []),
     selectPairs: jest.fn(() => []),
-    applyCorroboration: jest.fn(async () => undefined),
+    applyCorroboration: jest.fn(async () => true),
   };
   const work = new DreamsWorkService(
     surreal as never,

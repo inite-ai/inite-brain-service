@@ -108,4 +108,35 @@ describe('dreams corroborate — apply statement (real SurrealDB)', () => {
       expect(second.originKeys).toEqual(['rent:bot_b']);
     });
   });
+
+  it('rejects stale, derived and retracted sources even after pair selection', async () => {
+    const a = await ingest('supply terms January', 'terms_a');
+    const b = await ingest('January supply terms', 'terms_b');
+    const service = f.app.get(DreamsCorroborateService);
+    await f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
+      const apply = () =>
+        service.applyCorroboration(db, { incumbent: { id: a }, younger: { id: b } });
+      const ids = { a: a.split(':')[1], b: b.split(':')[1] };
+      await db.query(
+        "UPDATE type::record('knowledge_fact', $b) SET derivedFrom = [type::record('knowledge_fact', $a)]",
+        ids,
+      );
+      expect(await apply()).toBe(false);
+      await db.query(
+        "UPDATE type::record('knowledge_fact', $b) SET derivedFrom = [], staleAt = time::now()",
+        ids,
+      );
+      expect(await apply()).toBe(false);
+      await db.query(
+        "UPDATE type::record('knowledge_fact', $b) SET staleAt = NONE, status='retracted', retractedAt=time::now()",
+        ids,
+      );
+      expect(await apply()).toBe(false);
+      const [rows] = await db.query(
+        "SELECT VALUE status FROM type::record('knowledge_fact',$b)",
+        ids,
+      );
+      expect(rows).toEqual(['retracted']);
+    });
+  });
 });
