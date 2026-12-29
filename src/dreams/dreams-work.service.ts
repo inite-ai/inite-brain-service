@@ -320,7 +320,7 @@ export class DreamsWorkService {
     if (!incumbent || !younger) return 'stale';
     if (pairSignature(incumbent.object, younger.object) !== p.signature) return 'stale';
     if (verdict === 'same_assertion') {
-      await this.corroborate.applyCorroboration(db, { incumbent, younger });
+      if (!(await this.corroborate.applyCorroboration(db, { incumbent, younger }))) return 'stale';
     } else {
       await recordPairVerdict(db, {
         kind: 'corroborate',
