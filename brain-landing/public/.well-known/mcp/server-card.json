@@ -1,0 +1,34 @@
+{
+  "name": "inite-brain",
+  "title": "INITE Brain",
+  "description": "Agent memory. Reading or changing workspace data requires sign-in.",
+  "websiteUrl": "https://brain.inite.ai",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://brain.inite.ai/mcp",
+      "authentication": {
+        "required": false,
+        "schemes": [
+          "oauth2"
+        ]
+      }
+    },
+    {
+      "type": "streamable-http",
+      "url": "https://brain.inite.ai/mcp/{companyId}",
+      "authentication": {
+        "required": true,
+        "schemes": [
+          "oauth2"
+        ]
+      },
+      "variables": {
+        "companyId": {
+          "description": "Your company ID",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}
