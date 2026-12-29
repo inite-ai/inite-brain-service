@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.6](https://github.com/inite-ai/inite-brain-service/compare/v2.25.5...v2.25.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **strategy:** enforce independent evidence across machine roles ([#1157](https://github.com/inite-ai/inite-brain-service/issues/1157)) ([c21fa5a](https://github.com/inite-ai/inite-brain-service/commit/c21fa5a98b87b80894b1f2cacd3eed85f225f844))
+* **strategy:** require independent evidence for family advice ([#1155](https://github.com/inite-ai/inite-brain-service/issues/1155)) ([7752322](https://github.com/inite-ai/inite-brain-service/commit/7752322db97399adea6e6a02f8c4bff1f749a967))
+
 ## [2.25.5](https://github.com/inite-ai/inite-brain-service/compare/v2.25.4...v2.25.5) (2026-12-29)
 
 
