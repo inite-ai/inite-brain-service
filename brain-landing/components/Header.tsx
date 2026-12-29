@@ -46,7 +46,7 @@ export function Header({ lang, context, landing = false }: Props) {
 
   return (
     <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/75 backdrop-blur supports-[backdrop-filter]:bg-[var(--bg)]/55">
-      <div className={`max-w-6xl mx-auto px-5 flex items-center justify-between gap-3 ${landing ? 'min-h-16 py-3 flex-wrap sm:flex-nowrap' : 'h-14'}`}>
+      <div className={`max-w-6xl mx-auto px-5 flex items-center justify-between gap-3 ${landing ? 'min-h-16 py-3 flex-wrap sm:flex-nowrap' : 'min-h-14 flex-wrap py-2'}`}>
         <div className="flex items-center gap-3 min-w-0">
           <Link href={`/${lang}`} className="flex items-center gap-2.5 group">
             <span
@@ -71,7 +71,7 @@ export function Header({ lang, context, landing = false }: Props) {
           )}
         </div>
 
-        <nav className={`flex items-center gap-1 text-sm ${landing ? 'landing-nav w-full sm:w-auto justify-between' : ''}`}>
+        <nav className={`flex items-center gap-1 text-sm ${landing ? 'landing-nav w-full flex-wrap sm:w-auto justify-between' : ''}`}>
           <Link
             href={`/${lang}/docs`}
             className="u-mono text-[12px] h-8 px-2.5 hidden sm:inline-flex items-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-overlay)] rounded-md"
@@ -94,7 +94,7 @@ export function Header({ lang, context, landing = false }: Props) {
             href={`https://github.com/${REPO}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="u-mono text-[12px] h-8 pl-2.5 pr-2 inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--data)] transition-colors"
+            className="u-mono text-[12px] h-8 pl-2.5 pr-2 hidden md:inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] text-[var(--text-muted)] hover:text-[var(--text)] hover:border-[var(--data)] transition-colors"
           >
             <Star className="w-3.5 h-3.5" />
             {t.nav.star}
@@ -104,7 +104,7 @@ export function Header({ lang, context, landing = false }: Props) {
               </span>
             )}
           </a>
-          {landing && <Link href={`/${lang}/app`} className="hidden sm:inline-flex min-h-11 items-center px-3 text-sm text-[var(--signal)] hover:underline">{t.nav.openApp}</Link>}
+          {landing && <Link href={`/${lang}/app`} className="inline-flex min-h-11 items-center px-3 text-sm text-[var(--signal)] hover:underline">{t.nav.openApp}</Link>}
           {auth.isAdmin && (
             <Link
               href={`/${lang}/admin/graph`}

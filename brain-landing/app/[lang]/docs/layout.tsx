@@ -69,7 +69,7 @@ export default function DocsLayout({ children }: Props) {
           </nav>
         </aside>
 
-        <main className="py-8 max-w-3xl min-w-0">
+        <main className="py-8 max-w-3xl min-w-0 [overflow-wrap:anywhere]">
           {currentPage && (
             <nav
               aria-label="Breadcrumb"
