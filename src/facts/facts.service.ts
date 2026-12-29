@@ -7,10 +7,11 @@ import {
 } from '@nestjs/common';
 import { assertionOf, type Assertion, type InferredBy } from '../common/assertion';
 import { StringRecordId, Surreal } from 'surrealdb';
-import { SurrealService, dbMerge, queryFirst, queryRows } from '../db/surreal.service';
+import { SurrealService, queryFirst, queryRows } from '../db/surreal.service';
 import { MetricsService } from '../metrics/metrics.service';
 import { PredicateRegistryService } from '../ai/predicate-registry.service';
 import { EpisodeReadStoreService, EpisodeQuoteRow } from '../episodes/episode-read-store.service';
+import { withdrawWithSupport } from './withdraw-with-support';
 import { RetractFactDto } from './dto/retract.dto';
 import { BrainScope } from '../auth/api-key.types';
 import { pinUserScope, runCondition, userReadFence } from '../auth/user-scope';
@@ -856,20 +857,7 @@ export class FactsService {
         };
       }
 
-      const cascaded = await this.cascadeRetract({
-        db,
-        parentFactId: String(existing.id),
-        now,
-        reason: dto.reason,
-      });
-
-      await dbMerge(db, `knowledge_fact:${ref.id}`, {
-        status: 'retracted',
-        retractedAt: now,
-        retractedBy: dto.retractedBy.source,
-        retractionReason: dto.reason,
-        validUntil: existing.validUntil ?? now,
-      });
+      const cascaded = await withdrawWithSupport(db, { rid: ref.id, dto, now });
 
       // Revive the supersede chain. Any fact that was marked
       // superseded by this fact and was NOT separately retracted on
@@ -940,39 +928,6 @@ export class FactsService {
       { rid },
     );
     return rows.map((r) => String(r.id));
-  }
-
-  /**
-   * Walk derivedFrom edges. Any fact whose derivedFrom contains the retracted
-   * fact (and has no other still-active parent) gets cascade-retracted.
-   *
-   * For 0.1.0 we apply a simpler rule: if any parent is retracted, the child
-   * is retracted. Lazy re-validation on retrieval is a 0.2.0 enhancement.
-   */
-  private async cascadeRetract({
-    db,
-    parentFactId,
-    now,
-    reason,
-  }: {
-    db: Surreal;
-    parentFactId: string;
-    now: Date;
-    reason: string;
-  }): Promise<string[]> {
-    // Atomic reverse-derivedFrom closure in one call (migration 0069). Replaces
-    // the former per-node SELECT + per-child UPDATE loop, which was N+1 and
-    // interleavable with a concurrent retract / a child inserted mid-walk. The
-    // stored fn recurses level-by-level with a single set-based UPDATE each,
-    // applying identical field semantics.
-    const rid = this.normalizeFactId(parentFactId).id;
-    const [rows] = await db.query<[unknown[]]>(
-      `RETURN fn::cascade_retract(
-         [type::record('knowledge_fact', $rid)], $reason, $now
-       )`,
-      { rid, reason, now },
-    );
-    return ((rows as unknown[]) ?? []).map((r) => String(r));
   }
 
   /**

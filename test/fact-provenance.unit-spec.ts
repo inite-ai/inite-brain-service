@@ -49,6 +49,7 @@ function makeStack(opts: {
   const dbFor = (companyId: string) => ({
     query: async (sql: string, params?: Record<string, unknown>) => {
       queries.push({ sql, params });
+      if (sql.includes('fn::cascade_retract(') || sql.includes('WHERE supersededBy =')) return [[]];
       if (sql.includes("type::record('knowledge_fact'")) {
         const rows = (opts.factsByCompany[companyId] ?? []).filter(
           (f) => String(f.id) === `knowledge_fact:${String(params?.rid)}`,
@@ -992,7 +993,7 @@ describe('FACTS_API_ENABLED gate (controller)', () => {
 describe('FactsService.retract() — ownership fence', () => {
   const WRITE = ['brain:write'] as BrainScope[];
   const WRITE_ADMIN = ['brain:write', 'brain:admin'] as BrainScope[];
-  const dto = { reason: 'test' } as RetractFactDto;
+  const dto: RetractFactDto = { reason: 'test', retractedBy: { source: 'human' } };
 
   const USER_FACT_U2: Row = {
     id: 'knowledge_fact:f1',
@@ -1041,13 +1042,10 @@ describe('FactsService.retract() — ownership fence', () => {
   });
 
   it('user-bound token: OWN fact passes the fence (mutation reached)', async () => {
-    const { svc } = makeStack({
+    const { svc, queries } = makeStack({
       factsByCompany: { co_a: [{ ...USER_FACT_U2, userId: 'u1' }] },
     });
     await runWithRequestContext({ correlationId: 'test', authUserId: 'u1' }, async () => {
-      // The stub has no dbMerge surface — reaching the mutation step
-      // (past every fence) throws a non-HTTP error, which is the
-      // assertion: the fence did NOT stop an owner.
       await expect(
         svc.retract({
           companyId: 'co_a',
@@ -1055,12 +1053,13 @@ describe('FactsService.retract() — ownership fence', () => {
           dto,
           callerScopes: WRITE,
         }),
-      ).rejects.not.toThrow(NotFoundException);
+      ).resolves.toMatchObject({ factId: 'knowledge_fact:f1', cascadedFactIds: [] });
+      expect(queries.filter((q) => q.sql.includes('fn::cascade_retract('))).toHaveLength(1);
     });
   });
 
   it('user-bound token + brain:admin: tenant-global fact passes the fence', async () => {
-    const { svc } = makeStack({
+    const { svc, queries } = makeStack({
       factsByCompany: { co_a: [{ ...FACT_GLOBAL }] },
     });
     await runWithRequestContext({ correlationId: 'test', authUserId: 'u1' }, async () => {
@@ -1071,7 +1070,8 @@ describe('FactsService.retract() — ownership fence', () => {
           dto,
           callerScopes: WRITE_ADMIN,
         }),
-      ).rejects.not.toThrow(NotFoundException);
+      ).resolves.toMatchObject({ factId: 'knowledge_fact:f1', cascadedFactIds: [] });
+      expect(queries.filter((q) => q.sql.includes('fn::cascade_retract('))).toHaveLength(1);
     });
   });
 

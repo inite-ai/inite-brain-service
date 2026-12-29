@@ -2329,5 +2329,10 @@ support in the nightly sweep. The final write checks both rows together,
 including entity, owner and distinct origin. The resolution pass can also
 compare competing rows. A skipped write creates no support edge or success
 count. The explicit fact retract cascade follows derivedFrom (0069).
-Corroboration points the other way via corroborates. Historical accumulator
-counts need a separate check when a witness is withdrawn after a write.
+Corroboration points the other way via corroborates. Explicit withdrawal recomputes the remaining support of affected records
+in the same transaction as the root and cascade. It retains only previously
+counted origins backed by independent live primary witnesses of the same
+entity, owner, run and agent. Removing a duplicate does not remove its
+origin while another valid witness remains. The original withdrawal and
+support links stay available for audit. This does not backfill historical
+withdrawals or change the paths for automatic expiry and supersession.
