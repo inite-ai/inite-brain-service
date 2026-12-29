@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.8](https://github.com/inite-ai/inite-brain-service/compare/v2.25.7...v2.25.8) (2026-12-29)
+
+
+### Bug Fixes
+
+* **facts:** withdraw independent support with retracted witnesses ([#1163](https://github.com/inite-ai/inite-brain-service/issues/1163)) ([d97b778](https://github.com/inite-ai/inite-brain-service/commit/d97b77822f5bab5ddf0a4ea71d2489956940ca5f))
+* **mcp:** align discovery with deployed connectors ([#1159](https://github.com/inite-ai/inite-brain-service/issues/1159)) ([beafdf3](https://github.com/inite-ai/inite-brain-service/commit/beafdf372946e9c78a075448639650a60c751f97))
+
 ## [2.25.7](https://github.com/inite-ai/inite-brain-service/compare/v2.25.6...v2.25.7) (2026-12-29)
 
 
