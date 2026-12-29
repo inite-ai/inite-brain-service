@@ -2303,3 +2303,21 @@ Compare `entitiesClustered` with stored memberships. `candidateEntities`
 also includes candidates with no publishable summary. `communitiesSkipped`
 counts clusters skipped during generation. A gap can be expected when a
 cluster has no visible facts.
+
+### Independent support for family advice
+
+For atlas-review, probe-latency-* and family-failure-* a first observation
+can seed a shadow candidate. Serving also checks live source records on each
+read, including unfiltered MCP requests. Only two distinct completed UTC
+days for the same product and metric, or two distinct reviewed source
+fingerprints, qualify. The old pooled site-reliability role and opaque
+review IDs lack this provenance. Treat them as historical only.
+
+A missing or partial source, a user-owned record in this machine pipeline,
+or a recorded contradiction blocks serving. Rating requires another
+eligible origin outside the support and wording inputs. Ordinary client roles
+keep their existing activation policy. A cited input cannot rate itself.
+The stored status and nSupport are internal lifecycle and row counts, not
+certification. The check trusts the product checker to issue truthful
+identifiers. It does not prove that different publishers are unrelated,
+authenticate the upstream source or turn a forecast into a causal result.

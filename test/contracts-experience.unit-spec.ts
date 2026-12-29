@@ -121,6 +121,7 @@ describe('experience wire contracts', () => {
 
   it('a rating parses; a strategy the caller cannot see is a 404', async () => {
     const { surreal: s } = surreal([
+      [{ agentRole: 'coder', status: 'active' }],
       [{ id: 'client_strategy:a', status: 'active', nHelpful: 1, nHarmful: 0 }],
       [],
     ]);
