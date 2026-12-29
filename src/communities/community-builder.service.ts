@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { existsSync } from 'node:fs';
@@ -23,12 +24,9 @@ import { runFence } from '../auth/run-scope';
  * Borrowed from graphiti's community layer. The off-hours dreams loop
  * runs `run(db)` per tenant (gated by DREAMS_COMMUNITIES_ENABLED).
  *
- * WATERMARK (graphiti `summarize_saga`): each community records
- * `lastBuiltMaxEdgeAt` — the newest `knowledge_edge.createdAt` that fed
- * the cluster. On the next build, a community whose member set is
- * unchanged AND whose freshest internal edge is no newer than the stored
- * watermark is REUSED verbatim — no re-summarisation, no embedding spend.
- * Only genuinely changed clusters re-pay the cost.
+ * Reuse is keyed by the exact visible summary inputs plus graph membership
+ * and watermark. Re-read the bounded inputs even on a stable graph. A new,
+ * edited or withdrawn fact does not have to touch a single edge.
  *
  * Stateless: the caller (DreamsService) owns connection + tenant scoping.
  */
@@ -71,31 +69,20 @@ export class CommunityBuilderService {
 
   /**
    * Build (or incrementally refresh) communities for ONE tenant over the
-   * passed `db` handle. Idempotent: a second run with no graph change
-   * reuses every community via the watermark and creates/deletes nothing.
+   * passed `db` handle. Idempotent: a second run with unchanged inputs
+   * reuses every community via its input key and creates/deletes nothing.
    */
   async run(db: Surreal, derivedVersion: string | null = null): Promise<CommunityBuildResult> {
-    const result: CommunityBuildResult = {
+    const result: Required<Pick<CommunityBuildResult, 'candidateEntities' | 'communitiesSkipped'>> &
+      CommunityBuildResult = {
       communitiesBuilt: 0,
       communitiesReused: 0,
       communitiesRemoved: 0,
       entitiesClustered: 0,
+      candidateEntities: 0,
+      communitiesSkipped: 0,
     };
     if (!this.enabled) return { ...result, graphState: 'disabled' };
-
-    // Tenant-level short-circuit (0061): probe the live-edge signature
-    // (count + newest createdAt) with one aggregate query; when nothing
-    // changed since the last full pass, skip the edge load + clustering
-    // entirely. The per-cluster watermark below only saves the
-    // summarize/embed step — the O(E) materialisation and O(V+E)
-    // propagation were paid every night regardless.
-    const signature = await this.probeGraphSignature(db);
-    if (signature && (await this.signatureUnchanged(db, signature))) {
-      this.logger.log(
-        `[communities] graph unchanged (edges=${signature.liveEdgeCount}, maxEdgeAt=${signature.maxEdgeAt ?? 'none'}) — skipping rebuild`,
-      );
-      return { ...result, graphState: 'unchanged', liveEdges: signature.liveEdgeCount };
-    }
 
     const edges = await this.loadEdges(db);
     result.liveEdges = edges.length;
@@ -126,48 +113,43 @@ export class CommunityBuilderService {
     const matchedExistingIds = new Set<string>();
 
     for (const [i, members] of clusters.entries()) {
-      result.entitiesClustered += members.length;
-      const signature = members.join('|');
-      const prior = existing.get(signature);
-
-      // WATERMARK skip: identical member set and no newer internal edge.
-      if (
-        prior &&
-        prior.lastBuiltMaxEdgeAt &&
-        maxEdgeAt[i] &&
-        prior.lastBuiltMaxEdgeAt >= maxEdgeAt[i]!
-      ) {
-        matchedExistingIds.add(prior.id);
+      result.candidateEntities += members.length;
+      const context = await this.gatherMemberContext(db, members, derivedVersion);
+      const edgeAt = maxEdgeAt[i] ?? null;
+      const key = communityKey({ members, context, edgeAt, version: derivedVersion });
+      const cid = 'community_node:' + key;
+      const prior = existing.get(cid);
+      if (prior === JSON.stringify(members)) {
+        matchedExistingIds.add(cid);
         result.communitiesReused++;
+        result.entitiesClustered += members.length;
         continue;
       }
-
-      // (Re)build this cluster. If a community with the identical member
-      // set existed (but is now stale), delete it first so we don't leave
-      // a duplicate.
-      if (prior) {
-        await this.deleteCommunity(db, prior.id);
-        matchedExistingIds.add(prior.id);
-      }
+      // Repair an interrupted legacy write with an incomplete membership set.
+      if (prior !== undefined) await this.deleteCommunity(db, cid);
       const built = await withSpan(
         'communities.build_one',
-        () => this.buildCommunity(db, members, maxEdgeAt[i] ?? null, derivedVersion),
+        () => this.buildCommunity(db, members, edgeAt, context, key),
         { 'community.size': members.length },
       );
-      if (built) result.communitiesBuilt++;
+      if (built) {
+        result.communitiesBuilt++;
+        result.entitiesClustered += members.length;
+      } else {
+        result.communitiesSkipped++;
+      }
+      matchedExistingIds.add(cid);
     }
 
-    // Remove communities whose member set no longer corresponds to any
-    // current cluster (the graph drifted).
-    for (const [, prior] of existing) {
-      if (matchedExistingIds.has(prior.id)) continue;
-      await this.deleteCommunity(db, prior.id);
+    // Only remove superseded versions once their replacements have succeeded.
+    for (const prior of existing.keys()) {
+      if (matchedExistingIds.has(prior)) continue;
+      await this.deleteCommunity(db, prior);
       result.communitiesRemoved++;
     }
-
-    // Persist the signature captured BEFORE the pass — edges landing
-    // mid-pass make next night's probe differ and re-trigger a build.
-    if (signature) await this.saveGraphSignature(db, signature);
+    if (!result.communitiesBuilt && !result.communitiesRemoved && result.communitiesReused) {
+      result.graphState = 'unchanged';
+    }
 
     this.logger.log(
       `[communities] built=${result.communitiesBuilt} reused=${result.communitiesReused} ` +
@@ -214,72 +196,6 @@ export class CommunityBuilderService {
   }
 
   /**
-   * Live-edge signature in one aggregate round-trip. Returns null on
-   * any error — the caller then runs the full pass (fail-open: the
-   * short-circuit is a cost gate, never a correctness gate).
-   */
-  private async probeGraphSignature(db: Surreal): Promise<GraphSignature | null> {
-    try {
-      const [rows] = await db.query<[Array<{ c: number; maxAt: unknown }>]>(
-        `SELECT count() AS c, time::max(createdAt) AS maxAt
-           FROM knowledge_edge
-          WHERE invalidatedAt IS NONE AND userId IS NONE AND (scope ?? []) = []
-            ${runFence().clause}
-          GROUP ALL`,
-      );
-      const row = ((rows as Array<{ c: number; maxAt: unknown }>) ?? [])[0];
-      return {
-        liveEdgeCount: row ? Number(row.c) : 0,
-        maxEdgeAt: row?.maxAt ? String(row.maxAt) : null,
-        minSize: this.minSize,
-      };
-    } catch (e) {
-      this.logger.warn(
-        `[communities] signature probe failed (${(e as Error).message}); running full pass`,
-      );
-      return null;
-    }
-  }
-
-  private async signatureUnchanged(db: Surreal, sig: GraphSignature): Promise<boolean> {
-    try {
-      const [rows] = await db.query<
-        [Array<{ liveEdgeCount: number; maxEdgeAt: unknown; minSize: number }>]
-      >(`SELECT liveEdgeCount, maxEdgeAt, minSize FROM community_build_state`);
-      const prior = ((rows as Array<{
-        liveEdgeCount: number;
-        maxEdgeAt: unknown;
-        minSize: number;
-      }>) ?? [])[0];
-      if (!prior) return false;
-      return (
-        Number(prior.liveEdgeCount) === sig.liveEdgeCount &&
-        (prior.maxEdgeAt ? String(prior.maxEdgeAt) : null) === sig.maxEdgeAt &&
-        Number(prior.minSize) === sig.minSize
-      );
-    } catch {
-      return false;
-    }
-  }
-
-  private async saveGraphSignature(db: Surreal, sig: GraphSignature): Promise<void> {
-    try {
-      await db.query(
-        `UPSERT community_build_state:singleton SET
-           liveEdgeCount = $c, maxEdgeAt = $maxAt,
-           minSize = $minSize, updatedAt = time::now()`,
-        {
-          c: sig.liveEdgeCount,
-          maxAt: sig.maxEdgeAt ? new Date(sig.maxEdgeAt) : undefined,
-          minSize: sig.minSize,
-        },
-      );
-    } catch (e) {
-      this.logger.warn(`[communities] signature save failed: ${(e as Error).message}`);
-    }
-  }
-
-  /**
    * Load every live tenant-global entity-entity edge — no user, and no
    * circle or team tag: a community summary is read tenant-wide, so a
    * group's rows must not fold into it (G6). Mirrors ppr.ts
@@ -302,11 +218,11 @@ export class CommunityBuilderService {
     }));
   }
 
-  private async loadExistingCommunities(db: Surreal): Promise<Map<string, ExistingCommunity>> {
-    type Raw = { id: unknown; lastBuiltMaxEdgeAt?: unknown };
-    const [rows] = await db.query<[Raw[]]>(`SELECT id, lastBuiltMaxEdgeAt FROM community_node`);
+  private async loadExistingCommunities(db: Surreal): Promise<Map<string, string>> {
+    type Raw = { id: unknown };
+    const [rows] = await db.query<[Raw[]]>(`SELECT id FROM community_node`);
     const comms = (rows as Raw[]) ?? [];
-    const out = new Map<string, ExistingCommunity>();
+    const out = new Map<string, string>();
     if (comms.length === 0) return out;
 
     // One batched member fetch instead of one query per community (N+1).
@@ -325,10 +241,7 @@ export class CommunityBuilderService {
     for (const r of comms) {
       const cid = String(r.id);
       const members = (membersByComm.get(cid) ?? []).sort();
-      out.set(members.join('|'), {
-        id: cid,
-        lastBuiltMaxEdgeAt: toIso(r.lastBuiltMaxEdgeAt) || null,
-      });
+      out.set(cid, JSON.stringify(members));
     }
     return out;
   }
@@ -339,9 +252,9 @@ export class CommunityBuilderService {
     db: Surreal,
     members: string[],
     maxEdgeAt: string | null,
-    derivedVersion: string | null,
+    { label, summaryInput }: CommunityContext,
+    key: string,
   ): Promise<boolean> {
-    const { label, summaryInput } = await this.gatherMemberContext(db, members, derivedVersion);
     const summary = await this.summaryGenerator.generate(summaryInput);
     // A cluster whose members hold no fact this pass can read has nothing
     // to summarise, and a community with no summary is nothing a reader
@@ -363,6 +276,7 @@ export class CommunityBuilderService {
       label,
       summary,
       count: members.length,
+      key,
     };
     // Same rule as lastBuiltMaxEdgeAt below: an absent vector is omitted
     // (NONE), never bound as NULL.
@@ -379,7 +293,7 @@ export class CommunityBuilderService {
       params.maxEdgeAt = new Date(maxEdgeAt);
     }
     const [created] = await db.query<[Array<{ id: unknown }>]>(
-      `CREATE community_node CONTENT {
+      `CREATE type::record('community_node', $key) CONTENT {
          label: $label,
          summary: $summary,${embeddingClause}
          memberCount: $count,
@@ -421,7 +335,7 @@ export class CommunityBuilderService {
     db: Surreal,
     members: string[],
     derivedVersion: string | null,
-  ): Promise<{ label: string; summaryInput: FactToSummarize[] }> {
+  ): Promise<CommunityContext> {
     const fence = derivedVersionFence(derivedVersion);
     const sample = members.slice(0, this.summaryMaxMembers);
     const ridSample = sample.map((m) => new StringRecordId(m));
@@ -434,6 +348,7 @@ export class CommunityBuilderService {
       { ids: ridSample },
     );
     const names = (nameRows as Array<{ id: unknown; canonicalName: string }>) ?? [];
+    names.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const label = names[0]?.canonicalName ?? `community of ${members.length} entities`;
 
     const [factRows] = await db.query<[Array<RawFact>]>(
@@ -445,7 +360,7 @@ export class CommunityBuilderService {
       // environments and intermittently fell below minSimilarity:0 (a CI-only
       // flake in the communities search e2e). A fully-ordered projection makes
       // the summary, and every downstream similarity, reproducible.
-      `SELECT entityId, predicate, object, confidence, validFrom, validUntil
+      `SELECT id, entityId, predicate, object, confidence, validFrom, validUntil
          FROM knowledge_fact
          WHERE entityId INSIDE $ids
            AND status = 'active'
@@ -453,7 +368,7 @@ export class CommunityBuilderService {
            AND userId IS NONE AND (scope ?? []) = []
            ${runFence().clause}
            ${fence.clause}
-         ORDER BY confidence DESC, validFrom ASC, predicate ASC, object ASC
+         ORDER BY confidence DESC, validFrom ASC, predicate ASC, object ASC, id ASC
          LIMIT 60`,
       { ids: ridSample, ...fence.params },
     );
@@ -503,7 +418,10 @@ export interface CommunityBuildResult {
   communitiesBuilt: number;
   communitiesReused: number;
   communitiesRemoved: number;
+  /** Members of successfully stored or reused communities only. */
   entitiesClustered: number;
+  candidateEntities?: number;
+  communitiesSkipped?: number;
 }
 
 interface EdgeRow {
@@ -513,16 +431,20 @@ interface EdgeRow {
   createdAt: string;
 }
 
-/** Live-edge signature for the tenant-level rebuild short-circuit (0061). */
-interface GraphSignature {
-  liveEdgeCount: number;
-  maxEdgeAt: string | null;
-  minSize: number;
+interface CommunityContext {
+  label: string;
+  summaryInput: FactToSummarize[];
 }
 
-interface ExistingCommunity {
-  id: string;
-  lastBuiltMaxEdgeAt: string | null;
+// Tenant-local record key. Only the visibility-filtered inputs participate.
+// Existing random IDs are refreshed once without adding a schema field.
+function communityKey(input: {
+  members: string[];
+  context: CommunityContext;
+  edgeAt: string | null;
+  version: string | null;
+}) {
+  return 'v2_' + createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }
 
 interface RawFact {

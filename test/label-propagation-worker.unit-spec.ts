@@ -131,7 +131,7 @@ function mkDb(): { db: { query: jest.Mock }; memberSets: string[][] } {
       return [[{ id: E('a'), canonicalName: 'Alpha' }]];
     }
     if (sql.includes('FROM knowledge_fact')) return [[]];
-    if (sql.includes('CREATE community_node')) {
+    if (sql.includes("CREATE type::record('community_node'")) {
       created++;
       return [[{ id: `community_node:c${created}` }]];
     }
@@ -179,7 +179,7 @@ describe('CommunityBuilderService worker-pool offload', () => {
     const { db } = mkDb();
     await mkBuilder(undefined).run(db as never);
     const creates = db.query.mock.calls.filter(([sql]) =>
-      String(sql).includes('CREATE community_node'),
+      String(sql).includes("CREATE type::record('community_node'"),
     );
     expect(creates.length).toBeGreaterThan(0);
     for (const [sql, params] of creates) {

@@ -6,8 +6,7 @@
  * 2. Corroborate skips groups whose member count matches the 0060 memo
  *    (the deterministic window no longer restarves on stuck groups) and
  *    stops judging at the hard LLM-call ceiling.
- * 3. Community builder short-circuits a full rebuild when the live-edge
- *    signature is unchanged.
+ * 3. Stable edges alone cannot establish that summary inputs are unchanged.
  */
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -202,7 +201,7 @@ describe('DreamsCorroborateService 0060 memo + LLM ceiling', () => {
   });
 });
 
-describe('CommunityBuilderService signature short-circuit', () => {
+describe('CommunityBuilderService visible inputs', () => {
   function mkBuilder() {
     return new CommunityBuilderService(
       new ConfigService({ DREAMS_COMMUNITIES_ENABLED: '1' }),
@@ -211,38 +210,18 @@ describe('CommunityBuilderService signature short-circuit', () => {
     );
   }
 
-  it('skips the edge load when the live-edge signature is unchanged', async () => {
-    const svc = mkBuilder();
+  it('checks visibility even if an old edge-only watermark matches', async () => {
     const query = jest.fn(async (sql: string) => {
-      if (sql.includes('GROUP ALL')) {
-        return [[{ c: 42, maxAt: '2026-07-01T00:00:00Z' }]];
-      }
-      if (sql.includes('FROM community_build_state')) {
-        return [
-          [
-            {
-              liveEdgeCount: 42,
-              maxEdgeAt: '2026-07-01T00:00:00Z',
-              minSize: 3,
-            },
-          ],
-        ];
-      }
-      throw new Error(`unexpected query: ${sql}`);
+      if (sql.includes('FROM community_build_state')) throw Error('edge-only cache');
+      return [[]];
     });
-
-    const out = await svc.run({ query } as never);
-
-    expect(out).toEqual({
-      graphState: 'unchanged',
-      liveEdges: 42,
-      communitiesBuilt: 0,
-      communitiesReused: 0,
-      communitiesRemoved: 0,
+    expect(await mkBuilder().run({ query } as never)).toMatchObject({
+      graphState: 'empty',
+      candidateEntities: 0,
       entitiesClustered: 0,
+      communitiesSkipped: 0,
     });
-    // Only the two signature queries ran — no edge load, no clustering.
-    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls.some(([sql]) => sql.includes('FROM knowledge_edge'))).toBe(true);
   });
 
   it('runs the full pass when the stored signature differs', async () => {
