@@ -50,6 +50,7 @@ export class ExperienceService {
     return this.strategies.rate(companyId, {
       strategyId: args.strategyId,
       helpful: body.helpful,
+      experienceId: body.experienceId,
       userId: body.userId,
     });
   }

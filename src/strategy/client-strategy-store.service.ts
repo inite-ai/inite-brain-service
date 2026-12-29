@@ -1,3 +1,5 @@
+import { supported, requiresRoots } from './independent-evidence';
+import { experienceRecordId } from './experience-store.service';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { StringRecordId } from 'surrealdb';
 import { SurrealService } from '../db/surreal.service';
@@ -27,7 +29,11 @@ import {
   type MergeNeighbour,
 } from './client-strategy';
 
+const LINEAGE = 'sourceExperienceIds, textExperienceIds, nContradict';
 interface StrategyRow {
+  sourceExperienceIds?: unknown[];
+  textExperienceIds?: unknown[];
+  nContradict?: number;
   id: unknown;
   userId?: string | null;
   agentRole?: string;
@@ -92,14 +98,14 @@ export class ClientStrategyStoreService {
     const q = await this.embedder.embed(storedText(req.task, 2000));
     const rows = await this.surreal.withCompany(companyId, async (db) => {
       const [out] = await db.query<[StrategyRow[]]>(
-        `SELECT ${FIELDS}, ${cosineSimilaritySql('embedding', '$q')} AS sim
+        `SELECT ${FIELDS}, ${LINEAGE}, ${cosineSimilaritySql('embedding', '$q')} AS sim
            FROM client_strategy
           WHERE ${fence.clause} AND status = 'active' AND embedding != NONE
           ORDER BY sim DESC
           LIMIT $k`,
-        { q, k, ...fence.params },
+        { q, k: req.agentRole && !requiresRoots(req.agentRole) ? k : k * 4, ...fence.params },
       );
-      return out ?? [];
+      return supported(db, out ?? []);
     });
     const strategies = rows
       .filter((r) => typeof r.sim === 'number' && r.sim >= floor)
@@ -130,7 +136,12 @@ export class ClientStrategyStoreService {
    */
   async rate(
     companyId: string,
-    args: { strategyId: string; helpful: boolean; userId?: string | undefined },
+    args: {
+      strategyId: string;
+      helpful: boolean;
+      experienceId?: string | undefined;
+      userId?: string | undefined;
+    },
   ): Promise<RatedStrategy> {
     const fence = clientStrategyReadFence(args.userId);
     const id = new StringRecordId(strategyRecordId(args.strategyId));
@@ -138,9 +149,24 @@ export class ClientStrategyStoreService {
       ? 'nHelpful += 1, lastValidatedAt = time::now(), updatedAt = time::now()'
       : 'nHarmful += 1, updatedAt = time::now()';
     const row = await this.surreal.withCompany(companyId, async (db) => {
-      const [rows] = await db.query<[StrategyRow[]]>(
-        `UPDATE $id SET ${set} WHERE ${fence.clause} RETURN AFTER`,
+      const [targets] = await db.query<[StrategyRow[]]>(
+        `SELECT agentRole, status, ${LINEAGE} FROM $id WHERE ${fence.clause}`,
         { id, ...fence.params },
+      );
+      const target = targets?.[0];
+      if (!target) return undefined;
+      const vote = args.experienceId
+        ? new StringRecordId(experienceRecordId(args.experienceId))
+        : undefined;
+      if (
+        requiresRoots(target.agentRole) &&
+        (!vote || target.status !== 'active' || !(await supported(db, [target], vote)).length)
+      )
+        return undefined;
+      const [rows] = await db.query<[StrategyRow[]]>(
+        `UPDATE $id SET ${set} WHERE ${fence.clause}
+          ${vote ? 'AND $vote NOT IN sourceExperienceIds AND $vote NOT IN textExperienceIds' : ''} RETURN AFTER`,
+        { id, ...fence.params, ...(vote ? { vote } : {}) },
       );
       const updated = rows?.[0];
       if (!updated) return undefined;
@@ -216,7 +242,7 @@ export class ClientStrategyStoreService {
       polarity: s.item.polarity,
       title: storedText(s.item.title, 200),
       content: storedText(s.item.content, 1000),
-      status: activationStatus(nSupport),
+      status: requiresRoots(s.agentRole) && nSupport < 2 ? 'candidate' : activationStatus(nSupport),
       nSupport,
       nContradict: s.item.contradict.length,
       sourceExperienceIds: s.supportIds.map((id) => new StringRecordId(id)),

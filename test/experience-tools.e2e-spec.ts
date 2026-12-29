@@ -284,4 +284,40 @@ describe('experience tools: record, distill, recall, rate, forget (#1059 N+1)', 
       await query<unknown[]>(`SELECT VALUE id FROM agent_experience WHERE userId = 'carol'`),
     ).toEqual([]);
   });
+
+  it('keeps family lessons in shadow until two independent days and rejects circular ratings', async () => {
+    const agentRole = 'probe-latency-shop';
+    const day = async (n: number) => {
+      const r = await record(f.apiKey, {
+        task: JEST_TASK,
+        agentRole,
+        share: 'tenant',
+        verified: { by: 'checker', ref: 'probe-window:latency-v1-shop-2024-05-0' + n },
+      });
+      expect(r.status).toBe(201);
+      return r.body.experienceId as string;
+    };
+    const distill = () => f.app.get(ClientStrategyDistillService).distillTenant(f.companyId);
+    const get = async () =>
+      (await mcp(f.apiKey, 'recall_strategies', { task: JEST_TASK, agentRole })).structuredContent
+        .strategies;
+    const first = await day(1);
+    await distill();
+    expect(await get()).toHaveLength(0);
+    await day(1);
+    await distill();
+    expect(await get()).toHaveLength(0);
+    await day(2);
+    await distill();
+    const served = await get();
+    expect(served).toHaveLength(1);
+    const vote = (experienceId: string) =>
+      f.http
+        .post('/v1/experience/strategies/' + encodeURIComponent(served[0].strategyId) + '/rate')
+        .set({ Authorization: 'Bearer ' + f.apiKey })
+        .send({ experienceId, helpful: true });
+    expect((await vote(first)).status).toBe(404);
+    expect((await vote(await day(2))).status).toBe(404);
+    expect((await vote(await day(3))).body).toMatchObject({ nHelpful: 1 });
+  });
 });
