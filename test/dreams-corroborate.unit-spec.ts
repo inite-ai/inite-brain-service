@@ -66,7 +66,7 @@ function makeService(): {
       }
       if (sql.includes(`status = 'corroborating'`)) {
         applied.push(params ?? {});
-        return [[]];
+        return [true];
       }
       throw new Error(`unexpected query: ${sql}`);
     }),

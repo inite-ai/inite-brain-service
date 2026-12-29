@@ -249,7 +249,7 @@ export class DreamsCorroborateService {
         }
         if (verdict === 'different' || verdict === 'deferred') continue;
         const method: 'exact' | 'llm' = verdict === 'exact' ? 'exact' : 'llm';
-        await this.applyCorroboration(db, pair);
+        if (!(await this.applyCorroboration(db, pair))) continue;
         result.corroborationsApplied++;
         result.corroborations.push({
           incumbentFactId: String(pair.incumbent.id),
@@ -324,6 +324,7 @@ export class DreamsCorroborateService {
       `SELECT entityId, predicateAlias ?? predicate AS canonPredicate,
               userId ?? '' AS scope, count() AS n FROM knowledge_fact
        WHERE status = 'active' AND retractedAt IS NONE AND embedding != NONE
+         AND staleAt IS NONE AND array::len(derivedFrom ?? []) = 0
          ${fence.clause}
        GROUP BY entityId, canonPredicate, scope`,
       fence.params,
@@ -407,6 +408,7 @@ export class DreamsCorroborateService {
        FROM knowledge_fact
        WHERE entityId = $entity AND (predicateAlias ?? predicate) = $predicate
          AND status = 'active' AND retractedAt IS NONE AND embedding != NONE
+         AND staleAt IS NONE AND array::len(derivedFrom ?? []) = 0
          AND ${group.scope ? 'userId = $scopeUserId' : 'userId IS NONE'}
          ${runFence().clause}
          ${fence.clause}
@@ -521,12 +523,21 @@ export class DreamsCorroborateService {
    */
   async applyCorroboration(
     db: Surreal,
-    pair: { incumbent: ActiveFactRow; younger: ActiveFactRow },
-  ): Promise<void> {
+    pair: { incumbent: Pick<ActiveFactRow, 'id'>; younger: Pick<ActiveFactRow, 'id'> },
+    resolution = false,
+  ): Promise<boolean> {
     const younger = new StringRecordId(String(pair.younger.id));
     const incumbent = new StringRecordId(String(pair.incumbent.id));
-    await db.query(
-      `LET $origin_key = fn::origin_key_of($younger.source);
+    // Reads remain fenced by the caller. The pair must still share the same
+    // entity, owner and run when it is written. Recheck both live rows after the model returns. One SurrealQL statement
+    // prevents a concurrent retract between validation and either update.
+    const [applied] = await db.query<[boolean]>(
+      `IF $younger != $incumbent AND array::len(SELECT VALUE id FROM [$younger, $incumbent]
+          WHERE status IN $allowed AND retractedAt IS NONE AND staleAt IS NONE
+          AND array::len(derivedFrom ?? []) = 0) = 2
+          AND [$younger.entityId, $younger.userId, $younger.runId] = [$incumbent.entityId, $incumbent.userId, $incumbent.runId]
+          AND fn::origin_key_of($younger.source) != fn::origin_key_of($incumbent.source) {
+       LET $origin_key = fn::origin_key_of($younger.source);
        LET $src_key = fn::source_key_of($younger.source);
        UPDATE $younger SET
          status = 'corroborating',
@@ -545,9 +556,12 @@ export class DreamsCorroborateService {
            [$origin_key]
          ),
          lastAt: time::now()
-       };`,
-      { younger, incumbent },
+       };
+       RETURN true;
+       } ELSE { RETURN false; };`,
+      { younger, incumbent, allowed: resolution ? ['active', 'competing'] : ['active'] },
     );
+    return applied === true;
   }
 }
 

@@ -2321,3 +2321,13 @@ The stored status and nSupport are internal lifecycle and row counts, not
 certification. The check trusts the product checker to issue truthful
 identifiers. It does not prove that different publishers are unrelated,
 authenticate the upstream source or turn a forecast into a causal result.
+
+### Dreaming corroboration under concurrent changes
+
+Only original rows without staleAt or derivedFrom qualify as independent
+support in the nightly sweep. The final write checks both rows together,
+including entity, owner and distinct origin. The resolution pass can also
+compare competing rows. A skipped write creates no support edge or success
+count. The explicit fact retract cascade follows derivedFrom (0069).
+Corroboration points the other way via corroborates. Historical accumulator
+counts need a separate check when a witness is withdrawn after a write.
