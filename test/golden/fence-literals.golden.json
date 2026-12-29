@@ -14,7 +14,7 @@
   "src/beliefs/belief-promotion.service.ts": 1,
   "src/beliefs/belief-statement-work.service.ts": 2,
   "src/beliefs/beliefs.service.ts": 1,
-  "src/communities/community-builder.service.ts": 4,
+  "src/communities/community-builder.service.ts": 3,
   "src/compaction/promotion-runner.service.ts": 2,
   "src/documents/candidate-store.service.ts": 2,
   "src/dreams/corroborate.service.ts": 2,

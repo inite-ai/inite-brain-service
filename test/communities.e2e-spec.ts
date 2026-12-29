@@ -99,7 +99,11 @@ describe('Communities — build + read surfaces', () => {
     const stats = await f.app.get(DreamsService).runForTenant(f.companyId, ['communities']);
     expect(stats.error).toBeUndefined();
     expect(stats.communities?.communitiesBuilt).toBe(2);
-    expect(stats.communities?.entitiesClustered).toBe(9);
+    expect(stats.communities).toMatchObject({
+      candidateEntities: 9,
+      entitiesClustered: 6,
+      communitiesSkipped: 1,
+    });
   });
 
   afterAll(async () => {
@@ -163,5 +167,26 @@ describe('Communities — build + read surfaces', () => {
     // Still exactly two communities — no duplication on re-run.
     const list = await f.app.get(CommunityService).list(f.companyId, {});
     expect(list).toHaveLength(2);
+  });
+
+  it('refreshes only the affected summary when facts change without a new link', async () => {
+    const before = await f.app.get(CommunityService).list(f.companyId, {});
+    await ingestName('comm_a', 'Updated Acme name');
+    const run = () => f.app.get(DreamsService).runForTenant(f.companyId, ['communities']);
+    expect((await run()).communities).toMatchObject({
+      communitiesBuilt: 1,
+      communitiesReused: 1,
+      entitiesClustered: 6,
+      candidateEntities: 9,
+      communitiesSkipped: 1,
+    });
+    const after = await f.app.get(CommunityService).list(f.companyId, {});
+    expect(after).toHaveLength(2);
+    expect(after.filter((c) => before.some((b) => b.summary === c.summary))).toHaveLength(1);
+    expect((await run()).communities).toMatchObject({
+      communitiesBuilt: 0,
+      communitiesReused: 2,
+      entitiesClustered: 6,
+    });
   });
 });

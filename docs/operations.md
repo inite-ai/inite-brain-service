@@ -2290,3 +2290,16 @@ with seed defaults for missing definitions. They do not wait for embedding
 backfill. Full registry use still performs bootstrap and refreshes the snapshot.
 When investigating graph latency, compare the link receipt and directed readback
 separately. A disconnected caller can leave an HTTP 200 in the request log.
+
+### Dreaming community refresh
+
+The communities pass rechecks bounded visible facts and labels per cluster even
+when edges stay unchanged. This adds database reads. The first pass replaces
+legacy IDs once. Later passes reuse summaries and embeddings when membership,
+visible input, latest internal edge timestamp and derived version match.
+A fact change outside the selected input does not trigger a model call.
+
+Compare `entitiesClustered` with stored memberships. `candidateEntities`
+also includes candidates with no publishable summary. `communitiesSkipped`
+counts clusters skipped during generation. A gap can be expected when a
+cluster has no visible facts.

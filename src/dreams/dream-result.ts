@@ -89,5 +89,7 @@ function graphEvidence(s: DreamsTenantStats) {
     liveEdges: s.communities?.liveEdges ?? null,
     communitiesReused: s.communities?.communitiesReused ?? 0,
     entitiesClustered: s.communities?.entitiesClustered ?? 0,
+    candidateEntities: s.communities?.candidateEntities ?? null,
+    communitiesSkipped: s.communities?.communitiesSkipped ?? null,
   };
 }
