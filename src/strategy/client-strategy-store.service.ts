@@ -150,7 +150,7 @@ export class ClientStrategyStoreService {
       : 'nHarmful += 1, updatedAt = time::now()';
     const row = await this.surreal.withCompany(companyId, async (db) => {
       const [targets] = await db.query<[StrategyRow[]]>(
-        `SELECT agentRole, status, ${LINEAGE} FROM $id WHERE ${fence.clause}`,
+        `SELECT userId, agentRole, status, ${LINEAGE} FROM $id WHERE ${fence.clause}`,
         { id, ...fence.params },
       );
       const target = targets?.[0];
@@ -159,8 +159,8 @@ export class ClientStrategyStoreService {
         ? new StringRecordId(experienceRecordId(args.experienceId))
         : undefined;
       if (
-        requiresRoots(target.agentRole) &&
-        (!vote || target.status !== 'active' || !(await supported(db, [target], vote)).length)
+        (requiresRoots(target.agentRole) && (!vote || target.status !== 'active')) ||
+        !(await supported(db, [target], vote)).length
       )
         return undefined;
       const [rows] = await db.query<[StrategyRow[]]>(

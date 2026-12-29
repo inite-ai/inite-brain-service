@@ -88,6 +88,8 @@ describe('experience wire contracts', () => {
         },
         {
           id: 'client_strategy:b',
+          sourceExperienceIds: ['e1'],
+          textExperienceIds: ['e1'],
           agentRole: 'coder',
           polarity: 'avoid',
           title: 'cache',
@@ -103,6 +105,7 @@ describe('experience wire contracts', () => {
           sim: 0.2,
         },
       ],
+      ['e1'],
     ]);
     const out = await new ClientStrategyStoreService(s, embedder, inward).recall('co', {
       task: 'run jest',
@@ -121,7 +124,7 @@ describe('experience wire contracts', () => {
 
   it('a rating parses; a strategy the caller cannot see is a 404', async () => {
     const { surreal: s } = surreal([
-      [{ agentRole: 'coder', status: 'active' }],
+      [{ userId: 'alice', agentRole: 'coder', status: 'active' }],
       [{ id: 'client_strategy:a', status: 'active', nHelpful: 1, nHarmful: 0 }],
       [],
     ]);

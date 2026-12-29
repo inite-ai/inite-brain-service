@@ -2304,14 +2304,14 @@ also includes candidates with no publishable summary. `communitiesSkipped`
 counts clusters skipped during generation. A gap can be expected when a
 cluster has no visible facts.
 
-### Independent support for family advice
+### Independent support for machine advice
 
-For atlas-review, probe-latency-* and family-failure-* a first observation
-can seed a shadow candidate. Serving also checks live source records on each
-read, including unfiltered MCP requests. Only two distinct completed UTC
-days for the same product and metric, or two distinct reviewed source
-fingerprints, qualify. The old pooled site-reliability role and opaque
-review IDs lack this provenance. Treat them as historical only.
+Use evidenceScope from @inite/knowledge. The role ev1.{s|d}.{scope} binds
+the unit and opaque policy identity. The checker supplies a corresponding
+ev1:{s|d}:{scope}:{key} reference. Two distinct source fingerprints or two
+completed UTC dates within that scope qualify. Do not mix units. Machine
+lessons without provenance stay historical, including on unfiltered recall.
+Private lessons and ordinary user-authored shared lessons retain their policy.
 
 A missing or partial source, a user-owned record in this machine pipeline,
 or a recorded contradiction blocks serving. Rating requires another

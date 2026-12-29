@@ -1,13 +1,8 @@
 import type { Surreal } from 'surrealdb';
-import { experienceReadFence } from '../auth/experience-scope';
+import { distillTakerCondition, experienceReadFence } from '../auth/experience-scope';
 
 export function requiresRoots(role = '') {
-  return (
-    role === 'atlas-review' ||
-    role === 'site-reliability' ||
-    role.startsWith('probe-latency-') ||
-    role.startsWith('family-failure-')
-  );
+  return role.startsWith('ev1.');
 }
 
 interface Evidence {
@@ -19,6 +14,7 @@ interface Evidence {
 }
 
 interface Lesson {
+  userId?: string | null;
   agentRole?: string;
   sourceExperienceIds?: unknown[];
   textExperienceIds?: unknown[];
@@ -36,13 +32,12 @@ function root(e: Evidence | undefined, role: string) {
     !['success', 'failure'].includes(e.outcome ?? '')
   )
     return;
-  if (role === 'atlas-review') return /^review-source:([a-f0-9]{32})$/.exec(e.verifiedRef)?.[1];
-  const match = /^probe-window:(latency|failure)-v1-([a-z0-9_-]+)-(\d{4}-\d{2}-\d{2})$/.exec(
-    e.verifiedRef,
-  );
-  if (!match) return;
-  const [, kind, member, day] = match;
-  if (role !== (kind === 'latency' ? 'probe-latency-' : 'family-failure-') + member) return;
+  if (!/^ev1[.][sd][.][a-f0-9]{32}$/.test(role)) return;
+  const prefix = role.replaceAll('.', ':') + ':';
+  if (!e.verifiedRef.startsWith(prefix)) return;
+  const day = e.verifiedRef.slice(prefix.length);
+  if (role.startsWith('ev1.s.')) return /^[a-f0-9]{32}$/.test(day) ? day : undefined;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
   const stamp = Date.parse(day!);
   if (
     Number.isFinite(stamp) &&
@@ -74,6 +69,29 @@ export function independent(lesson: Lesson, evidence: Map<string, Evidence>, vot
 }
 
 export async function supported<T extends Lesson>(db: Surreal, rows: T[], vote?: unknown) {
+  // A legacy lesson can mix human and machine inputs. Check every contributor,
+  // projecting only eligible ids under the tenant's distillation fence.
+  const legacy = rows.filter((r) => !r.userId && !requiresRoots(r.agentRole));
+  if (legacy.length) {
+    const lineage = (r: Lesson) => [
+      ...(r.sourceExperienceIds ?? []),
+      ...(r.textExperienceIds ?? []),
+    ];
+    const fence = distillTakerCondition(undefined);
+    const [authors] = await db.query<[unknown[]]>(
+      `SELECT VALUE id FROM $ids WHERE ${fence.clause} AND userId IS NOT NONE`,
+      { ids: legacy.flatMap(lineage), ...fence.params },
+    );
+    const eligible = new Set((authors ?? []).map(String));
+    rows = rows.filter(
+      (r) =>
+        !!r.userId ||
+        requiresRoots(r.agentRole) ||
+        (!!r.sourceExperienceIds?.length &&
+          !!r.textExperienceIds?.length &&
+          lineage(r).every((id) => eligible.has(String(id)))),
+    );
+  }
   const protectedRows = rows.filter((r) => requiresRoots(r.agentRole));
   if (!protectedRows.length) return rows;
   const ids = protectedRows.flatMap((r) => [
