@@ -14,7 +14,7 @@ export default async function DocsIndex({ params }: Props) {
 
   return (
     <div>
-      <h1 className="u-display text-[2rem] font-bold tracking-[-0.01em] text-[var(--text)] mt-2 mb-2">
+      <h1 className="u-display text-[clamp(1.5rem,8vw,2rem)] [overflow-wrap:anywhere] font-bold tracking-[-0.01em] text-[var(--text)] mt-2 mb-2">
         {t.docs.indexTitle}
       </h1>
       <p className="text-[15px] leading-relaxed text-[var(--text-muted)] mb-8">
