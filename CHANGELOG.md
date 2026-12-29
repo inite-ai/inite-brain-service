@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.7](https://github.com/inite-ai/inite-brain-service/compare/v2.25.6...v2.25.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **dreams:** recheck primary evidence atomically before corroborating ([#1160](https://github.com/inite-ai/inite-brain-service/issues/1160)) ([2d580be](https://github.com/inite-ai/inite-brain-service/commit/2d580be4ff3711b215ca31db3f0aa46a90b50904))
+
 ## [2.25.6](https://github.com/inite-ai/inite-brain-service/compare/v2.25.5...v2.25.6) (2026-12-29)
 
 
