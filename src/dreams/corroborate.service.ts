@@ -529,19 +529,22 @@ export class DreamsCorroborateService {
     const younger = new StringRecordId(String(pair.younger.id));
     const incumbent = new StringRecordId(String(pair.incumbent.id));
     // Reads remain fenced by the caller. The pair must still share the same
-    // entity, owner and run when it is written. Recheck both live rows after the model returns. One SurrealQL statement
+    // entity, owner and run when it is written. One SurrealQL statement
     // prevents a concurrent retract between validation and either update.
+    // Resolution also collapses a same-origin paraphrase to end a dispute.
+    // Preserve that link without counting it as an independent witness.
     const [applied] = await db.query<[boolean]>(
       `IF $younger != $incumbent AND array::len(SELECT VALUE id FROM [$younger, $incumbent]
           WHERE status IN $allowed AND retractedAt IS NONE AND staleAt IS NONE
           AND array::len(derivedFrom ?? []) = 0) = 2
           AND [$younger.entityId, $younger.userId, $younger.runId] = [$incumbent.entityId, $incumbent.userId, $incumbent.runId]
-          AND fn::origin_key_of($younger.source) != fn::origin_key_of($incumbent.source) {
+          AND ($resolution OR fn::origin_key_of($younger.source) != fn::origin_key_of($incumbent.source)) {
        LET $origin_key = fn::origin_key_of($younger.source);
        LET $src_key = fn::source_key_of($younger.source);
        UPDATE $younger SET
          status = 'corroborating',
          corroborates = $incumbent;
+       IF $origin_key != fn::origin_key_of($incumbent.source) {
        UPDATE $incumbent SET corroboration = {
          count: array::len(array::union(
            IF corroboration IS NONE OR corroboration.originKeys IS NONE THEN [] ELSE corroboration.originKeys END,
@@ -557,9 +560,15 @@ export class DreamsCorroborateService {
          ),
          lastAt: time::now()
        };
+       };
        RETURN true;
        } ELSE { RETURN false; };`,
-      { younger, incumbent, allowed: resolution ? ['active', 'competing'] : ['active'] },
+      {
+        younger,
+        incumbent,
+        resolution,
+        allowed: resolution ? ['active', 'competing'] : ['active'],
+      },
     );
     return applied === true;
   }

@@ -41,10 +41,20 @@ describe('fact resolution — take, judge, apply (real SurrealDB)', () => {
   const row = async (id: string) =>
     f.app.get(SurrealService).withCompany(f.companyId, async (db) => {
       const [rows] = await db.query<
-        [Array<{ status: string; validUntil?: unknown; resolutionCheckedAt?: unknown }>]
-      >(`SELECT status, validUntil, resolutionCheckedAt FROM type::record('knowledge_fact', $t)`, {
-        t: id.split(':')[1],
-      });
+        [
+          Array<{
+            status: string;
+            corroboration?: { count: number };
+            validUntil?: unknown;
+            resolutionCheckedAt?: unknown;
+          }>,
+        ]
+      >(
+        `SELECT status, corroboration, validUntil, resolutionCheckedAt FROM type::record('knowledge_fact', $t)`,
+        {
+          t: id.split(':')[1],
+        },
+      );
       return rows[0]!;
     });
 
@@ -123,6 +133,7 @@ describe('fact resolution — take, judge, apply (real SurrealDB)', () => {
     await svc.submit(f.companyId, payload, result);
     expect((await row(paraphrase)).status).toBe('corroborating');
     expect((await row(incumbent)).status).toBe('active');
+    expect((await row(incumbent)).corroboration?.count ?? 0).toBe(0);
   });
 
   it('a reply to evidence that changed since is skipped as stale', async () => {
