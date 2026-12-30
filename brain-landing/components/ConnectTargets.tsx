@@ -39,13 +39,13 @@ export function ConnectTargets({ lang }: { lang: Lang }) {
     <section id="connect" className="py-16 border-t border-[var(--border)] scroll-mt-20">
       <SectionHeading title={t.connectBlock.title} subtitle={t.connectBlock.subtitle} />
 
-      <div className="mt-8 grid gap-3 sm:grid-cols-2">
+      <div className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {CONNECT_TARGETS.map((target) => (
           <div
             key={target.id}
-            className="lab-panel rounded-xl p-4 flex flex-col gap-3"
+            className="lab-panel min-w-0 rounded-xl p-4 flex flex-col gap-3"
           >
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <h3 className="text-sm font-semibold text-[var(--text)]">{target.label}</h3>
               <span className="u-mono text-[10px] uppercase tracking-wide text-[var(--text-faint)]">
                 {t.connectBlock.kind[target.kind]}
@@ -64,7 +64,7 @@ export function ConnectTargets({ lang }: { lang: Lang }) {
 
             {target.copy ? (
               <div className="flex items-stretch gap-2">
-                <code className="flex-1 min-w-0 u-mono text-[11px] leading-relaxed text-[var(--data)] bg-[var(--surface-2,transparent)] rounded px-2 py-2 overflow-x-auto whitespace-pre">
+                <code className="flex-1 min-w-0 u-mono text-[11px] leading-relaxed text-[var(--data)] bg-[var(--surface-2,transparent)] rounded px-2 py-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {target.copy}
                 </code>
                 <button
