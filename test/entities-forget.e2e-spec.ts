@@ -22,17 +22,24 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac } from 'node:crypto';
 import type { AppFixture } from './app-fixture';
 import { createApp } from './app-fixture';
+import { ChangefeedDrainService } from '../src/audit/changefeed-drain.service';
 import { SurrealService } from '../src/db/surreal.service';
 
 describe('POST /v1/entities/:id/forget — GDPR cascade', () => {
   let f: AppFixture;
+  const savedCron = process.env.AUDIT_CHANGEFEED_ENABLED;
   const auth = () => ({ Authorization: `Bearer ${f.apiKey}` });
 
   beforeAll(async () => {
+    // Separate the purge from a late mirror write. A minute tick between
+    // the two assertions otherwise makes a clean purge look incomplete.
+    process.env.AUDIT_CHANGEFEED_ENABLED = '0';
     f = await createApp({ companyId: 'co_forget_e2e' });
   });
 
   afterAll(async () => {
+    if (savedCron === undefined) delete process.env.AUDIT_CHANGEFEED_ENABLED;
+    else process.env.AUDIT_CHANGEFEED_ENABLED = savedCron;
     if (f) await f.close();
   });
 
@@ -303,6 +310,20 @@ describe('POST /v1/entities/:id/forget — GDPR cascade', () => {
         ids: sideTableIds,
       });
       expect((sideRows as any[]).length).toBe(0);
+    });
+
+    // Now exercise the real consumer against changes queued before forget.
+    // Structural events may return, but no subject values may come back.
+    await f.app.get(ChangefeedDrainService).consumeForTenant(f.companyId);
+    await surreal.withCompany(f.companyId, async (db) => {
+      const [events] = await db.query<[Array<{ recordId: string; after?: unknown }>]>(
+        'SELECT recordId, after FROM audit_event WHERE recordId IN $ids',
+        { ids: [entityId, subjFactId, fact2.body.factId] },
+      );
+      for (const id of [entityId, subjFactId, fact2.body.factId]) {
+        expect(events.some((e) => e.recordId === id && e.after != null)).toBe(true);
+      }
+      expect(JSON.stringify(events)).not.toMatch(/Forgettable Person|platinum|secret-pii-value/i);
     });
   });
 
