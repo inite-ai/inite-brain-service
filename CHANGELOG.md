@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.25.9](https://github.com/inite-ai/inite-brain-service/compare/v2.25.8...v2.25.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* **landing:** fit mobile docs headings and navigation ([#1165](https://github.com/inite-ai/inite-brain-service/issues/1165)) ([82ee267](https://github.com/inite-ai/inite-brain-service/commit/82ee26712d3605b641c3ec6460f36caede6f8557))
+* **landing:** keep MCP connection commands and editor links within the phone screen ([#1168](https://github.com/inite-ai/inite-brain-service/issues/1168)) ([74db260](https://github.com/inite-ai/inite-brain-service/commit/74db260a69be5327924eb9c1cce7a34344b07667))
+
 ## [2.25.8](https://github.com/inite-ai/inite-brain-service/compare/v2.25.7...v2.25.8) (2026-12-29)
 
 
